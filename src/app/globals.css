@@ -95,3 +95,42 @@ body {
 .aparece {
   animation: aparece 200ms ease-out;
 }
+
+/* La mini animación de "Dónde jugamos." en la portada (`CaballoDeRonda`): el caballo da
+   la vuelta a la chincheta de e3 saltando en L —c3, e4, g3, e2— con una pausa en cada
+   casilla. En un SVG, los px de `transform` son unidades del dibujo: 1px = una casilla.
+   El punto medio de cada salto va un poco más alto, que es lo que lo hace "saltar". */
+@keyframes caballo-ronda {
+  0%, 14% { transform: translate(2px, 5px); }
+  20% { transform: translate(3px, 3.9px); }
+  26%, 39% { transform: translate(4px, 4px); }
+  45% { transform: translate(5px, 3.9px); }
+  51%, 64% { transform: translate(6px, 5px); }
+  70% { transform: translate(5px, 4.9px); }
+  76%, 89% { transform: translate(4px, 6px); }
+  95% { transform: translate(3px, 4.9px); }
+  100% { transform: translate(2px, 5px); }
+}
+
+.caballo-ronda {
+  animation: caballo-ronda 8s ease-in-out infinite;
+}
+
+/* La onda de la chincheta, como la de un mapa que marca "estás aquí". */
+@keyframes chincheta-pulso {
+  from { transform: scale(0.4); opacity: 0.9; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+
+.chincheta-pulso {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: chincheta-pulso 2s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caballo-ronda,
+  .chincheta-pulso {
+    animation: none;
+  }
+}

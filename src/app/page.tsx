@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { headers } from "next/headers";
 import { Escudo } from "@/components/ui/Escudo";
+import { CaballoDeRonda } from "@/components/inicio/CaballoDeRonda";
 import { CLUB, EQUIPOS } from "@/lib/club/publico";
 import { SEDE } from "@/lib/club/sede";
 import { URL_APP } from "@/lib/compartir/mensaje";
@@ -15,8 +16,9 @@ import { URL_APP } from "@/lib/compartir/mensaje";
  * unirse sale arriba y abajo, y la información va en frases que se leen de un vistazo.
  *
  * ESTILO APPLE, en lo que tiene de útil: una idea por pantalla, tipografía enorme con el
- * interletraje cerrado y mucho aire. SIN ANIMACIONES: la del puente se quitó el mismo
- * día de estrenarla, a petición del propietario (ver `docs/decisiones.md`). Nada de
+ * interletraje cerrado y mucho aire. Una sola animación, pequeña: el caballo de "Dónde
+ * jugamos." (`CaballoDeRonda`); la del puente se quitó el mismo día de estrenarla (ver
+ * `docs/decisiones.md`). Nada de
  * aparecer al hacer scroll en cada sección: repartir efectos por toda la página es justo
  * lo que hace que una web parezca de plantilla.
  *
@@ -210,7 +212,10 @@ export default async function PaginaPublica() {
 
       <section className="px-6 py-24 lg:py-32">
         <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-2 lg:gap-16">
-          <h2 className={TITULO_SECCION}>Dónde jugamos.</h2>
+          <div>
+            <h2 className={TITULO_SECCION}>Dónde jugamos.</h2>
+            <CaballoDeRonda />
+          </div>
           <div>
             <p className="text-2xl font-semibold tracking-[-0.015em]">{SEDE.nombre}</p>
             <p className={`mt-2 ${TEXTO}`}>{SEDE.referencia}</p>
