@@ -3,7 +3,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { headers } from "next/headers";
 import { Escudo } from "@/components/ui/Escudo";
-import { PuenteEscritorio } from "@/components/inicio/PuenteEscritorio";
 import { CLUB, EQUIPOS } from "@/lib/club/publico";
 import { SEDE } from "@/lib/club/sede";
 import { URL_APP } from "@/lib/compartir/mensaje";
@@ -16,16 +15,17 @@ import { URL_APP } from "@/lib/compartir/mensaje";
  * unirse sale arriba y abajo, y la información va en frases que se leen de un vistazo.
  *
  * ESTILO APPLE, en lo que tiene de útil: una idea por pantalla, tipografía enorme con el
- * interletraje cerrado, mucho aire y UN SOLO momento animado (el puente, solo en
- * escritorio). Nada de aparecer al hacer scroll en cada sección: repartir efectos por
- * toda la página es justo lo que hace que una web parezca de plantilla.
+ * interletraje cerrado y mucho aire. SIN ANIMACIONES: la del puente se quitó el mismo
+ * día de estrenarla, a petición del propietario (ver `docs/decisiones.md`). Nada de
+ * aparecer al hacer scroll en cada sección: repartir efectos por toda la página es justo
+ * lo que hace que una web parezca de plantilla.
  *
  * LOS DATOS salen de `src/lib/club/publico.ts` y `sede.ts`. Lo que allí está pendiente de
  * confirmar no se inventa: se sustituye por "escríbenos y te contamos".
  *
  * Sustituye a la portada de agosto-noviembre (hero 3D con three.js, tablero de la partida
  * de Légal, scroll con inercia): pesaba demasiado para el móvil (auditoría del
- * 2026-11-10) y el propietario pidió otra animación.
+ * 2026-11-10).
  */
 
 const TITULO = "Club de Ajedrez Fomento de Gandia · Ajedrez en Gandia";
@@ -147,8 +147,8 @@ export default async function PaginaPublica() {
         </div>
       </header>
 
-      {/* EL LOGO, GRANDE Y PARA TODOS: es lo primero que se ve del club también en el
-          móvil, que no tiene animación. OJO: vive en /logo-club.jpg y NUNCA bajo /club/,
+      {/* EL LOGO, GRANDE Y PARA TODOS: es lo primero que se ve del club, en el móvil y en
+          el escritorio. OJO: vive en /logo-club.jpg y NUNCA bajo /club/,
           que es la zona de socios (el proxy lo mandaría al login). `sizes` evita que el
           móvil se baje la versión de 3.840 px (auditoría del 2026-11-10). */}
       <section className="mx-auto max-w-5xl px-6">
@@ -163,22 +163,7 @@ export default async function PaginaPublica() {
         />
       </section>
 
-      {/* EL MOMENTO ANIMADO, solo en escritorio. EL HUECO SE RESERVA AQUÍ, en el HTML del
-          servidor y con CSS, y no en el componente: el dibujo llega un instante después de
-          cargar, y si fuera él quien abriera el hueco empujaría hacia abajo todo lo que se
-          está leyendo (casi tres pantallas; pasó al probarlo). Con movimiento, la sección
-          es alta —es el recorrido de la animación— y el dibujo se queda pegado arriba
-          mientras se baja; pidiendo reducir movimiento, mide lo que el dibujo. La caja de
-          dentro tiene la proporción del dibujo, así que cuando llega ya cabe exacto. */}
-      <section aria-hidden="true" className="hidden bg-fondo lg:block motion-safe:h-[280vh]">
-        <div className="flex items-center justify-center px-8 motion-safe:sticky motion-safe:top-0 motion-safe:h-screen motion-reduce:py-20">
-          <div className="aspect-[1200/620] w-full max-w-6xl">
-            <PuenteEscritorio />
-          </div>
-        </div>
-      </section>
-
-      <section className="mt-24 bg-tarjeta px-6 py-24 lg:mt-0 lg:py-32">
+      <section className="mt-24 bg-tarjeta px-6 py-24 lg:py-32">
         <div className="mx-auto max-w-6xl">
           <h2 className={TITULO_SECCION}>Lo que hacemos.</h2>
           <div className="mt-14 grid gap-12 lg:grid-cols-3 lg:gap-10">
