@@ -1,200 +1,296 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
+import { headers } from "next/headers";
 import { Escudo } from "@/components/ui/Escudo";
-import { Revelar } from "@/components/inicio/Revelar";
-import { Parallax } from "@/components/inicio/Parallax";
-import { TableroMiniatura } from "@/components/inicio/TableroMiniatura";
-import { ScrollSuave } from "@/components/inicio/ScrollSuave";
-import { EscenaHero3DDiferida } from "@/components/inicio/EscenaHero3DDiferida";
-import { Linea, TituloHero } from "@/components/inicio/TituloHero";
+import { PuenteEscritorio } from "@/components/inicio/PuenteEscritorio";
+import { CLUB, EQUIPOS } from "@/lib/club/publico";
 import { SEDE } from "@/lib/club/sede";
+import { URL_APP } from "@/lib/compartir/mensaje";
 
 /**
- * Web pública del club. Esqueleto: existe para que la zona de socios pueda vivir
- * bajo /club desde ya (mover eso más tarde rompería accesos directos de la PWA y
- * enlaces de notificaciones ya enviadas).
+ * La web pública del club (rediseño del 2026-11-30, a petición del propietario).
  *
- * Datos públicos verificados:
- *   - dirección del local: en `src/lib/club/sede.ts` (cambió el 2026-10-08 al
- *     Centro de Mayores de Corea; ver allí por qué no lleva calle todavía).
- *   - descripción del club: del blog oficial (ajedrezgandia.blogspot.com).
- * PENDIENTE DE DATOS DEL PROPIETARIO (está esperando confirmación del club):
- *   - días y horas de juego
- *   - contacto (email o teléfono) — hay candidatos (el de la FACV es de un socio)
- *     pero el propietario quiere confirmar cuál publicar
- *   - una foto del club (el escudo ya está: `public/escudo.png`)
- *   - cuota de socio, si se quiere publicar
+ * PARA QUÉ ES: que quien llegue —ahora también desde Google— entienda en segundos qué es
+ * el club y, si le apetece, se apunte. Todo lo demás está al servicio de eso: el botón de
+ * unirse sale arriba y abajo, y la información va en frases que se leen de un vistazo.
+ *
+ * ESTILO APPLE, en lo que tiene de útil: una idea por pantalla, tipografía enorme con el
+ * interletraje cerrado, mucho aire y UN SOLO momento animado (el puente, solo en
+ * escritorio). Nada de aparecer al hacer scroll en cada sección: repartir efectos por
+ * toda la página es justo lo que hace que una web parezca de plantilla.
+ *
+ * LOS DATOS salen de `src/lib/club/publico.ts` y `sede.ts`. Lo que allí está pendiente de
+ * confirmar no se inventa: se sustituye por "escríbenos y te contamos".
+ *
+ * Sustituye a la portada de agosto-noviembre (hero 3D con three.js, tablero de la partida
+ * de Légal, scroll con inercia): pesaba demasiado para el móvil (auditoría del
+ * 2026-11-10) y el propietario pidió otra animación.
  */
 
+const TITULO = "Club de Ajedrez Fomento de Gandia · Ajedrez en Gandia";
+const DESCRIPCION = `Club de ajedrez en Gandia (València): ${CLUB.socios} socios, tres equipos en la liga de la Federación Valenciana y torneos durante todo el año. Ven a jugar.`;
+
 export const metadata: Metadata = {
-  title: "Fomento de Gandia · Club de ajedrez",
-  description:
-    "Club de ajedrez Fomento de Gandia: tres equipos en los Interclubs de la Federación de Ajedrez de la Comunitat Valenciana.",
-  // La web pública sí quiere aparecer en buscadores, al contrario que /club.
+  title: TITULO,
+  description: DESCRIPCION,
+  // La web pública SÍ quiere salir en buscadores (decisión del 2026-11-30); /club no.
   robots: { index: true, follow: true },
+  alternates: { canonical: "/" },
+  // SIN `openGraph` aquí: si una página define el suyo pierde ENTERO el del layout raíz,
+  // imagen incluida (ver `src/app/layout.tsx`).
 };
 
-const EQUIPOS = [
-  { nombre: "Equipo A", categoria: "1ª Autonómica Sur" },
-  { nombre: "Equipo B", categoria: "1ª Provincial Valencia Sur" },
-  { nombre: "Equipo C", categoria: "2ª Provincial Valencia Sur" },
-];
+/**
+ * Lo que Google entiende sin leer el texto: que esto es un club deportivo de ajedrez en
+ * Gandia. Solo datos públicos y confirmados; sin calle, porque no la hay (ver `sede.ts`).
+ */
+function datosParaBuscadores() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "SportsClub",
+    name: CLUB.nombreCompleto,
+    sport: "Chess",
+    url: URL_APP,
+    logo: `${URL_APP}/marca.png`,
+    image: `${URL_APP}/logo-club.jpg`,
+    description: DESCRIPCION,
+    address: {
+      "@type": "PostalAddress",
+      addressLocality: "Gandia",
+      addressRegion: "València",
+      addressCountry: "ES",
+    },
+    ...(CLUB.contacto?.email ? { email: CLUB.contacto.email } : {}),
+    ...(CLUB.contacto?.telefono ? { telephone: CLUB.contacto.telefono } : {}),
+    ...(CLUB.fundacion ? { foundingDate: String(CLUB.fundacion) } : {}),
+  };
+}
 
-export default function PaginaPublica() {
+const TITULO_SECCION =
+  "text-[clamp(2.25rem,5vw,4rem)] font-bold leading-[1.05] tracking-[-0.03em] text-tinta";
+const TEXTO = "text-lg leading-relaxed text-tinta-suave lg:text-xl";
+
+/** El botón principal. Se repite arriba y abajo: es lo que la página quiere que pase. */
+function BotonUnirse({ grande = false }: { grande?: boolean }) {
   return (
-    <main className="flex-1 bg-fondo">
-      {/* El scroll con inercia, SOLO en la web pública: dentro de /club hay tableros y
-          relojes corriendo, y ahí la inercia estorba. No pinta nada. */}
-      <ScrollSuave />
-      {/* EL HERO ES UNA ESCENA, no un degradado: detrás hay una mesa de ajedrez vista
-          casi a ras, con foco, viñeta y profundidad de campo. El degradado del club
-          sigue debajo de todo como color de fondo, para que no haya un salto mientras
-          carga la escena y para que el texto tenga contraste desde el primer píxel. */}
-      <header className="relative isolate flex min-h-screen items-center overflow-hidden bg-degradado-club px-6 py-20 text-sobre-acento">
-        {/* DIFERIDA: three.js ya no va en el HTML inicial (ver el componente). */}
-        <EscenaHero3DDiferida />
-        {/* LA CAPA NEGRA, sobre TODA la cabecera y no un panel alrededor del texto.
-            El primer intento fue un recuadro con desenfoque detrás del título y tapaba
-            medio tablero, que era peor que el problema que venía a resolver. Así el
-            tablero se comporta como lo que es —el fondo de la cabecera— y la capa solo
-            lo baja de intensidad para que el texto se lea encima.
+    <Link
+      href="/unirse"
+      className={`inline-flex items-center rounded-full bg-acento-fuerte font-semibold text-sobre-acento transition duration-100 hover:brightness-110 active:scale-[0.97] ${
+        grande ? "px-8 py-4 text-lg" : "px-6 py-3"
+      }`}
+    >
+      Quiero unirme
+    </Link>
+  );
+}
 
-            Más oscura arriba y abajo que en el centro: los bordes es donde el texto y el
-            resto de la página se encuentran con la escena. */}
-        <div
-          aria-hidden
-          className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(6,16,28,0.86)_0%,rgba(6,16,28,0.55)_45%,rgba(6,16,28,0.88)_100%)]"
-        />
-        <div className="relative mx-auto w-full max-w-3xl">
-          <div className="relative">
-          {/* La marca (el caballo) y no el mural entero: el mural va grande justo
-              debajo de la cabecera, y repetirlo aquí a 128px era enseñarlo dos
-              veces, una de ellas ilegible. */}
-          <Escudo version="marca" lado={96} priority />
-          <TituloHero>
-            <h1 className="mt-4 text-5xl font-bold tracking-tight drop-shadow-sm sm:text-7xl">
-              <Linea>Fomento</Linea>
-              <Linea>de Gandia</Linea>
-            </h1>
-            <p className="mt-4 text-lg opacity-90">
-              <Linea>Club de ajedrez · Gandia</Linea>
-            </p>
-          </TituloHero>
-          <div className="mt-10 flex flex-wrap gap-3">
-            <Link
-              href="/login"
-              className="rounded-xl bg-sobre-acento px-5 py-3 font-semibold text-acento-fuerte transition duration-100 hover:brightness-95 active:scale-[0.97]"
-            >
-              Entrar (socios)
-            </Link>
-            <Link
-              href="/unirse"
-              className="rounded-xl border border-sobre-acento/40 px-5 py-3 font-semibold text-sobre-acento transition duration-100 hover:bg-white/10 active:scale-[0.97]"
-            >
-              Quiero jugar
-            </Link>
-          </div>
-          </div>
+/** "Escríbenos": lo que sale donde falta un dato. Lleva al formulario de unirse, que es
+ *  por donde la junta recibe las preguntas de quien aún no es socio. */
+function Escribenos({ children }: { children: React.ReactNode }) {
+  return (
+    <p className={`mt-3 ${TEXTO}`}>
+      {children}{" "}
+      <Link href="/unirse" className="font-semibold text-acento-texto hover:underline">
+        Escríbenos ›
+      </Link>
+    </p>
+  );
+}
+
+
+export default async function PaginaPublica() {
+  // El nonce de la CSP: el JSON para buscadores va en una etiqueta <script>, y con la CSP
+  // bloqueando, todo <script> de la página lleva el de esta visita.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const { escuela, horario, contacto } = CLUB;
+
+  return (
+    <main className="flex-1 bg-fondo text-tinta">
+      <script
+        type="application/ld+json"
+        nonce={nonce}
+        // Los datos son constantes del código, no texto de nadie; aun así se escapa `<`
+        // para que nada pueda cerrar la etiqueta antes de tiempo.
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(datosParaBuscadores()).replace(/</g, "\\u003c"),
+        }}
+      />
+
+      <nav className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+        <Link href="/" className="flex items-center gap-2 font-semibold text-tinta">
+          <Escudo version="marca" lado={32} priority />
+          <span>{CLUB.nombre}</span>
+        </Link>
+        <Link
+          href="/login"
+          className="text-sm font-semibold text-acento-texto hover:underline"
+        >
+          Entrar (socios)
+        </Link>
+      </nav>
+
+      <header className="mx-auto max-w-5xl px-6 pb-16 pt-16 text-center lg:pt-28">
+        <p className="text-lg font-semibold text-acento-texto">{CLUB.nombreCompleto}</p>
+        <h1 className="mt-4 text-[clamp(3rem,9vw,7.5rem)] font-bold leading-[1.02] tracking-[-0.035em]">
+          Ajedrez en Gandia.
+        </h1>
+        <p className={`mx-auto mt-6 max-w-2xl ${TEXTO}`}>
+          Somos {CLUB.socios} socios, con tres equipos en la liga valenciana y partidas
+          durante todo el año.
+        </p>
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-4">
+          <BotonUnirse />
+          <Link href="/login" className="font-semibold text-acento-texto hover:underline">
+            Ya soy socio ›
+          </Link>
         </div>
       </header>
 
-      {/* EL LOGO OFICIAL DEL CLUB (2026-08-11): el Puente del Fomento de Gandia
-          construido con piezas de ajedrez. Va aquí, grande y en la portada, y NO
-          como icono de la PWA: es un cartel con texto y detalle, y a tamaño de
-          icono sería una mancha — para eso está el escudo redondo de siempre.
-          OJO: el fichero vive en /logo-club.jpg, NUNCA bajo /club/... — ese
-          prefijo es la zona de socios y el proxy manda la petición al login
-          (pasó: el optimizador de imágenes recibía el HTML del login). */}
-      <section className="mx-auto max-w-3xl px-6 pt-12">
-        {/* El marco recorta, así que el parallax de dentro no deja franjas. La imagen
-            sigue siendo `priority`: es lo primero grande que se ve y no puede esperar
-            a que cargue una animación. */}
-        <Parallax className="rounded-2xl border border-borde shadow-sm" recorrido={36}>
-          <Image
-            src="/logo-club.jpg"
-            alt="Logo del Club de Ajedrez Fomento Gandia: el Puente del Fomento construido con piezas de ajedrez"
-            width={1128}
-            height={712}
-            className="w-full"
-            priority
-          />
-        </Parallax>
+      {/* EL LOGO, GRANDE Y PARA TODOS: es lo primero que se ve del club también en el
+          móvil, que no tiene animación. OJO: vive en /logo-club.jpg y NUNCA bajo /club/,
+          que es la zona de socios (el proxy lo mandaría al login). `sizes` evita que el
+          móvil se baje la versión de 3.840 px (auditoría del 2026-11-10). */}
+      <section className="mx-auto max-w-5xl px-6">
+        <Image
+          src="/logo-club.jpg"
+          alt="Logo del Club de Ajedrez Fomento Gandia: un puente atirantado cuya torre es un rey de ajedrez"
+          width={1128}
+          height={712}
+          sizes="(min-width: 1024px) 1024px, 100vw"
+          className="w-full rounded-[28px] shadow-sm"
+          priority
+        />
       </section>
 
-      <Revelar className="mx-auto max-w-3xl px-6 py-12">
-        <h2 className="text-2xl font-bold text-tinta">Competimos todo el año</h2>
-        <p className="mt-3 text-tinta-suave">
-          Jugamos los Interclubs de la Federación de Ajedrez de la Comunitat
-          Valenciana con tres equipos, y participamos en torneos por toda la
-          provincia.
-        </p>
-        <ul className="mt-6 grid gap-3 sm:grid-cols-3">
-          {EQUIPOS.map((e) => (
-            <li
-              key={e.nombre}
-              className="rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm"
-            >
-              <p className="font-semibold text-tinta">{e.nombre}</p>
-              <p className="mt-1 text-sm text-tinta-suave">{e.categoria}</p>
-            </li>
-          ))}
-        </ul>
-      </Revelar>
-
-      {/* EL MOMENTO DE LA PORTADA. Va justo detrás de "competimos todo el año" porque
-          es su demostración: acabas de leer que el club juega, y aquí ves ajedrez. */}
-      <TableroMiniatura />
-
-      <Revelar className="mx-auto max-w-3xl px-6 pb-12">
-        <h2 className="text-2xl font-bold text-tinta">Dónde jugamos</h2>
-        <div className="mt-4 rounded-2xl border border-borde bg-tarjeta p-5 shadow-sm">
-          <p className="font-semibold text-tinta">{SEDE.nombre}</p>
-          <p className="mt-1 text-sm text-tinta-suave">{SEDE.referencia}</p>
-          <p className="mt-3 text-sm text-tinta-suave">{SEDE.detalle}</p>
-          <p className="mt-3 text-sm text-tinta-suave">
-            Disponemos de material de juego y relojes de competición.
-          </p>
-          <a
-            href={SEDE.mapa}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-4 inline-flex rounded-xl border border-borde-acento bg-tarjeta-suave px-4 py-2 text-sm font-semibold text-acento-texto transition duration-100 hover:brightness-95 active:scale-[0.97]"
-          >
-            📍 Cómo llegar (Google Maps)
-          </a>
+      {/* EL MOMENTO ANIMADO, solo en escritorio. EL HUECO SE RESERVA AQUÍ, en el HTML del
+          servidor y con CSS, y no en el componente: el dibujo llega un instante después de
+          cargar, y si fuera él quien abriera el hueco empujaría hacia abajo todo lo que se
+          está leyendo (casi tres pantallas; pasó al probarlo). Con movimiento, la sección
+          es alta —es el recorrido de la animación— y el dibujo se queda pegado arriba
+          mientras se baja; pidiendo reducir movimiento, mide lo que el dibujo. La caja de
+          dentro tiene la proporción del dibujo, así que cuando llega ya cabe exacto. */}
+      <section aria-hidden="true" className="hidden bg-fondo lg:block motion-safe:h-[280vh]">
+        <div className="flex items-center justify-center px-8 motion-safe:sticky motion-safe:top-0 motion-safe:h-screen motion-reduce:py-20">
+          <div className="aspect-[1200/620] w-full max-w-6xl">
+            <PuenteEscritorio />
+          </div>
         </div>
-      </Revelar>
+      </section>
 
-      <Revelar id="unirse" className="mx-auto max-w-3xl px-6 pb-16">
-        <div className="rounded-2xl border border-borde-acento bg-tarjeta-suave p-6">
-          <h2 className="text-2xl font-bold text-tinta">¿Quieres unirte?</h2>
-          <p className="mt-3 text-tinta-suave">
-            Da igual tu nivel: hay sitio tanto si compites como si solo quieres
-            jugar. Déjanos tus datos y te contamos cómo va.
-          </p>
-          <div className="mt-4">
-            <Link
-              href="/unirse"
-              className="inline-flex rounded-xl bg-acento-fuerte px-5 py-3 font-semibold text-sobre-acento transition duration-100 hover:brightness-110 active:scale-[0.97]"
+      <section className="mt-24 bg-tarjeta px-6 py-24 lg:mt-0 lg:py-32">
+        <div className="mx-auto max-w-6xl">
+          <h2 className={TITULO_SECCION}>Lo que hacemos.</h2>
+          <div className="mt-14 grid gap-12 lg:grid-cols-3 lg:gap-10">
+            <div>
+              <h3 className="text-2xl font-semibold tracking-[-0.015em]">Liga por equipos</h3>
+              <p className={`mt-3 ${TEXTO}`}>
+                Jugamos los Interclubs de la Federación de Ajedrez de la Comunitat
+                Valenciana, {CLUB.liga}.
+              </p>
+              <ul className="mt-5 divide-y divide-borde border-y border-borde">
+                {EQUIPOS.map((e) => (
+                  <li key={e.nombre} className="flex justify-between gap-4 py-3">
+                    <span className="font-semibold">{e.nombre}</span>
+                    <span className="text-right text-tinta-suave">{e.categoria}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-2xl font-semibold tracking-[-0.015em]">Torneos</h3>
+              <p className={`mt-3 ${TEXTO}`}>
+                Organizamos torneos en el club y vamos juntos a los de la provincia: los
+                socios se apuntan y se reparten los coches desde la app del club.
+              </p>
+            </div>
+            <div>
+              <h3 className="text-2xl font-semibold tracking-[-0.015em]">Para aprender</h3>
+              {escuela ? (
+                <p className={`mt-3 ${TEXTO}`}>
+                  Escuela de ajedrez de {escuela.edades}
+                  {escuela.horario ? `, ${escuela.horario}` : ""}
+                  {escuela.precio ? `. ${escuela.precio}` : ""}.
+                </p>
+              ) : (
+                <Escribenos>
+                  Si quieres aprender, o buscas clases para tus hijos, te contamos qué hay
+                  ahora mismo.
+                </Escribenos>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="px-6 py-24 lg:py-32">
+        <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-2 lg:gap-16">
+          <h2 className={TITULO_SECCION}>Dónde jugamos.</h2>
+          <div>
+            <p className="text-2xl font-semibold tracking-[-0.015em]">{SEDE.nombre}</p>
+            <p className={`mt-2 ${TEXTO}`}>{SEDE.referencia}</p>
+            <p className={`mt-4 ${TEXTO}`}>{SEDE.detalle}</p>
+            {horario ? (
+              <p className={`mt-4 ${TEXTO}`}>
+                <span className="font-semibold text-tinta">Cuándo: </span>
+                {horario}.
+              </p>
+            ) : (
+              <Escribenos>¿Qué día venir? Te lo decimos.</Escribenos>
+            )}
+            <a
+              href={SEDE.mapa}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-8 inline-flex items-center rounded-full border border-borde-acento px-6 py-3 font-semibold text-acento-texto transition duration-100 hover:bg-tarjeta-suave active:scale-[0.97]"
             >
-              Solicitar entrar en el club
+              Cómo llegar
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-tarjeta px-6 py-28 text-center lg:py-40">
+        <h2 className="text-[clamp(3rem,8vw,6.5rem)] font-bold leading-[1.02] tracking-[-0.035em]">
+          Ven a jugar.
+        </h2>
+        <p className={`mx-auto mt-6 max-w-xl ${TEXTO}`}>
+          Déjanos tus datos y te contamos cómo va. No hace falta nivel.
+        </p>
+        <div className="mt-10">
+          <BotonUnirse grande />
+        </div>
+        <p className="mt-8 text-tinta-suave">
+          ¿Ya eres socio?{" "}
+          <Link href="/registro" className="font-semibold text-acento-texto hover:underline">
+            Crea tu cuenta con el código del club
+          </Link>
+          .
+        </p>
+      </section>
+
+      <footer className="border-t border-borde px-6 py-10">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 text-sm text-tinta-suave sm:flex-row sm:items-center sm:justify-between">
+          <p>{CLUB.nombreCompleto} · Gandia (València)</p>
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {contacto?.email && (
+              <a href={`mailto:${contacto.email}`} className="hover:underline">
+                {contacto.email}
+              </a>
+            )}
+            {contacto?.telefono && (
+              <a href={`tel:${contacto.telefono.replace(/\s/g, "")}`} className="hover:underline">
+                {contacto.telefono}
+              </a>
+            )}
+            <Link href="/unirse" className="hover:underline">
+              Quiero unirme
+            </Link>
+            <Link href="/login" className="hover:underline">
+              Entrar (socios)
             </Link>
           </div>
-          <p className="mt-4 text-sm text-tinta-suave">
-            Si ya eres socio y tienes el código del club,{" "}
-            <Link href="/registro" className="font-semibold text-acento-texto underline">
-              crea tu cuenta aquí
-            </Link>
-            .
-          </p>
         </div>
-      </Revelar>
-
-      <footer className="border-t border-borde px-6 py-8">
-        <p className="mx-auto max-w-3xl text-sm text-tinta-suave">
-          Fomento de Gandia · Club de ajedrez
-        </p>
       </footer>
     </main>
   );

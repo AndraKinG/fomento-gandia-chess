@@ -36,6 +36,9 @@ Desde `/club/admin/equipos`, crear las divisiones del club en la temporada nueva
 capitanes de la temporada anterior NO se copian (viven en `team_captains` por temporada);
 asignarlos a mano por equipo.
 
+**Y la web pública**: las categorías de los equipos que enseña la portada están escritas a
+mano en `src/lib/club/publico.ts` (`EQUIPOS`). Con un ascenso o un descenso, cambiarlas ahí.
+
 ## 4. Importar calendario, resultados y actas
 
 Desde `/club/admin/torneos` (o esperar al primer cron del viernes/domingo, pero es
