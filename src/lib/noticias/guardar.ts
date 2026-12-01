@@ -46,9 +46,10 @@ export async function crearBorradorAutomatico(
       })
       .eq("id", existente.id);
     if (error) throw new Error(`No se pudo rehacer la noticia: ${error.message}`);
-    await admin
+    const { error: errorOrigen } = await admin
       .from("noticias_origen")
       .upsert({ noticia_id: existente.id, datos: p.datos });
+    if (errorOrigen) throw new Error(`No se pudieron guardar los datos de origen: ${errorOrigen.message}`);
     return "rehecha";
   }
 
@@ -71,7 +72,15 @@ export async function crearBorradorAutomatico(
     throw new Error(`No se pudo guardar la noticia: ${error.message}`);
   }
 
-  await admin.from("noticias_origen").upsert({ noticia_id: creada.id, datos: p.datos });
+  const { error: errorOrigen } = await admin
+    .from("noticias_origen")
+    .upsert({ noticia_id: creada.id, datos: p.datos });
+  if (errorOrigen) {
+    // Sin sus datos el borrador queda huérfano y, en interclubs, la siguiente
+    // pasada diría "nada": se borra para que el cron lo cree limpio.
+    await admin.from("noticias").delete().eq("id", creada.id);
+    throw new Error(`No se pudieron guardar los datos de origen: ${errorOrigen.message}`);
+  }
   await avisarNoticiaPendiente(creada.id, redaccion.titulo);
   return "creada";
 }
@@ -91,7 +100,8 @@ export async function avisarNoticiaPendiente(
       cuerpo: titulo,
       url: "/club/noticias",
     });
-  } catch {
+  } catch (e) {
     // Es un aviso, no parte del flujo: la noticia ya está guardada.
+    console.error("[noticias] aviso pendiente", e);
   }
 }
