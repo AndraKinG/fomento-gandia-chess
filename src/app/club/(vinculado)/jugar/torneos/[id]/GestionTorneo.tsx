@@ -234,6 +234,47 @@ export function GestionTorneo({
           {esJunta && (
             <EditorUrlPublica tournamentId={tournamentId} urlActual={urlPublica} />
           )}
+          {/* CERRARLO TAMBIÉN ES NUESTRO (2026-12-01). El bloque de gestión de abajo solo
+              sale en los torneos de la app (`puedeOrganizar`), y con él se iba también
+              "Cerrar el torneo": el Social Fomento 2026 terminó en ChessPairings y aquí
+              seguía "en curso", sin forma de cerrarlo ni de que saliera el borrador de
+              la crónica para la junta (que sí sabe leer el podio de ChessPairings).
+              Cerrar no toca rondas ni resultados, que siguen siendo de allí. */}
+          {esJunta && (
+            <div className="mt-3 border-t border-borde pt-3">
+              {estado === "terminado" ? (
+                <>
+                  <p className="text-sm text-tinta-suave">
+                    El torneo está cerrado. La clasificación final se sigue viendo aquí.
+                  </p>
+                  <Boton
+                    variante="secundario"
+                    className="mt-2 text-sm"
+                    disabled={pendiente}
+                    onClick={() => ejecutar(() => cambiarEstadoTorneo(tournamentId, "en_curso"))}
+                  >
+                    Reabrir el torneo
+                  </Boton>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-tinta-suave">
+                    Cuando haya terminado la última ronda en ChessPairings, ciérralo aquí:
+                    dejará de salir como «en curso» y la junta recibirá el borrador de la
+                    crónica con el podio para revisarlo.
+                  </p>
+                  <Boton
+                    variante="secundario"
+                    className="mt-2 text-sm"
+                    disabled={pendiente}
+                    onClick={() => ejecutar(() => cambiarEstadoTorneo(tournamentId, "terminado"))}
+                  >
+                    Cerrar el torneo
+                  </Boton>
+                </>
+              )}
+            </div>
+          )}
         </Tarjeta>
       )}
       {error && <Banner tipo="error">{error}</Banner>}
