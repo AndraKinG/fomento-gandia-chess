@@ -58,6 +58,9 @@ export const GUIA: readonly SeccionGuia[] = [
       "El orden de fuerza que manda en las convocatorias",
       "Compartir una jornada por WhatsApp con la fecha y la sede",
       "Temporadas pasadas, con el desplegable de arriba",
+      // El rango de capitán no tiene sección propia (la escala de rangos es
+      // jugador/junta/admin): se cuenta aquí, que es donde lo usa (2026-12-01).
+      "Si eres capitán: la convocatoria, con aviso si incumple el reglamento, y el acta tablero a tablero",
     ],
   },
   {
@@ -168,9 +171,33 @@ export const GUIA: readonly SeccionGuia[] = [
     rango: "jugador",
     que: "Las noticias de la web del club, firmadas por el club.",
     puntos: [
-      "Proponer una noticia (una al día) con texto y foto opcional",
+      "Proponer una noticia (una al día) con texto y foto opcional; se llega desde el perfil",
       "Ver en qué estado están tus propuestas",
-      "La junta revisa, edita y publica los borradores; se llega desde el perfil",
+      "Las publicadas salen en la web pública del club, en Noticias",
+    ],
+  },
+  {
+    clave: "web",
+    icono: "🌐",
+    titulo: "La web del club",
+    rango: "jugador",
+    que: "La portada pública del Fomento, para quien todavía no es socio.",
+    puntos: [
+      "Qué hacemos, dónde jugamos y cómo apuntarse",
+      "Las noticias del club, que también encuentra Google",
+      "Pásasela a quien quiera venir a jugar: es la puerta de entrada",
+    ],
+  },
+  {
+    clave: "revisar-noticias",
+    icono: "✍️",
+    titulo: "Revisar noticias",
+    rango: "junta",
+    que: "Nada sale en la web sin que lo apruebe la junta. Se entra desde el perfil.",
+    puntos: [
+      "Llegan como borrador: propuestas de socios, la crónica del Interclubs (los lunes) y el resumen al acabar un torneo del club",
+      "Editar, publicar, retirar o descartar; el enlace de una publicada no cambia al editarla",
+      "Fotos de menores, solo con permiso de su familia",
     ],
   },
   {

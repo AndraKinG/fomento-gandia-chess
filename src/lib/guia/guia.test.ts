@@ -7,12 +7,15 @@ describe("guiaPara", () => {
     const claves = guiaPara("jugador").map((s) => s.clave);
     expect(claves).not.toContain("solicitudes");
     expect(claves).not.toContain("admin");
+    expect(claves).not.toContain("revisar-noticias");
     expect(claves).toContain("jugar");
+    expect(claves).toContain("web");
   });
 
   it("la junta ve lo suyo pero no admin", () => {
     const claves = guiaPara("junta").map((s) => s.clave);
     expect(claves).toContain("solicitudes");
+    expect(claves).toContain("revisar-noticias");
     expect(claves).not.toContain("admin");
   });
 
