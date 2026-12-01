@@ -410,7 +410,11 @@ const PASO_ABRIR_DESDE_ICONO: Paso = {
  * iPhone y iPad con Safari. Es la ÚNICA vía que permite Apple: no hay botón posible.
  *
  * En iOS 26 Safari esconde Compartir dentro del botón «···» de la barra; de ahí el
- * "si no lo ves" del primer paso.
+ * "si no lo ves" del primer paso. En iPad, Compartir está ARRIBA a la derecha, no abajo
+ * (y el iPad llega aquí también): por eso la frase dice los dos sitios.
+ *
+ * En la hoja de Compartir, «Añadir a pantalla de inicio» suele quedar por debajo de lo
+ * que se ve: de ahí el "(baja en la lista)".
  */
 export function PasosIphone() {
   return (
@@ -420,8 +424,8 @@ export function PasosIphone() {
           dibujo: <DibujoBarraSafari />,
           frase: (
             <>
-              Toca <b className="font-semibold">Compartir</b>, abajo en Safari. Si no lo
-              ves, toca antes «···».
+              Toca <b className="font-semibold">Compartir</b> en Safari (abajo en iPhone,
+              arriba en iPad). Si no lo ves, toca antes «···».
             </>
           ),
         },
@@ -434,8 +438,8 @@ export function PasosIphone() {
           ),
           frase: (
             <>
-              Elige <b className="font-semibold">«Añadir a pantalla de inicio»</b> y luego
-              «Añadir».
+              Elige <b className="font-semibold">«Añadir a pantalla de inicio»</b> (baja en
+              la lista) y luego «Añadir».
             </>
           ),
         },
@@ -564,8 +568,11 @@ export function PasosOrdenador() {
           dibujo: <DibujoBarraOrdenador />,
           frase: (
             <>
-              Toca este icono, a la derecha de la barra de direcciones. Si no está, busca
-              «Instalar» en el menú <b className="font-semibold">⋮</b>.
+              {/* El icono se NOMBRA en la frase: el dibujo es `aria-hidden`, y "este
+                  icono" no le decía nada a un lector de pantalla. */}
+              Toca el icono de una pantalla con una flecha hacia abajo, a la derecha de la
+              barra de direcciones. Si no está, busca «Instalar» en el menú{" "}
+              <b className="font-semibold">⋮</b>.
             </>
           ),
         },
@@ -600,24 +607,26 @@ export function TodosLosNavegadores() {
       <ul className="mt-2 space-y-1.5 text-sm text-tinta-suave">
         <li>
           <b className="font-semibold text-tinta">iPhone o iPad (Safari)</b>: toca
-          Compartir (el cuadrado con la flecha, abajo; si no lo ves, toca antes «···») →
-          Añadir a pantalla de inicio. Es la única forma que permite Apple.
+          Compartir (el cuadrado con la flecha, abajo en iPhone y arriba en iPad; si no lo
+          ves, toca antes «···») → «Añadir a pantalla de inicio» (baja en la lista). Es la
+          única forma que permite Apple.
         </li>
         <li>
           <b className="font-semibold text-tinta">Android con Chrome</b>: menú ⋮ (arriba a
-          la derecha) → Instalar aplicación, o Añadir a pantalla de inicio.
+          la derecha) → «Instalar aplicación», o «Añadir a pantalla de inicio».
         </li>
         <li>
           <b className="font-semibold text-tinta">Android con Samsung Internet</b>: menú ☰
-          → Añadir página a → Pantalla de inicio.
+          → «Añadir página a» → «Pantalla de inicio».
         </li>
         <li>
           <b className="font-semibold text-tinta">Android con Firefox</b>: menú ⋮ →
-          Instalar, o Añadir a la pantalla de inicio.
+          «Instalar», o «Añadir a la pantalla de inicio».
         </li>
         <li>
           <b className="font-semibold text-tinta">Ordenador (Chrome o Edge)</b>: el icono de
-          instalar en la barra de direcciones, o menú ⋮ → Instalar aplicación.
+          la pantalla con una flecha hacia abajo, en la barra de direcciones, o menú ⋮ →
+          «Instalar aplicación».
         </li>
         <li>
           <b className="font-semibold text-tinta">Desde WhatsApp o Instagram</b>: no se

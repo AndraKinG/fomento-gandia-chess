@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { CopiarEnlace } from "@/components/instalar/CopiarEnlace";
 import { PasosAndroid, PasosIphone } from "@/components/instalar/Pasos";
 import { registrarServiceWorker, useInstalacion } from "@/components/instalar/useInstalacion";
 import type { Dispositivo, NavegadorAndroid } from "@/lib/instalar/dispositivo";
@@ -29,51 +30,6 @@ const BOTON_GRANDE =
   "inline-flex items-center rounded-full bg-acento-fuerte px-8 py-4 text-lg font-semibold text-sobre-acento transition duration-100 hover:brightness-110 active:scale-[0.97]";
 const BOTON_SECUNDARIO =
   "inline-flex items-center rounded-full border border-borde-acento px-6 py-3 font-semibold text-acento-texto transition duration-100 hover:bg-tarjeta-suave active:scale-[0.97]";
-
-/** La dirección de ESTA página, para pegarla en el navegador bueno. */
-function direccionDeEstaPagina(): string {
-  return window.location.origin + "/app";
-}
-
-/**
- * "Copiar enlace": EL PLAN B QUE FUNCIONA SIEMPRE cuando el botón de abrir en
- * Chrome/Safari no hace nada. Si ni copiar se puede (algunos navegadores dentro de
- * otras apps no dejan), se enseña la dirección para copiarla a mano.
- */
-function CopiarEnlace() {
-  const [estado, setEstado] = useState<"nada" | "copiado" | "fallo">("nada");
-
-  function copiar() {
-    const direccion = direccionDeEstaPagina();
-    if (!navigator.clipboard) {
-      setEstado("fallo");
-      return;
-    }
-    navigator.clipboard.writeText(direccion).then(
-      () => setEstado("copiado"),
-      () => setEstado("fallo")
-    );
-  }
-
-  return (
-    <>
-      <button type="button" onClick={copiar} className={BOTON_SECUNDARIO}>
-        {estado === "copiado" ? "¡Copiado!" : "Copiar enlace"}
-      </button>
-      <p aria-live="polite" className="basis-full text-sm text-tinta-suave">
-        {estado === "copiado" && "Ahora pégalo en la barra de direcciones del navegador."}
-        {estado === "fallo" && (
-          <>
-            No se ha podido copiar. Escribe esto en el navegador:{" "}
-            <span className="select-all break-all font-semibold text-tinta">
-              {direccionDeEstaPagina()}
-            </span>
-          </>
-        )}
-      </p>
-    </>
-  );
-}
 
 export function DescargarApp({
   dispositivoInicial,
@@ -117,14 +73,14 @@ export function DescargarApp({
         <h2 className={SUBTITULO}>Desde aquí no se puede descargar.</h2>
         <p className={TEXTO}>
           {enIphone
-            ? "En iPhone solo se puede desde Safari. Un toque y sigues allí, en esta misma página:"
+            ? "En iPhone y iPad solo se puede desde Safari. Un toque y sigues allí, en esta misma página:"
             : "Has abierto el enlace dentro de otra app. Un toque y sigues en Chrome, en esta misma página:"}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={abrirEnNavegadorBueno} className={BOTON_GRANDE}>
             {enIphone ? "Abrir en Safari" : "Abrir en Chrome"}
           </button>
-          <CopiarEnlace />
+          <CopiarEnlace className={BOTON_SECUNDARIO} />
         </div>
         <div className="space-y-3 pt-4">
           <p className="font-semibold text-tinta">
@@ -136,14 +92,30 @@ export function DescargarApp({
     );
   }
 
+  // El iPad pasa por aquí también (se declara Mac con pantalla táctil): por eso el texto
+  // dice "iPhone o iPad" y no da por hecho dónde está Compartir.
   if (dispositivo === "iphone") {
     return (
       <section className="space-y-6">
-        <h2 className={SUBTITULO}>En tu iPhone, tres pasos.</h2>
+        <h2 className={SUBTITULO}>En tu iPhone o iPad, tres pasos.</h2>
         <PasosIphone />
         <p className="text-sm text-tinta-suave">
-          En iPhone hace falta para recibir los avisos del club.
+          En iPhone y iPad hace falta para recibir los avisos del club.
         </p>
+        {/* EL SAFARI QUE NO ES SAFARI: Telegram, Gmail y a veces WhatsApp abren los
+            enlaces en una ventanita de Safari (SFSafariViewController) que manda el MISMO
+            user agent que Safari, así que aquí no se puede distinguir. Pero su hoja de
+            Compartir no tiene «Añadir a pantalla de inicio». La salida: la brújula, que
+            la abre en Safari de verdad, o copiar el enlace. */}
+        <div className="space-y-3">
+          <p className="text-sm text-tinta-suave">
+            ¿No aparece «Añadir a pantalla de inicio»? Ábrela en Safari: toca la brújula, o
+            copia el enlace y pégalo en Safari.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <CopiarEnlace className={BOTON_SECUNDARIO} />
+          </div>
+        </div>
       </section>
     );
   }
@@ -164,6 +136,12 @@ export function DescargarApp({
           <h2 className={SUBTITULO}>En tu móvil, tres pasos.</h2>
         )}
         <PasosAndroid navegador={navegador ?? "chrome"} />
+        {/* LO MISMO EN ANDROID: las "pestañas personalizadas" de Chrome (Gmail, Telegram…)
+            mandan el user agent de Chrome, pero su menú no tiene «Instalar aplicación»;
+            solo «Abrir en Chrome». */}
+        <p className="text-sm text-tinta-suave">
+          Si en el menú solo ves «Abrir en Chrome», tócalo primero.
+        </p>
       </section>
     );
   }

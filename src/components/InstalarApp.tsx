@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { CopiarEnlace } from "@/components/instalar/CopiarEnlace";
 import { PasosAndroid, PasosIphone, PasosOrdenador } from "@/components/instalar/Pasos";
 import { useInstalacion } from "@/components/instalar/useInstalacion";
 
@@ -101,14 +102,19 @@ export function InstalarApp({
    */
   siempre?: boolean;
 }) {
-  const { dispositivo, navegador, puedeInstalar, instalar, abrirEnNavegadorBueno } =
-    useInstalacion();
+  const {
+    dispositivo,
+    navegador,
+    ordenadorConChromeOEdge,
+    puedeInstalar,
+    instalar,
+    abrirEnNavegadorBueno,
+  } = useInstalacion();
   const pospuesto = useSyncExternalStore(
     suscribirseAlPospuesto,
     leerPospuesto,
     noPospuestoEnElServidor
   );
-  const [copiado, setCopiado] = useState(false);
 
   if (dispositivo === "mirando") return null;
 
@@ -144,19 +150,58 @@ export function InstalarApp({
     );
   }
 
+  const enIphone = dispositivo === "iphone" || dispositivo === "iphoneSinSafari";
+
   // LOS PASOS DIBUJADOS del móvil que tiene delante (antes era un párrafo de texto
   // que no decía QUÉ botón era Compartir). Desde otra app, los del sistema que hay
   // debajo: son los que tocará en cuanto salga al navegador bueno.
-  const pasos =
-    dispositivo === "iphone" || dispositivo === "iphoneSinSafari" ? (
-      <PasosIphone />
-    ) : dispositivo === "ordenador" ? (
+  const pasos = enIphone ? (
+    <PasosIphone />
+  ) : dispositivo === "ordenador" ? (
+    // FIREFOX O SAFARI DE MAC no pueden tenerla como app: los pasos de Chrome les
+    // mandarían a buscar un icono que no existe. Si el navegador dio el aviso, sí
+    // vale (es de la familia de Chrome aunque no se llame así).
+    ordenadorConChromeOEdge || puedeInstalar ? (
       <PasosOrdenador />
     ) : (
-      // En el navegador de otra app no hay "navegador de Android" que valga: el
-      // botón de arriba lo lleva a Chrome, así que se enseñan los de Chrome.
-      <PasosAndroid navegador={navegador ?? "chrome"} />
-    );
+      <p className="text-sm text-tinta-suave">
+        En el ordenador se puede con Chrome o Edge. Si usas otro navegador, escanea con el
+        móvil el QR de{" "}
+        <Link href="/app" className="text-acento-texto underline underline-offset-2">
+          la página de la app
+        </Link>
+        .
+      </p>
+    )
+  ) : (
+    // En el navegador de otra app no hay "navegador de Android" que valga: el
+    // botón de arriba lo lleva a Chrome, así que se enseñan los de Chrome.
+    <PasosAndroid navegador={navegador ?? "chrome"} />
+  );
+
+  // EL NAVEGADOR DE DENTRO DE OTRA APP QUE SE HACE PASAR POR EL BUENO (Telegram, Gmail…
+  // abren una ventanita de Safari o una "pestaña personalizada" de Chrome con el mismo
+  // user agent): no se puede detectar, así que se dice cómo salir. Ver `DescargarApp`.
+  const pista =
+    dispositivo === "iphone" ? (
+      <p className="text-xs text-tinta-suave">
+        ¿No aparece «Añadir a pantalla de inicio»? Ábrela en Safari con la brújula, o copia
+        el enlace y pégalo en Safari.
+      </p>
+    ) : dispositivo === "android" ? (
+      <p className="text-xs text-tinta-suave">
+        Si en el menú solo ves «Abrir en Chrome», tócalo primero.
+      </p>
+    ) : null;
+
+  // Una frase arriba, para que se entienda la tarjeta sin abrir los pasos.
+  const entradilla = fueraDelNavegador
+    ? "Has entrado desde otra app y desde ahí no se puede descargar. Un toque y sigues en el navegador:"
+    : dispositivo === "iphone"
+      ? "En Safari: toca Compartir y elige «Añadir a pantalla de inicio»."
+      : puedePulsar
+        ? "Con «Descargar» la tienes a un toque, como cualquier app, con los avisos del club."
+        : null;
 
   return (
     <div className={caja}>
@@ -164,15 +209,10 @@ export function InstalarApp({
         <span aria-hidden>📲</span> Descargar la app
       </p>
 
-      {fueraDelNavegador ? (
-        <p className="text-sm text-tinta-suave">
-          Has entrado desde otra app y desde ahí no se puede descargar. Un toque y sigues
-          en el navegador:
-        </p>
-      ) : (
-        pasos
-      )}
+      {entradilla && <p className="text-sm text-tinta-suave">{entradilla}</p>}
 
+      {/* LOS BOTONES, PRIMERO. Con los pasos delante, la tarjeta de Inicio medía ~500 px
+          a 375 y «Ahora no» quedaba debajo de todo (revisión final del 2026-12-01). */}
       <div className="flex flex-wrap items-center gap-2">
         {puedePulsar && (
           <button type="button" onClick={instalar} className={boton}>
@@ -185,17 +225,8 @@ export function InstalarApp({
           </button>
         )}
         {/* EL PLAN B QUE FUNCIONA SIEMPRE: con el enlace copiado, pegarlo en el
-            navegador es un paso que nadie falla. */}
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(window.location.origin + "/club");
-            setCopiado(true);
-          }}
-          className="rounded-xl border border-borde bg-tarjeta px-3 py-2 text-sm text-tinta transition hover:bg-tarjeta-suave active:scale-[0.97]"
-        >
-          {copiado ? "¡Copiado!" : "Copiar enlace"}
-        </button>
+            navegador es un paso que nadie falla. Copia `/app`, la de los pasos. */}
+        <CopiarEnlace className="rounded-xl border border-borde bg-tarjeta px-3 py-2 text-sm text-tinta transition hover:bg-tarjeta-suave active:scale-[0.97]" />
 
         {/* "Ahora no" SOLO en la tarjeta de Inicio: en el Perfil la guía es el
             contenido de la pantalla, no una interrupción, y poder cerrarla allí
@@ -211,12 +242,29 @@ export function InstalarApp({
         )}
       </div>
 
-      {fueraDelNavegador && pasos}
+      {/* LOS PASOS: en el Perfil, a la vista (es donde se va a buscarlos); en Inicio,
+          plegados, para que la tarjeta no se coma la pantalla. */}
+      {siempre ? (
+        <>
+          {pasos}
+          {pista}
+        </>
+      ) : (
+        <details>
+          <summary className="cursor-pointer text-sm text-acento-texto underline underline-offset-2">
+            Cómo se hace, paso a paso
+          </summary>
+          <div className="mt-3 space-y-3">
+            {pasos}
+            {pista}
+          </div>
+        </details>
+      )}
 
-      {(dispositivo === "iphone" || dispositivo === "iphoneSinSafari") && (
+      {enIphone && (
         <p className="text-xs text-tinta-suave">
-          En iPhone hace falta tenerla en la pantalla de inicio para poder recibir los
-          avisos del club.
+          En iPhone y iPad hace falta tenerla en la pantalla de inicio para poder recibir
+          los avisos del club.
         </p>
       )}
 
