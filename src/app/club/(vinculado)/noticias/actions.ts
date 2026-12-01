@@ -28,6 +28,8 @@ const TIPOS_FOTO = new Set(["image/jpeg", "image/png", "image/webp"]);
 /** Una publicada también se edita (el slug no cambia): borrador y publicada. */
 const EDITABLES = ["borrador", "publicada"];
 
+const TOPE_DIARIO = "Ya has propuesto una noticia hoy. Prueba mañana.";
+
 const ERROR_TEXTO =
   "Revisa el texto: título, entradilla y cuerpo son obligatorios y tienen un máximo de 90, 220 y 4000 caracteres.";
 
@@ -77,13 +79,21 @@ export async function proponerNoticia(datos: FormData): Promise<Resultado> {
   if (!sesion?.playerId) return { error: "Necesitas tener ficha del club." };
 
   const admin = createAdminClient();
-  const { count, error: errorCuenta } = await admin
-    .from("noticias")
-    .select("id", { count: "exact", head: true })
-    .eq("propuesta_por", sesion.userId)
-    .gte("created_at", inicioDelDiaMadrid(new Date()).toISOString());
+  const [{ data: ficha, error: errorFicha }, { count, error: errorCuenta }] = await Promise.all([
+    admin.from("players").select("activo").eq("id", sesion.playerId).maybeSingle(),
+    admin
+      .from("noticias")
+      .select("id", { count: "exact", head: true })
+      .eq("propuesta_por", sesion.userId)
+      .gte("created_at", inicioDelDiaMadrid(new Date()).toISOString()),
+  ]);
+  if (errorFicha) return { error: "No se pudo comprobar tu ficha." };
+  // Un socio dado de baja conserva su cuenta y su ficha, pero ya no propone.
+  if (ficha?.activo !== true) return { error: "Solo los socios en activo pueden proponer noticias." };
   if (errorCuenta) return { error: "No se pudo comprobar tus propuestas de hoy." };
-  if (!puedeProponer(count ?? 0)) return { error: "Ya has propuesto una noticia hoy. Prueba mañana." };
+  // Esta cuenta da el mensaje pronto en el caso normal; el tope DE VERDAD es el índice
+  // `noticias_una_propuesta_al_dia` (migración 0054), que para dos envíos a la vez.
+  if (!puedeProponer(count ?? 0)) return { error: TOPE_DIARIO };
 
   const texto = validarRedaccion({
     titulo: datos.get("titulo"),
@@ -112,6 +122,9 @@ export async function proponerNoticia(datos: FormData): Promise<Resultado> {
     })
     .select("id")
     .single();
+  // 23505 = choque con el índice único: otro envío del mismo socio entró antes. El insert
+  // va ANTES de subir la foto y de avisar, así que aquí no queda nada colgado.
+  if (error?.code === "23505") return { error: TOPE_DIARIO };
   if (error || !creada) return { error: "No se pudo guardar la propuesta." };
 
   let fotoFallida = false;

@@ -32,7 +32,11 @@ export function queHacerConExistente(
   return "nada";
 }
 
-/** Decisión del propietario: un socio propone como mucho una noticia al día. */
+/**
+ * Decisión del propietario: un socio propone como mucho una noticia al día.
+ * Si se sube, cambiar o quitar el índice `noticias_una_propuesta_al_dia` (migración 0054),
+ * que lo fija en 1 dentro de la base.
+ */
 export const PROPUESTAS_POR_DIA = 1;
 
 export function puedeProponer(propuestasHoy: number): boolean {
