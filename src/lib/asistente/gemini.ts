@@ -34,8 +34,8 @@ import type { Declaracion } from "./herramientas";
  * El suplente entra si el principal da 503 o 429, dentro de la misma petición, así
  * que el socio no se entera.
  */
-const MODELO = process.env.LLM_MODEL ?? "gemini-3.1-flash-lite";
-const SUPLENTE = "gemini-flash-lite-latest";
+export const MODELO = process.env.LLM_MODEL ?? "gemini-3.1-flash-lite";
+export const SUPLENTE = "gemini-flash-lite-latest";
 
 const URL = (modelo: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`;
