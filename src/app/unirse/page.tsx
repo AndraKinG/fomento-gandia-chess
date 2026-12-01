@@ -42,6 +42,10 @@ export default function UnirsePage() {
             Si ya eres socio y lo que quieres es entrar en la app,{" "}
             <Link href="/registro" className="font-semibold text-acento-texto underline">
               crea tu cuenta con el código del club
+            </Link>{" "}
+            y{" "}
+            <Link href="/app" className="font-semibold text-acento-texto underline">
+              descarga la app
             </Link>
             .
           </p>

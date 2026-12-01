@@ -186,6 +186,7 @@ export const GUIA: readonly SeccionGuia[] = [
       "Qué hacemos, dónde jugamos y cómo apuntarse",
       "Las noticias del club, que también encuentra Google",
       "Pásasela a quien quiera venir a jugar: es la puerta de entrada",
+      "Para descargar la app en otro móvil: la página /app de la web",
     ],
   },
   {

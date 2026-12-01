@@ -163,6 +163,9 @@ export default async function PaginaPublica() {
           <Link href="/login" className="font-semibold text-acento-texto hover:underline">
             Ya soy socio ›
           </Link>
+          <Link href="/app" className="font-semibold text-acento-texto hover:underline">
+            Descarga la app ›
+          </Link>
         </div>
       </header>
 
@@ -291,6 +294,10 @@ export default async function PaginaPublica() {
           ¿Ya eres socio?{" "}
           <Link href="/registro" className="font-semibold text-acento-texto hover:underline">
             Crea tu cuenta con el código del club
+          </Link>{" "}
+          y{" "}
+          <Link href="/app" className="font-semibold text-acento-texto hover:underline">
+            descarga la app
           </Link>
           .
         </p>
@@ -315,6 +322,9 @@ export default async function PaginaPublica() {
             </Link>
             <Link href="/unirse" className="hover:underline">
               Quiero unirme
+            </Link>
+            <Link href="/app" className="hover:underline">
+              Descargar la app
             </Link>
             <Link href="/login" className="hover:underline">
               Entrar (socios)

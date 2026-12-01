@@ -16,6 +16,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: URL_APP, changeFrequency: "monthly", priority: 1 },
     { url: `${URL_APP}/unirse`, changeFrequency: "yearly", priority: 0.8 },
     { url: `${URL_APP}/noticias`, changeFrequency: "weekly", priority: 0.7 },
+    { url: `${URL_APP}/app`, changeFrequency: "yearly", priority: 0.6 },
     ...noticias.map((n) => ({
       url: `${URL_APP}/noticias/${n.slug}`,
       lastModified: n.publicadaEn,
