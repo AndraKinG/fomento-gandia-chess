@@ -126,14 +126,28 @@ export default async function PaginaPublica() {
       <nav className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
         <Link href="/" className="flex items-center gap-2 font-semibold text-tinta">
           <Escudo version="marca" lado={32} priority />
-          <span>{CLUB.nombre}</span>
+          {/* Con "Noticias" en la barra, en un móvil de 375 px el nombre se partía en dos
+              líneas: ahí basta el escudo, y el nombre vuelve desde `sm`. */}
+          <span className={noticias.length > 0 ? "hidden sm:inline" : undefined}>
+            {CLUB.nombre}
+          </span>
         </Link>
-        <Link
-          href="/login"
-          className="text-sm font-semibold text-acento-texto hover:underline"
-        >
-          Entrar (socios)
-        </Link>
+        <div className="flex items-center gap-5">
+          {/* "NOTICIAS" SOLO SI HAY ALGUNA PUBLICADA (2026-12-01, el propietario: "¿cómo
+              llego a noticias desde la web?"). Sin ninguna, el enlace llevaría a una
+              página vacía, que es justo la imagen de club parado que se quiere evitar. */}
+          {noticias.length > 0 && (
+            <Link href="/noticias" className="text-sm font-semibold text-tinta hover:underline">
+              Noticias
+            </Link>
+          )}
+          <Link
+            href="/login"
+            className="text-sm font-semibold text-acento-texto hover:underline"
+          >
+            Entrar (socios)
+          </Link>
+        </div>
       </nav>
 
       <header className="mx-auto max-w-5xl px-6 pb-16 pt-16 text-center lg:pt-28">
@@ -296,6 +310,11 @@ export default async function PaginaPublica() {
               <a href={`tel:${contacto.telefono.replace(/\s/g, "")}`} className="hover:underline">
                 {contacto.telefono}
               </a>
+            )}
+            {noticias.length > 0 && (
+              <Link href="/noticias" className="hover:underline">
+                Noticias
+              </Link>
             )}
             <Link href="/unirse" className="hover:underline">
               Quiero unirme
