@@ -100,7 +100,27 @@ export function registrarServiceWorker(): void {
   }
 }
 
-export function useInstalacion(): {
+/**
+ * Lo que el servidor ya sabe por el User-Agent de la petición (solo `/app`).
+ *
+ * POR QUÉ: con "mirando" la página `/app` pintaba vacío y, al hidratar, el bloque del
+ * móvil (~600 px de pasos) aparecía de golpe y empujaba todo lo de abajo (Lighthouse
+ * móvil: CLS 0,248). Con esto la primera pintada ya trae el bloque bueno. React usa
+ * también `getServerSnapshot` al hidratar en el cliente, así que no hay desajuste; luego
+ * manda la comprobación real del navegador, y solo cambian los casos que el servidor no
+ * puede ver (el iPad que se declara Mac, la app ya instalada).
+ *
+ * Sin esto (la tarjeta `InstalarApp`), todo sigue como antes: "mirando" y null.
+ */
+export type InstalacionInicial = {
+  dispositivoInicial?: Dispositivo;
+  navegadorInicial?: NavegadorAndroid | null;
+};
+
+export function useInstalacion({
+  dispositivoInicial,
+  navegadorInicial,
+}: InstalacionInicial = {}): {
   dispositivo: Dispositivo | "mirando";
   /** Solo en Android (cada navegador tiene su menú); null en lo demás y en el servidor. */
   navegador: NavegadorAndroid | null;
@@ -109,8 +129,16 @@ export function useInstalacion(): {
   instalar: () => void;
   abrirEnNavegadorBueno: () => void;
 } {
-  const dispositivo = useSyncExternalStore(suscribirse, leerDispositivo, enElServidor);
-  const navegadorLeido = useSyncExternalStore(sinCambios, leerNavegador, sinNavegadorEnElServidor);
+  const dispositivo = useSyncExternalStore<Dispositivo | "mirando">(
+    suscribirse,
+    leerDispositivo,
+    dispositivoInicial ? () => dispositivoInicial : enElServidor
+  );
+  const navegadorLeido = useSyncExternalStore<NavegadorAndroid | null>(
+    sinCambios,
+    leerNavegador,
+    navegadorInicial ? () => navegadorInicial : sinNavegadorEnElServidor
+  );
   const [evento, setEvento] = useState<EventoInstalar | null>(null);
 
   useEffect(() => {

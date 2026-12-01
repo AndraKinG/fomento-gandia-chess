@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PasosAndroid, PasosIphone } from "@/components/instalar/Pasos";
 import { registrarServiceWorker, useInstalacion } from "@/components/instalar/useInstalacion";
+import type { Dispositivo, NavegadorAndroid } from "@/lib/instalar/dispositivo";
 
 /**
  * El bloque de la página pública `/app` que cambia según el móvil de quien mira.
@@ -14,8 +15,10 @@ import { registrarServiceWorker, useInstalacion } from "@/components/instalar/us
  * abajo, plegada, en el marco del servidor (`src/app/app/page.tsx`), por si la
  * detección se equivoca o lo está enseñando otra persona.
  *
- * En la primera pintada (servidor) no se sabe qué móvil es, y NO se pinta nada: el
- * marco ya tiene título y enlaces, y así no hay destello del bloque equivocado.
+ * La primera pintada sale con el móvil que la página dedujo del User-Agent
+ * (`dispositivoInicial`): sin eso el bloque aparecía de golpe al hidratar y empujaba
+ * todo lo de abajo (CLS 0,248 en Lighthouse móvil). Sin valor inicial, en el servidor
+ * no se pinta nada ("mirando").
  *
  * Se dice "descargar", no "instalar": es la palabra que entiende el socio.
  */
@@ -72,9 +75,16 @@ function CopiarEnlace() {
   );
 }
 
-export function DescargarApp() {
+export function DescargarApp({
+  dispositivoInicial,
+  navegadorInicial,
+}: {
+  /** Lo que la página ya dedujo del User-Agent: así la primera pintada trae el bloque. */
+  dispositivoInicial?: Dispositivo;
+  navegadorInicial?: NavegadorAndroid | null;
+}) {
   const { dispositivo, navegador, puedeInstalar, instalar, abrirEnNavegadorBueno } =
-    useInstalacion();
+    useInstalacion({ dispositivoInicial, navegadorInicial });
 
   // Sin el service worker, Chrome no ofrece descargarla fuera de `/club`, que es
   // donde se registraba hasta ahora. Es el mismo `sw.js` de siempre.

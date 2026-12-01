@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Escudo } from "@/components/ui/Escudo";
 import { DescargarApp } from "@/components/instalar/DescargarApp";
 import { TodosLosNavegadores } from "@/components/instalar/Pasos";
 import { CLUB } from "@/lib/club/publico";
+import { detectarDispositivo, navegadorAndroid } from "@/lib/instalar/dispositivo";
 
 /**
  * `/app`: la página PÚBLICA para descargar la app del club (spec del 2026-12-01).
@@ -35,7 +37,20 @@ export const metadata: Metadata = {
   alternates: { canonical: "/app" },
 };
 
-export default function PaginaApp() {
+export default async function PaginaApp() {
+  // EL MÓVIL SE DEDUCE YA EN EL SERVIDOR, por el User-Agent, para que la primera pintada
+  // traiga su bloque y no salte la página al hidratar (CLS 0,248 sin esto). Lo que aquí
+  // no se ve (iPad que se declara Mac, app ya instalada) lo corrige el navegador al
+  // hidratar. Leer cabeceras no cuesta nada: la página ya es dinámica por el nonce de la CSP.
+  const ua = (await headers()).get("user-agent") ?? "";
+  const dispositivoInicial = detectarDispositivo({
+    ua,
+    plataforma: "",
+    puntosTactiles: 0,
+    standalone: false,
+  });
+  const navegadorInicial = dispositivoInicial === "android" ? navegadorAndroid(ua) : null;
+
   return (
     <main className="flex-1 bg-fondo text-tinta">
       <nav className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
@@ -60,7 +75,10 @@ export default function PaginaApp() {
         </p>
 
         <div className="mt-14">
-          <DescargarApp />
+          <DescargarApp
+            dispositivoInicial={dispositivoInicial}
+            navegadorInicial={navegadorInicial}
+          />
         </div>
 
         <section className="mt-24 space-y-4 border-t border-borde pt-10">
