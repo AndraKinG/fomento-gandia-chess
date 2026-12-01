@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseOrdenFuerzaFACV, URL_OF_CLUB } from "@/lib/import/facv-orden-fuerza";
-import { fetchConLimite } from "@/lib/import/red";
+import { fetchConLimite, motivoHttp } from "@/lib/import/red";
 import { buscarFicha, indicePorNombre } from "@/lib/import/cruzar-nombres";
 
 /**
@@ -27,7 +27,7 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
       return {
         creados: 0,
         actualizados: 0,
-        error: `No se pudo descargar la página del orden de fuerza (HTTP ${pagina.status})`,
+        error: `No se pudo descargar la página del orden de fuerza (${motivoHttp(pagina.status)})`,
       };
     }
 

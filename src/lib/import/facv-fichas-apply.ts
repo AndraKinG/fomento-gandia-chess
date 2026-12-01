@@ -7,7 +7,7 @@ import {
   urlWidget,
   type FichaTorneoFACV,
 } from "@/lib/import/facv-fichas-torneo";
-import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS } from "@/lib/import/red";
+import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS, motivoHttp } from "@/lib/import/red";
 
 export type ResumenFichas = {
   /** Tarjetas leídas del widget. */
@@ -45,7 +45,7 @@ export async function sincronizarFichasTorneoFACV(): Promise<ResumenFichas> {
     // La primera página dice cuántas hay; se piden todas porque el widget reparte los
     // torneos por fecha y el que nos interesa puede estar en cualquiera.
     const primera = await fetchConLimite(urlWidget(1), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
-    if (!primera.ok) return { tarjetas: 0, enlazados: 0, error: `HTTP ${primera.status}` };
+    if (!primera.ok) return { tarjetas: 0, enlazados: 0, error: motivoHttp(primera.status) };
     const html = await primera.text();
     tarjetas = parsearFichasTorneo(html);
     const paginas = Math.min(cuantasPaginas(html), MAX_PAGINAS);

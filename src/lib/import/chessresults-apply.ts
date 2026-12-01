@@ -12,6 +12,7 @@ import {
   esUrlDeChessResults,
   fetchConLimite,
   LIMITE_PAGINA_GRANDE_MS,
+  motivoHttp,
 } from "@/lib/import/red";
 import { buscarFicha, indicePorNombre } from "@/lib/import/cruzar-nombres";
 
@@ -133,7 +134,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
       limiteMs: LIMITE_PAGINA_GRANDE_MS,
     });
     if (!calendario.ok) {
-      return { ...vacio, error: `No se pudo descargar el calendario (HTTP ${calendario.status})` };
+      return { ...vacio, error: `No se pudo descargar el calendario (${motivoHttp(calendario.status)})` };
     }
     const enlaces = parseEnlacesAlineacionFACV(await calendario.text(), nombreBase);
     if (enlaces.length === 0) {
@@ -163,7 +164,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
         }
         const res = await fetchConLimite(url, { limiteMs: LIMITE_PAGINA_GRANDE_MS });
         if (!res.ok) {
-          avisos.push(`${e.grupo}: no se pudo descargar el acta (HTTP ${res.status})`);
+          avisos.push(`${e.grupo}: no se pudo descargar el acta (${motivoHttp(res.status)})`);
           return [] as EncuentroChessResults[];
         }
         const encuentros = parseAlineacionesChessResults(await res.text());

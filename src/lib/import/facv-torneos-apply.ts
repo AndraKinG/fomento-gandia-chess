@@ -4,7 +4,7 @@ import {
   parseCalendarioTorneosFACV,
   URL_CALENDARIO_TORNEOS,
 } from "@/lib/import/facv-calendario-torneos";
-import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS } from "@/lib/import/red";
+import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS, motivoHttp } from "@/lib/import/red";
 
 export type ResumenSyncTorneos = {
   creados: number;
@@ -49,7 +49,7 @@ export async function sincronizarTorneosFACVCore(): Promise<ResumenSyncTorneos> 
       return {
         creados: 0,
         actualizados: 0,
-        error: `No se pudo descargar el calendario de torneos (HTTP ${pagina.status})`,
+        error: `No se pudo descargar el calendario de torneos (${motivoHttp(pagina.status)})`,
       };
     }
 

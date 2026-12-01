@@ -5,7 +5,7 @@ import {
   parseEloActualFACV,
   URL_RANKING_FACV,
 } from "@/lib/import/facv-elo-actual";
-import { fetchConLimite } from "@/lib/import/red";
+import { fetchConLimite, motivoHttp } from "@/lib/import/red";
 
 /**
  * Descarga el ranking FACV filtrado por el club y actualiza `players.elo_fide`
@@ -33,7 +33,7 @@ export async function actualizarEloActualCore(): Promise<{
       return {
         actualizados: 0,
         sinCruzar: [],
-        error: `El ranking FACV devolvió HTTP ${pagina.status}`,
+        error: `El ranking FACV devolvió ${motivoHttp(pagina.status)}`,
       };
     }
 

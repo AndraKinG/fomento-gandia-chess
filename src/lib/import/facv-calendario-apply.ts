@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizaNombre, offsetMadrid, parseCalendarioFACV, URL_CALENDARIO } from "@/lib/import/facv-calendario";
-import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS } from "@/lib/import/red";
+import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS, motivoHttp } from "@/lib/import/red";
 
 type Sufijo = "A" | "B" | "C";
 
@@ -79,7 +79,7 @@ export async function sincronizarCalendarioFACVCore(): Promise<{
         actualizadas: 0,
         omitidas: 0,
         respetados: 0,
-        error: `No se pudo descargar el calendario (HTTP ${pagina.status})`,
+        error: `No se pudo descargar el calendario (${motivoHttp(pagina.status)})`,
       };
     }
 

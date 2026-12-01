@@ -34,12 +34,79 @@ export function fetchConLimite(
   } = {}
 ): Promise<Response> {
   const { headers, limiteMs = LIMITE_PAGINA_MS, metodo = "GET", cuerpo } = opciones;
-  return fetch(url, {
-    method: metodo,
-    body: cuerpo,
-    headers: { "user-agent": "Mozilla/5.0", ...headers },
-    signal: AbortSignal.timeout(limiteMs),
-  });
+  const pedir = () =>
+    fetch(url, {
+      method: metodo,
+      body: cuerpo,
+      headers: { "user-agent": "Mozilla/5.0", ...headers },
+      signal: AbortSignal.timeout(limiteMs),
+    });
+  return conReintentos(pedir);
+}
+
+/**
+ * SI LA WEB DICE "ESPERA", SE ESPERA UN POCO Y SE VUELVE A PEDIR (2026-12-01).
+ *
+ * El propietario pulsó "Sincronizar con la FACV" y le salió "HTTP 429" (demasiadas
+ * peticiones). Desde una conexión de casa, diez peticiones seguidas a la misma página
+ * dieron diez 200, y el cron no había perdido ningún torneo: no es un bloqueo fijo como
+ * el de fide.com, sino uno de vez en cuando. Lo más probable es que la FACV limite por
+ * IP y la de Vercel la comparten muchísimas webs. Un 429 o un 503 ("vuelve luego") se
+ * reintenta hasta dos veces, esperando lo que diga la web si es poco.
+ */
+async function conReintentos(pedir: () => Promise<Response>): Promise<Response> {
+  for (let intento = 0; ; intento++) {
+    const respuesta = await pedir();
+    const espera = esperaAntesDeReintentar(
+      respuesta.status,
+      respuesta.headers.get("retry-after"),
+      intento,
+      Date.now()
+    );
+    if (espera === null) return respuesta;
+    // Se descarta el cuerpo de la respuesta fallida para no dejar la conexión colgada.
+    await respuesta.body?.cancel().catch(() => {});
+    await new Promise((r) => setTimeout(r, espera));
+  }
+}
+
+const REINTENTOS = 2;
+const ESPERA_POR_DEFECTO_MS = 3_000;
+/** Si la web pide esperar más que esto, no se espera: hay alguien delante de la
+ *  pantalla, y es mejor decirle ya que pruebe en unos minutos. */
+const ESPERA_MAXIMA_MS = 10_000;
+
+/**
+ * Cuánto esperar antes de volver a pedir, o `null` si no hay que reintentar.
+ * `retryAfter` es la cabecera tal cual: segundos ("5") o una fecha HTTP.
+ */
+export function esperaAntesDeReintentar(
+  status: number,
+  retryAfter: string | null,
+  intento: number,
+  ahoraMs: number
+): number | null {
+  if (status !== 429 && status !== 503) return null;
+  if (intento >= REINTENTOS) return null;
+  let espera = ESPERA_POR_DEFECTO_MS;
+  if (retryAfter) {
+    const texto = retryAfter.trim();
+    if (/^\d+$/.test(texto)) {
+      espera = Number(texto) * 1000;
+    } else {
+      const fecha = Date.parse(texto);
+      if (!Number.isNaN(fecha)) espera = Math.max(0, fecha - ahoraMs);
+    }
+  }
+  return espera > ESPERA_MAXIMA_MS ? null : espera;
+}
+
+/** El código HTTP para un mensaje de error, explicado cuando hay algo que hacer. */
+export function motivoHttp(status: number): string {
+  if (status === 429) {
+    return "HTTP 429: la web está recibiendo demasiadas peticiones; prueba otra vez en unos minutos";
+  }
+  return `HTTP ${status}`;
 }
 
 /**

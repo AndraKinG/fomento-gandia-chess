@@ -1,13 +1,17 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizaNombre, URL_CALENDARIO } from "@/lib/import/facv-calendario";
-import { esUrlDeChessResults } from "@/lib/import/red";
 import {
   parseClasificacionFACV,
   parseEnlacesClasificacionFACV,
   parseResultadosFACV,
 } from "@/lib/import/facv-resultados";
 import { calcularMarcador, formatearPunto } from "@/lib/marcador";
-import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS } from "@/lib/import/red";
+import {
+  esUrlDeChessResults,
+  fetchConLimite,
+  LIMITE_PAGINA_GRANDE_MS,
+  motivoHttp,
+} from "@/lib/import/red";
 
 type Sufijo = "A" | "B" | "C";
 
@@ -165,7 +169,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
 
     const pagina = await fetchConLimite(URL_CALENDARIO, { limiteMs: LIMITE_PAGINA_GRANDE_MS });
     if (!pagina.ok) {
-      return { ...vacio, error: `No se pudo descargar el calendario (HTTP ${pagina.status})` };
+      return { ...vacio, error: `No se pudo descargar el calendario (${motivoHttp(pagina.status)})` };
     }
     const htmlCalendario = await pagina.text();
 
@@ -339,7 +343,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
         continue;
       }
       if (!paginaClasif.ok) {
-        avisos.push(`${equipo.nombre}: chess-results devolvió HTTP ${paginaClasif.status} al pedir la clasificación`);
+        avisos.push(`${equipo.nombre}: chess-results devolvió ${motivoHttp(paginaClasif.status)} al pedir la clasificación`);
         continue;
       }
 

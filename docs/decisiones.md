@@ -303,3 +303,10 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 - **Google entra a la portada y a `/unirse` (decisión del propietario, 2026-11-30).** Hasta entonces `robots.txt` prohibía todo —la regla de cuando la web entera era privada— y contradecía el `index, follow` de la portada: el club no salía en Google. Ahora `robots.ts` deja entrar a todo salvo la zona de socios, las pantallas de cuenta y la API, y apunta a `sitemap.ts` (las dos páginas públicas). Los robots de vista previa (WhatsApp...) siguen pudiendo pedir cualquier página, que es lo que pinta la tarjeta de un enlace de `/club/...`.
   - La portada lleva además un JSON para buscadores (`SportsClub` de schema.org) con lo confirmado: nombre, deporte, Gandia, logo. Va en un `<script>` con el nonce de la CSP.
   - **No es seguridad**: `robots.txt` es una petición de cortesía. Lo que protege la zona de socios es la sesión y la RLS.
+
+## La FACV a veces contesta 429
+
+- **El 2026-12-01 el botón "Sincronizar con la FACV" dio "HTTP 429"** (demasiadas peticiones). Comprobado ese día: desde una conexión de casa, diez peticiones seguidas a la misma página dieron diez 200, y al comparar el calendario de la FACV con la base no faltaba ningún torneo, así que el cron seguía funcionando. **No es un bloqueo fijo como el de fide.com**, sino uno de vez en cuando; lo más probable es que la FACV limite por IP y la de Vercel la comparten muchísimas webs.
+  - **`fetchConLimite` reintenta solo** un 429 o un 503 hasta dos veces, esperando lo que diga `Retry-After` (3 s si no dice nada). Si pide más de 10 s no espera: hay alguien delante de la pantalla y es mejor decirle ya que pruebe luego. La decisión es pura y tiene tests (`esperaAntesDeReintentar` en `src/lib/import/red.ts`).
+  - **Los mensajes de error lo explican**: `motivoHttp()` convierte el 429 en "la web está recibiendo demasiadas peticiones; prueba otra vez en unos minutos". Lo usan todos los importadores.
+  - **Si se vuelve fijo** (el botón falla siempre y el cron deja de traer cosas), entonces sí es un bloqueo a Vercel y habría que hacer como con el ELO FIDE: sincronizar desde el PC del propietario.
