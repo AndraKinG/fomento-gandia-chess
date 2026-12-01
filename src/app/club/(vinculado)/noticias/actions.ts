@@ -340,11 +340,14 @@ export async function retirarNoticia(id: string, quitarFoto = false): Promise<Re
   if (r.error || quitarFoto !== true) return r;
 
   const admin = createAdminClient();
-  const { data: fila } = await admin
+  const { data: fila, error: errorLectura } = await admin
     .from("noticias")
     .select("slug, imagen_ruta")
     .eq("id", id)
     .maybeSingle();
+  // Si no se puede leer, decirlo: la junta pidió quitar la foto (quizá de un menor) y
+  // contestar "hecho" con la foto aún publicada sería lo peor que puede pasar aquí.
+  if (errorLectura) return { error: "Se retiró la noticia, pero no se pudo quitar la foto." };
   const ruta = fila?.imagen_ruta;
   if (!ruta) return r;
 

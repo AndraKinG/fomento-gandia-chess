@@ -48,7 +48,7 @@ begin
       having count(*) > 1
     ) t;
   if v_repetidos > 0 then
-    raise exception 'Hay % pareja(s) socio+día con más de una propuesta. Descarta o borra las sobrantes antes de crear el índice.', v_repetidos;
+    raise exception 'Hay % pareja(s) socio+día con más de una propuesta. Borra las sobrantes (descartarlas NO basta: siguen contando) antes de crear el índice.', v_repetidos;
   end if;
 end $$;
 
