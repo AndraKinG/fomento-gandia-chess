@@ -46,7 +46,7 @@ export default async function PaginaNoticias({
 
         {noticias.length === 0 ? (
           <p className={`mt-14 ${TEXTO}`}>
-            {pagina > 1 ? "No hay más noticias." : "Todavía no hay noticias publicadas."}{" "}
+            {pagina > 1 ? "No hay más noticias." : "Muy pronto contaremos aquí lo que pasa en el club: resultados del Interclubs, torneos y novedades."}{" "}
             {pagina > 1 && (
               <Link href="/noticias" className="font-semibold text-acento-texto hover:underline">
                 Ver las últimas ›

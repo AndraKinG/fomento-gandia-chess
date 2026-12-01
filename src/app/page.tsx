@@ -128,19 +128,15 @@ export default async function PaginaPublica() {
           <Escudo version="marca" lado={32} priority />
           {/* Con "Noticias" en la barra, en un móvil de 375 px el nombre se partía en dos
               líneas: ahí basta el escudo, y el nombre vuelve desde `sm`. */}
-          <span className={noticias.length > 0 ? "hidden sm:inline" : undefined}>
-            {CLUB.nombre}
-          </span>
+          <span className="hidden sm:inline">{CLUB.nombre}</span>
         </Link>
         <div className="flex items-center gap-5">
-          {/* "NOTICIAS" SOLO SI HAY ALGUNA PUBLICADA (2026-12-01, el propietario: "¿cómo
-              llego a noticias desde la web?"). Sin ninguna, el enlace llevaría a una
-              página vacía, que es justo la imagen de club parado que se quiere evitar. */}
-          {noticias.length > 0 && (
-            <Link href="/noticias" className="text-sm font-semibold text-tinta hover:underline">
-              Noticias
-            </Link>
-          )}
+          {/* "NOTICIAS" SIEMPRE (decisión del propietario, 2026-12-01: "quiero que esté
+              siempre"). Primero solo salía con alguna publicada, para no llevar a una
+              página vacía; él prefiere que la puerta se vea desde el primer día. */}
+          <Link href="/noticias" className="text-sm font-semibold text-tinta hover:underline">
+            Noticias
+          </Link>
           <Link
             href="/login"
             className="text-sm font-semibold text-acento-texto hover:underline"
@@ -311,11 +307,9 @@ export default async function PaginaPublica() {
                 {contacto.telefono}
               </a>
             )}
-            {noticias.length > 0 && (
-              <Link href="/noticias" className="hover:underline">
-                Noticias
-              </Link>
-            )}
+            <Link href="/noticias" className="hover:underline">
+              Noticias
+            </Link>
             <Link href="/unirse" className="hover:underline">
               Quiero unirme
             </Link>
