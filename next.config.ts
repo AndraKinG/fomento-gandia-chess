@@ -42,6 +42,9 @@ const urlSupabase = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const hostSupabase = urlSupabase ? new URL(urlSupabase) : null;
 
 const nextConfig: NextConfig = {
+  // Sin la cabecera `X-Powered-By: Next.js`: le decía a cualquiera con qué está hecha la
+  // web sin servir para nada (auditorías del 2026-11-10 y 2026-12-01).
+  poweredByHeader: false,
   images: {
     remotePatterns: hostSupabase
       ? [

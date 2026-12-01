@@ -127,8 +127,11 @@ export default async function PaginaPublica() {
         <Link href="/" className="flex items-center gap-2 font-semibold text-tinta">
           <Escudo version="marca" lado={32} priority />
           {/* Con "Noticias" en la barra, en un móvil de 375 px el nombre se partía en dos
-              líneas: ahí basta el escudo, y el nombre vuelve desde `sm`. */}
-          <span className="hidden sm:inline">{CLUB.nombre}</span>
+              líneas: ahí basta el escudo, y el nombre vuelve desde `sm`.
+              `sr-only` y no `hidden`: el escudo es decorativo (`alt=""`), así que con
+              `hidden` el enlace se quedaba SIN NOMBRE en el móvil para un lector de
+              pantalla (Lighthouse, auditoría del 2026-12-01). */}
+          <span className="sr-only sm:not-sr-only">{CLUB.nombre}</span>
         </Link>
         <div className="flex items-center gap-5">
           {/* "NOTICIAS" SIEMPRE (decisión del propietario, 2026-12-01: "quiero que esté

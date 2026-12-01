@@ -25,7 +25,9 @@ export default async function PaginaNoticias({
 }) {
   const { pagina: crudo } = await searchParams;
   const n = Number.parseInt(crudo ?? "1", 10);
-  const pagina = Number.isInteger(n) && n > 0 ? n : 1;
+  // Con tope: `?pagina=99999999999999999999` pedía a la base un desplazamiento imposible
+  // y dejaba un error en los registros por cada visita así (auditoría del 2026-12-01).
+  const pagina = Number.isInteger(n) && n > 0 ? Math.min(n, 1000) : 1;
   const { noticias, hayMas } = await leerPublicadas(pagina);
 
   return (

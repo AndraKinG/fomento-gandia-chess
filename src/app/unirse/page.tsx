@@ -70,6 +70,10 @@ export default function UnirsePage() {
           alt="Logo del Club de Ajedrez Fomento Gandia: el Puente del Fomento construido con piezas de ajedrez"
           width={1128}
           height={712}
+          // Sin `sizes`, Next da por hecho que ocupa toda la pantalla y el navegador se
+          // bajaba la versión de 3.840 px para un hueco de 624 (la sección es max-w-2xl
+          // menos el padding). Auditorías del 2026-11-10 y 2026-12-01.
+          sizes="(min-width: 672px) 624px, 100vw"
           className="mt-6 w-full rounded-2xl border border-borde shadow-sm"
         />
       </section>

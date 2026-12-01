@@ -17,6 +17,7 @@ import {
   validarRedaccion,
   type Redaccion,
 } from "@/lib/noticias/texto";
+import { esImagenReal } from "@/lib/noticias/imagen";
 
 type Resultado = { error?: string };
 
@@ -35,16 +36,24 @@ function revalidarNoticias(slug?: string | null) {
   revalidatePath("/club/noticias");
   revalidatePath("/");
   revalidatePath("/noticias");
+  // El sitemap se regenera solo cada hora: sin esto, una noticia retirada seguía en él y
+  // Google se encontraba un 404 (auditoría del 2026-12-01).
+  revalidatePath("/sitemap.xml");
   if (slug) revalidatePath(`/noticias/${slug}`);
 }
 
-/** Tipo y tamaño de la foto: el encogido del navegador se lo salta cualquiera. */
-function revisarFoto(foto: FormDataEntryValue | null): File | { error: string } {
+/**
+ * Tipo, tamaño y CONTENIDO de la foto: el encogido del navegador se lo salta cualquiera,
+ * y el `type` también lo escribe quien llama — por eso se miran los primeros bytes.
+ */
+async function revisarFoto(foto: FormDataEntryValue | null): Promise<File | { error: string }> {
   if (!(foto instanceof File) || foto.size === 0) return { error: "No ha llegado ninguna foto." };
   if (!TIPOS_FOTO.has(foto.type)) return { error: "Tiene que ser una imagen (JPG, PNG o WebP)." };
   if (foto.size > FOTO_MAX_BYTES) {
     return { error: "La foto pesa demasiado incluso encogida. Prueba con otra." };
   }
+  const cabecera = new Uint8Array(await foto.slice(0, 12).arrayBuffer());
+  if (!esImagenReal(cabecera)) return { error: "Tiene que ser una imagen (JPG, PNG o WebP)." };
   return foto;
 }
 
@@ -87,7 +96,7 @@ export async function proponerNoticia(datos: FormData): Promise<Resultado> {
   const entrada = datos.get("foto");
   let foto: File | null = null;
   if (entrada instanceof File && entrada.size > 0) {
-    const revisada = revisarFoto(entrada);
+    const revisada = await revisarFoto(entrada);
     if ("error" in revisada) return { error: revisada.error };
     foto = revisada;
   }
@@ -174,7 +183,7 @@ export async function subirImagenNoticia(id: string, datos: FormData): Promise<R
   if (!EDITABLES.includes(ctx.noticia.estado)) {
     return { error: "Esta noticia ya no se puede editar." };
   }
-  const foto = revisarFoto(datos.get("foto"));
+  const foto = await revisarFoto(datos.get("foto"));
   if ("error" in foto) return { error: foto.error };
 
   const ruta = await subirAlBucket(foto);
