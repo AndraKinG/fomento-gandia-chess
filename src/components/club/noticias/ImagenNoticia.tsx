@@ -16,6 +16,8 @@ import { quitarImagenNoticia, subirImagenNoticia } from "@/app/club/(vinculado)/
 const LADO_MAX = 1600;
 const PESO_OBJETIVO = 900 * 1024;
 const CALIDADES = [0.85, 0.75, 0.65, 0.55, 0.5];
+const LADO_RED = 1200;
+const CALIDAD_RED = 0.7;
 
 /** Error propio para distinguir "no se pudo leer" de "no se pudo subir". */
 export class ErrorLeerImagen extends Error {}
@@ -46,6 +48,15 @@ export async function encogerImagen(fichero: File): Promise<File> {
     let blob = await codificar(CALIDADES[0]);
     for (let i = 1; i < CALIDADES.length && blob.size > PESO_OBJETIVO; i++) {
       blob = await codificar(CALIDADES[i]);
+    }
+    if (blob.size > PESO_OBJETIVO) {
+      // Última red: foto muy detallada que ni a calidad 0,5 baja de peso.
+      // Se redibuja más pequeña (1200 px) y a 0,7; si aun así pasa, el servidor avisa.
+      const escala2 = Math.min(1, LADO_RED / Math.max(imagen.width, imagen.height));
+      lienzo.width = Math.round(imagen.width * escala2);
+      lienzo.height = Math.round(imagen.height * escala2);
+      ctx.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+      blob = await codificar(CALIDAD_RED);
     }
     return new File([blob], "foto.jpg", { type: "image/jpeg" });
   } finally {

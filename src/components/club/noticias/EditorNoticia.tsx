@@ -65,6 +65,11 @@ export function EditorNoticia({
     const r = await retirarNoticia(id);
     if (r.error) setAviso({ malo: true, texto: r.error });
   }
+  async function retirarSinFoto() {
+    setAviso(null);
+    const r = await retirarNoticia(id, true);
+    if (r.error) setAviso({ malo: true, texto: r.error });
+  }
   async function descartar() {
     setAviso(null);
     const r = await descartarNoticia(id);
@@ -158,11 +163,20 @@ export function EditorNoticia({
           </BotonAccion>
         </form>
         {publicada ? (
-          <form action={retirar}>
-            <BotonAccion variante="secundario" trabajando="Retirando…">
-              Retirar
-            </BotonAccion>
-          </form>
+          <>
+            <form action={retirar}>
+              <BotonAccion variante="secundario" trabajando="Retirando…">
+                Retirar
+              </BotonAccion>
+            </form>
+            {imagenRuta && (
+              <form action={retirarSinFoto}>
+                <BotonAccion variante="secundario" trabajando="Retirando…">
+                  Retirar y quitar la foto
+                </BotonAccion>
+              </form>
+            )}
+          </>
         ) : (
           <>
             <form action={publicar}>

@@ -64,7 +64,8 @@ async function subirAlBucket(foto: File): Promise<string | null> {
   const ruta = `${crypto.randomUUID()}.jpg`;
   const { error } = await createAdminClient()
     .storage.from("noticias")
-    .upload(ruta, foto, { contentType: foto.type });
+    // Caché corta (5 min): si luego se borra la foto, no se queda días en las cachés.
+    .upload(ruta, foto, { contentType: foto.type, cacheControl: "300" });
   return error ? null : ruta;
 }
 
@@ -327,6 +328,34 @@ export async function descartarNoticia(id: string): Promise<Resultado> {
   return cambiarEstado(id, "descartar");
 }
 
-export async function retirarNoticia(id: string): Promise<Resultado> {
-  return cambiarEstado(id, "retirar");
+/**
+ * Retira la noticia; con `quitarFoto` además borra la foto (caso de un menor
+ * cuya familia no dio permiso: retirar sola dejaba el fichero en el bucket
+ * público). `imagen_ruta` solo se anula si sigue siendo la ruta leída, para no
+ * borrar una foto nueva puesta entre medias.
+ */
+export async function retirarNoticia(id: string, quitarFoto = false): Promise<Resultado> {
+  const r = await cambiarEstado(id, "retirar");
+  if (r.error || !quitarFoto) return r;
+
+  const admin = createAdminClient();
+  const { data: fila } = await admin
+    .from("noticias")
+    .select("slug, imagen_ruta")
+    .eq("id", id)
+    .maybeSingle();
+  const ruta = fila?.imagen_ruta;
+  if (!ruta) return r;
+
+  const { data: filas, error } = await admin
+    .from("noticias")
+    .update({ imagen_ruta: null, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("imagen_ruta", ruta)
+    .select("id");
+  if (error) return { error: "Se retiró la noticia, pero no se pudo quitar la foto." };
+  if (filas && filas.length > 0) await borrarDelBucket(ruta);
+
+  revalidarNoticias(fila?.slug ?? null);
+  return r;
 }
