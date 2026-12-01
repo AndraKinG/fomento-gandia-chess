@@ -41,5 +41,6 @@ También lo exigiría Google Play si un día se retoma.
 - La acción vive en `src/app/club/perfil/actions.ts` (ahí están las del perfil) y usa
   `sesionVerificada()`: es una acción que escribe.
 - La lógica que decide (confirmación válida, ¿es el último admin?) va pura y con tests.
-- No se avisa a la junta del borrado (no hay tipo de aviso para ello y no hace falta: la
-  ficha sigue en su sitio).
+- ~~No se avisa a la junta del borrado.~~ **Cambiado el mismo día a petición del propietario**:
+  se avisa a la junta y a los admins (tipo `cuenta_borrada`, grupo `gestion`) con el nombre
+  oficial y un enlace a la ficha, solo si el borrado ha ido bien.

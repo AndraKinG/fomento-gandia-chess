@@ -27,7 +27,8 @@ export type TipoAviso =
   | "ficha_no_encontrada"
   | "error_nuevo"
   | "noticia_pendiente"
-  | "noticia_resuelta";
+  | "noticia_resuelta"
+  | "cuenta_borrada";
 
 /** A qué grupo pertenece cada tipo (tabla de la spec): así se silencia por grupo. */
 export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
@@ -61,6 +62,8 @@ export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
   // socio que propuso. Gestión pura, como los motes.
   noticia_pendiente: "gestion",
   noticia_resuelta: "gestion",
+  // "Fulano ha borrado su cuenta": a la junta y a los admins. Gestión pura.
+  cuenta_borrada: "gestion",
 };
 
 /**

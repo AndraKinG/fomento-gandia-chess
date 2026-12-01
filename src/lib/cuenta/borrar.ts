@@ -32,3 +32,30 @@ export function confirmacionValida(texto: string): boolean {
 export function esUltimoAdmin(yo: string, admins: readonly string[]): boolean {
   return admins.includes(yo) && admins.every((id) => id === yo);
 }
+
+/**
+ * El aviso a la junta y a los admins cuando alguien borra su cuenta (petición del
+ * propietario, 2026-12-01): sin él, la junta se enteraría el día que echara de menos a
+ * ese socio en una convocatoria. Va con el NOMBRE OFICIAL de la ficha, que es como lo
+ * conoce la junta, y lleva a la ficha, que sigue existiendo. Una cuenta sin ficha no tiene
+ * nombre que dar: se manda a Rangos, que es donde se ven las cuentas.
+ */
+export function avisoCuentaBorrada(
+  nombre: string | null,
+  playerId: string | null
+): { titulo: string; cuerpo: string; url: string } {
+  const titulo = "Un socio ha borrado su cuenta";
+  if (nombre && playerId) {
+    return {
+      titulo,
+      cuerpo: `${nombre} ha borrado su cuenta de la app. Su ficha sigue en el club.`,
+      url: `/club/socios/${playerId}`,
+    };
+  }
+  return {
+    titulo,
+    cuerpo: "Una cuenta sin ficha vinculada se ha borrado de la app.",
+    url: "/club/admin/roles",
+  };
+}
+

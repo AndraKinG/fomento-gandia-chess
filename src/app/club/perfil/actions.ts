@@ -11,7 +11,8 @@ import { SITIOS } from "@/lib/asistente/boton";
 import type { GrupoAviso } from "@/lib/avisos/politica";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
-import { confirmacionValida, esUltimoAdmin } from "@/lib/cuenta/borrar";
+import { avisoCuentaBorrada, confirmacionValida, esUltimoAdmin } from "@/lib/cuenta/borrar";
+import { destinatariosJunta } from "@/lib/avisos/junta";
 
 /** Los únicos cuatro valores válidos. Cualquier otra cosa que llegue del
  *  cliente se descarta antes de tocar la base (ver comentario más abajo). */
@@ -424,7 +425,16 @@ export async function borrarMiCuenta(confirmacion: string): Promise<{ error?: st
   // la que saber qué ficha era. Un socio sin ficha (`playerId` null) se salta esto y no
   // se toca `players`. Si falla, se para aquí: borrar la cuenta y dejar la foto colgada
   // sería dejarle sin forma de quitarla él.
+  let nombreOficial: string | null = null;
   if (sesion.playerId) {
+    // El nombre para el aviso a la junta, leído ANTES: después ya no habrá sesión.
+    const { data: ficha } = await admin
+      .from("players")
+      .select("nombre")
+      .eq("id", sesion.playerId)
+      .maybeSingle();
+    nombreOficial = (ficha?.nombre as string | undefined) ?? null;
+
     const { error: errorFoto } = await admin.storage
       .from("fotos")
       .remove([`${sesion.playerId}.jpg`]);
@@ -442,6 +452,13 @@ export async function borrarMiCuenta(confirmacion: string): Promise<{ error?: st
 
   // La ficha cambia de cara (sin foto ni mote) para el resto del club.
   if (sesion.playerId) revalidatePath(`/club/socios/${sesion.playerId}`);
+
+  // AVISO A LA JUNTA Y A LOS ADMINS, solo si el borrado ha ido bien (un intento fallido
+  // no es noticia). `avisar` no lanza: si el aviso falla, la cuenta ya está borrada igual.
+  await avisar(await destinatariosJunta(sesion.userId), {
+    tipo: "cuenta_borrada",
+    ...avisoCuentaBorrada(nombreOficial, sesion.playerId ?? null),
+  });
 
   // SOLO ESTE NAVEGADOR (`scope: "local"`, ver `logout`). El usuario ya no existe, así
   // que Supabase contestará que no lo encuentra; la librería lo ignora y borra igual las

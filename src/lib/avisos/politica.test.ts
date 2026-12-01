@@ -76,8 +76,9 @@ describe("debePush", () => {
       "error_nuevo",
       "noticia_pendiente",
       "noticia_resuelta",
+      "cuenta_borrada",
     ];
-    expect(tipos.length).toBe(18);
+    expect(tipos.length).toBe(19);
     for (const tipo of tipos) {
       expect(GRUPO_DE[tipo]).toBeDefined();
     }
