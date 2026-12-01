@@ -7,6 +7,7 @@ import {
 import { reintentarAvisosFallidos } from "@/lib/avisos/reintentar";
 import { atenderPartidasAbandonadas } from "@/lib/vivo/abandonadas";
 import { prepararCronicaInterclubs } from "@/lib/noticias/interclubs";
+import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { limpiarDatosViejos } from "@/lib/privacidad/limpiar";
 
 export const maxDuration = 300;
@@ -58,7 +59,9 @@ const DIAS_VENTANA_PRUEBA = 60;
  * jornadas nuevas que traer, la pasada no encuentra nada y termina igual de rápido.
  * Condicionarlo por meses sería una fecha más que mantener a cambio de nada.
  *
- * Acepta `?forzar=pedir|recordar|sync|resultados|noticias` (gated por el mismo CRON_SECRET).
+ * Acepta `?forzar=pedir|recordar|sync|resultados|noticias` (gated por el mismo CRON_SECRET),
+ * y `?forzar=torneo&id=<uuid>` para preparar a mano el borrador de un torneo del club ya
+ * cerrado (idempotente por su clave; dice qué ha pasado: creada, rehecha, nada, sin-datos).
  * `sync` y `resultados` no dependen de ventana de días, a diferencia de pedir/recordar:
  * traer resultados no tiene "ventana semanal", se puede ejecutar cualquier día.
  *
@@ -126,6 +129,23 @@ export async function GET(request: NextRequest) {
   if (forzar === "noticias") {
     const noticias = await cronicaSinRomper();
     return NextResponse.json({ accion: "noticias", forzado: true, avisos, partidas, limpieza, noticias });
+  }
+
+  // El borrador de un torneo del club, a mano. Existe porque al cerrar el Social Fomento
+  // 2026 (2026-12-01) el `after()` de la acción no llegó a crearlo y no dejó rastro: aquí
+  // hay 300 s de margen y la respuesta dice qué ha pasado. Idempotente por `clave_origen`.
+  if (forzar === "torneo") {
+    const id = searchParams.get("id") ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return NextResponse.json({ error: "Falta un id de torneo válido" }, { status: 400 });
+    }
+    let torneo: string;
+    try {
+      torneo = await prepararNoticiaTorneo(id);
+    } catch (e) {
+      torneo = `error: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    return NextResponse.json({ accion: "torneo", forzado: true, avisos, partidas, limpieza, torneo });
   }
 
   const dia = new Date().getUTCDay();

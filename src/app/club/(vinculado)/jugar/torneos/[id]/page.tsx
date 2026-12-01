@@ -14,6 +14,15 @@ import { formatearRangoFechas } from "@/lib/torneos/fechas";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { nombreVisible } from "@/lib/club/nombre-socio";
 
+/**
+ * 60 SEGUNDOS para las acciones de esta página (en esta versión de Next, el tiempo de las
+ * acciones lo marca la página). Al cerrar un torneo, el borrador de la crónica se prepara
+ * con `after()` DESPUÉS de responder, y redactar con Gemini puede tardar hasta ~40 s (20 s
+ * por intento, con un modelo suplente). Con el límite por defecto Vercel cortaba la
+ * función a medias y sin dejar rastro: pasó al cerrar el Social Fomento 2026 (2026-12-01).
+ */
+export const maxDuration = 60;
+
 export default async function TorneoInternoPage({
   params,
   searchParams,
