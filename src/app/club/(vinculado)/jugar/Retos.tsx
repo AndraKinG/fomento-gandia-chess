@@ -58,24 +58,28 @@ export function Retos({
   const [error, setError] = useState<string | null>(null);
   const [pendiente, empezar] = useTransition();
   const router = useRouter();
-  const { enLinea } = usePresencia();
+  const { enLinea, listo } = usePresencia();
 
-  // LOS CONECTADOS PRIMERO. Una partida en vivo con alguien que no está delante no
-  // empieza nunca, así que la lista se ordena por quién puede aceptar ahora mismo.
-  const ordenados = [...socios].sort((a, b) => {
-    const conectado = Number(enLinea.has(b.id)) - Number(enLinea.has(a.id));
-    return conectado !== 0 ? conectado : a.nombre.localeCompare(b.nombre, "es");
-  });
+  // SOLO LOS CONECTADOS (petición del propietario, 2026-12-01). Antes salían todos, con
+  // los conectados primero: pero una partida en vivo con alguien que no está delante no
+  // empieza nunca, y retarle no le avisa de nada (el reto solo se ve con la app
+  // abierta). Una lista larga de nombres con el punto gris era ruido.
+  const conectados = socios
+    .filter((s) => enLinea.has(s.id))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  // Si el elegido se desconecta, deja de estar elegido: si no, el botón seguiría
+  // retando a alguien que ya no sale en la lista.
+  const elegido = conectados.some((s) => s.id === aQuien) ? aQuien : "";
 
-  // EL BUSCADOR SOLO CUANDO HACE FALTA. Con cuatro socios registrados estorba; con
-  // los 46 del club, bajar la lista buscando un nombre es peor que escribirlo. El
-  // corte está donde la lista deja de verse de un vistazo.
-  const conBuscador = socios.length > 8;
+  // EL BUSCADOR SOLO CUANDO HACE FALTA. Con cuatro conectados estorba; con muchos,
+  // bajar la lista buscando un nombre es peor que escribirlo. El corte está donde la
+  // lista deja de verse de un vistazo.
+  const conBuscador = conectados.length > 8;
   const pedido = claveNombre(busca).split(" ").filter(Boolean);
   const porRetar =
     pedido.length === 0
-      ? ordenados
-      : ordenados.filter((s) => {
+      ? conectados
+      : conectados.filter((s) => {
           const palabras = claveNombre(s.nombre).split(" ");
           return pedido.every((q) => palabras.some((w) => w.startsWith(q)));
         });
@@ -185,7 +189,11 @@ export function Retos({
             <p className="text-sm text-tinta-suave">
               {socios.length === 0
                 ? "Todavía no hay ningún otro socio con cuenta en la app."
-                : `Ningún nombre cuadra con «${busca}».`}
+                : !listo
+                  ? "Mirando quién está conectado…"
+                  : conectados.length === 0
+                    ? "Ahora mismo no hay nadie más conectado. Cuando entre alguien, saldrá aquí con su punto verde."
+                    : `Ningún nombre cuadra con «${busca}».`}
             </p>
           ) : (
             <ul className="max-h-48 space-y-1 overflow-y-auto">
@@ -193,10 +201,10 @@ export function Retos({
                 <li key={s.id}>
                   <button
                     type="button"
-                    onClick={() => setAQuien(s.id === aQuien ? "" : s.id)}
-                    aria-pressed={aQuien === s.id}
+                    onClick={() => setAQuien(s.id === elegido ? "" : s.id)}
+                    aria-pressed={elegido === s.id}
                     className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition ${
-                      aQuien === s.id
+                      elegido === s.id
                         ? "bg-acento-fuerte text-sobre-acento"
                         : "text-tinta hover:bg-tarjeta-suave"
                     }`}
@@ -225,11 +233,11 @@ export function Retos({
           <Boton
             variante="degradado"
             className="w-full text-sm"
-            disabled={pendiente || aQuien === ""}
+            disabled={pendiente || elegido === ""}
             onClick={() =>
               ejecutar(() =>
                 retar({
-                  aQuien,
+                  aQuien: elegido,
                   baseMin: cadencia.baseMin,
                   incrementoS: cadencia.incrementoS,
                   color,

@@ -45,6 +45,36 @@
   --peligro: #dc2626;
   --peligro-texto: #f87171;
   --sobre-peligro: #ffffff;
+  /* Lo que pinta el propio navegador (barras de desplazamiento, desplegables de los
+     `select`) también en oscuro: sin esto salía la barra BLANCA de Windows sobre el
+     azul profundo (lista de retos, 2026-12-01). */
+  color-scheme: dark;
+}
+
+/* ===== Barras de desplazamiento con el estilo de la web =====
+   Finas y del color de la tinta suave, en las listas con scroll (retos, socios,
+   desplegables) y en la página. `scrollbar-color` se hereda, así que basta con ponerlo
+   en `html`; `scrollbar-width` no se hereda y va en todo. Lo pidió el propietario el
+   2026-12-01: la barra gris y blanca de Windows no pegaba con nada. */
+html {
+  scrollbar-color: color-mix(in srgb, var(--tinta-suave) 55%, transparent) transparent;
+}
+* {
+  scrollbar-width: thin;
+}
+/* Navegadores sin `scrollbar-color` (Safari antiguo): lo mismo con sus pseudoelementos. */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--tinta-suave) 55%, transparent);
+    border-radius: 9999px;
+  }
 }
 
 @theme inline {
