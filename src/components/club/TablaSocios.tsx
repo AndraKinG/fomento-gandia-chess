@@ -108,17 +108,14 @@ export function TablaSocios({
           <tbody>
             {filas.map((f, i) => {
               const soyYo = f.ficha === miFicha;
-              // Sin ningún ELO la fila se apaga entera: son los últimos de la lista,
-              // todos con un guion, y en tinta fuerte pesaban más que los que sí tienen
-              // número. Un socio recién federado sin partidas valoradas no es una fila
-              // importante.
+              // Sin ningún ELO, la columna lo DICE ("sin ELO") en vez de apagar la fila
+              // entera. Antes la fila salía en gris y parecía una ficha desactivada o de
+              // baja: el propietario se vio así a sí mismo y no supo por qué (2026-12-01).
               const sinElo = criterio === "elo" && eloParaOrdenar(f) === null;
               return (
                 <tr
                   key={f.ficha}
-                  className={`border-t border-borde ${soyYo ? "bg-tarjeta-suave" : ""} ${
-                    sinElo ? "opacity-60" : ""
-                  }`}
+                  className={`border-t border-borde ${soyYo ? "bg-tarjeta-suave" : ""}`}
                 >
                   <td className="py-1.5 pr-2 tabular-nums text-tinta-suave">
                     {criterio === "elo"
@@ -158,10 +155,12 @@ export function TablaSocios({
                   </td>
                   <td
                     className={`py-1.5 pr-2 text-right tabular-nums ${
-                      sinElo ? "text-tinta-suave" : "font-semibold text-tinta"
+                      sinElo ? "whitespace-nowrap text-xs text-tinta-suave" : "font-semibold text-tinta"
                     }`}
                   >
-                    {(criterio === "elo" ? eloParaOrdenar(f) : f.eloOficial) || "—"}
+                    {sinElo
+                      ? "sin ELO"
+                      : (criterio === "elo" ? eloParaOrdenar(f) : f.eloOficial) || "—"}
                   </td>
                   {criterio === "elo"
                     ? conEstimado && (
