@@ -1,0 +1,85 @@
+/**
+ * Qué móvil (o ordenador) tiene delante el socio, para decirle cómo instalar la app.
+ *
+ * Es PURO: no toca `window`. Quien llama le pasa un `Entorno` ya leído del navegador,
+ * y así se puede probar con user agents reales. Antes vivía dentro de `InstalarApp`.
+ */
+
+export type Dispositivo =
+  /** Ejecutándose COMO app. Es lo único que se puede afirmar con certeza. */
+  | "pwa"
+  /** iPhone/iPad en Safari: instrucciones, que es todo lo que Apple permite. */
+  | "iphone"
+  /** iPhone/iPad en un navegador que NO es Safari: ahí NO se puede instalar. */
+  | "iphoneSinSafari"
+  /** Navegador DENTRO de otra app (WhatsApp, Instagram…): no puede instalar. */
+  | "appExterna"
+  | "android"
+  | "ordenador";
+
+export type NavegadorAndroid = "chrome" | "samsung" | "firefox" | "otro";
+
+export type Entorno = {
+  ua: string;
+  /** `navigator.platform` */
+  plataforma: string;
+  /** `navigator.maxTouchPoints` */
+  puntosTactiles: number;
+  /** Ejecutándose como app instalada (`display-mode: standalone` o `navigator.standalone`). */
+  standalone: boolean;
+};
+
+/**
+ * ¿Estamos dentro del navegador de otra app?
+ *
+ * ESTO IMPORTA MÁS QUE NADA EN LA PRÁCTICA: el enlace del club se reparte por
+ * WhatsApp, y al tocarlo NO se abre Chrome ni Safari — se abre el navegador
+ * interno de WhatsApp, que no puede instalar nada. Un socio hace todo bien y no
+ * le sale el botón; sin decírselo, concluye que la app está rota.
+ */
+function esAppExterna(ua: string): boolean {
+  return /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Line\/|Twitter|TikTok|MicroMessenger|; wv\)/i.test(ua);
+}
+
+function esApple(e: Entorno): boolean {
+  // El iPad moderno se declara "MacIntel" con dedos, de ahí la segunda comprobación.
+  return /iphone|ipad|ipod/i.test(e.ua) || (e.plataforma === "MacIntel" && e.puntosTactiles > 1);
+}
+
+export function detectarDispositivo(e: Entorno): Dispositivo {
+  if (e.standalone) return "pwa";
+
+  if (esApple(e)) {
+    // En iOS solo Safari puede añadir a la pantalla de inicio: Chrome y Firefox
+    // de iPhone (CriOS/FxiOS) y los navegadores dentro de otras apps, no.
+    const enSafari = !/CriOS|FxiOS|EdgiOS/i.test(e.ua) && !esAppExterna(e.ua);
+    return enSafari ? "iphone" : "iphoneSinSafari";
+  }
+  if (esAppExterna(e.ua)) return "appExterna";
+  return /android/i.test(e.ua) ? "android" : "ordenador";
+}
+
+/** Qué navegador es, en un Android: cada uno tiene su propio menú para instalar. */
+export function navegadorAndroid(ua: string): NavegadorAndroid {
+  if (/SamsungBrowser/i.test(ua)) return "samsung";
+  if (/Firefox\//i.test(ua)) return "firefox";
+  // Opera, Edge, Brave con marca propia… llevan "Chrome" también: se descartan antes.
+  if (/OPR\/|EdgA\/|Opera|DuckDuckGo|Vivaldi/i.test(ua)) return "otro";
+  if (/Chrome\//i.test(ua)) return "chrome";
+  return "otro";
+}
+
+/**
+ * El enlace que saca al socio del navegador de la otra app y lo lleva al bueno,
+ * con la MISMA página.
+ *
+ * `intent://` es el esquema de Android para "ábreme esto con esta app": funciona
+ * desde un WebView y es la vía documentada. En iOS no hay equivalente oficial;
+ * `x-safari-https:` funciona en la práctica desde hace años pero NO está
+ * documentado, así que se intenta y punto.
+ */
+export function enlaceNavegadorBueno(url: string, e: Entorno): string {
+  if (esApple(e)) return url.replace(/^https:/, "x-safari-https:");
+  const sinEsquema = url.replace(/^https?:\/\//, "");
+  return `intent://${sinEsquema}#Intent;scheme=https;package=com.android.chrome;end`;
+}

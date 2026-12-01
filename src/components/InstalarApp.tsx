@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  detectarDispositivo,
+  enlaceNavegadorBueno,
+  type Dispositivo as DispositivoReal,
+  type Entorno,
+} from "@/lib/instalar/dispositivo";
 
 /**
  * "Instalar la app": la guía para tenerla en la pantalla de inicio.
@@ -35,53 +41,23 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 /** El evento de Chrome todavía no está en los tipos de TypeScript. */
 type EventoInstalar = Event & { prompt: () => Promise<void> };
 
-type Dispositivo =
-  /** Todavía no se sabe: en el servidor no hay navegador que preguntar. */
-  | "mirando"
-  /** Ejecutándose COMO app. Es lo único que se puede afirmar con certeza. */
-  | "pwa"
-  /** iPhone/iPad en Safari: instrucciones, que es todo lo que Apple permite. */
-  | "apple"
-  /** iPhone/iPad en un navegador que NO es Safari: ahí NO se puede instalar. */
-  | "appleSinSafari"
-  /** Navegador DENTRO de otra app (WhatsApp, Instagram…): no puede instalar. */
-  | "appExterna"
-  | "otro";
+/** Lo que decide el módulo puro, más "mirando": en el servidor no hay navegador que preguntar. */
+type Dispositivo = "mirando" | DispositivoReal;
 
-/**
- * ¿Estamos dentro del navegador de otra app?
- *
- * ESTO IMPORTA MÁS QUE NADA EN LA PRÁCTICA: el enlace del club se reparte por
- * WhatsApp, y al tocarlo NO se abre Chrome ni Safari — se abre el navegador
- * interno de WhatsApp, que no puede instalar nada. Un socio hace todo bien y no
- * le sale el botón; sin decírselo, concluye que la app está rota.
- */
-function esAppExterna(ua: string): boolean {
-  return /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Line\/|Twitter|TikTok|MicroMessenger|; wv\)/i.test(ua);
-}
-
-function esApple(ua: string): boolean {
-  // El iPad moderno se declara "MacIntel" con dedos, de ahí la segunda comprobación.
-  return (
-    /iphone|ipad|ipod/i.test(ua) ||
-    (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1)
-  );
+/** Lee del navegador lo que el módulo puro necesita (aquí, y solo aquí, se toca `window`). */
+function leerEntorno(): Entorno {
+  return {
+    ua: window.navigator.userAgent,
+    plataforma: window.navigator.platform,
+    puntosTactiles: window.navigator.maxTouchPoints,
+    standalone:
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true,
+  };
 }
 
 function leerDispositivo(): Dispositivo {
-  const enPwa =
-    window.matchMedia("(display-mode: standalone)").matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
-  if (enPwa) return "pwa";
-
-  const ua = window.navigator.userAgent;
-  if (esApple(ua)) {
-    // En iOS solo Safari puede añadir a la pantalla de inicio: Chrome y Firefox
-    // de iPhone (CriOS/FxiOS) y los navegadores dentro de otras apps, no.
-    const enSafari = !/CriOS|FxiOS|EdgiOS/i.test(ua) && !esAppExterna(ua);
-    return enSafari ? "apple" : "appleSinSafari";
-  }
-  return esAppExterna(ua) ? "appExterna" : "otro";
+  return detectarDispositivo(leerEntorno());
 }
 
 /**
@@ -156,22 +132,11 @@ function posponer(): void {
 
 /**
  * Saca al socio del navegador de la otra app y lo lleva al bueno, con la MISMA
- * página, para que pueda instalar allí.
- *
- * `intent://` es el esquema de Android para "ábreme esto con esta app": funciona
- * desde un WebView y es la vía documentada. En iOS no hay equivalente oficial;
- * `x-safari-https:` funciona en la práctica desde hace años pero NO está
- * documentado, así que se intenta y punto: si no hace nada, las instrucciones y el
- * botón de copiar siguen en pantalla. Nunca es la única salida.
+ * página, para que pueda instalar allí. Nunca es la única salida: si no hace
+ * nada, las instrucciones y el botón de copiar siguen en pantalla.
  */
 function abrirEnNavegadorBueno(): void {
-  const url = window.location.href;
-  if (esApple(window.navigator.userAgent)) {
-    window.location.href = url.replace(/^https:/, "x-safari-https:");
-    return;
-  }
-  const sinEsquema = url.replace(/^https?:\/\//, "");
-  window.location.href = `intent://${sinEsquema}#Intent;scheme=https;package=com.android.chrome;end`;
+  window.location.href = enlaceNavegadorBueno(window.location.href, leerEntorno());
 }
 
 export function InstalarApp({
@@ -218,12 +183,13 @@ export function InstalarApp({
   if (dispositivo === "mirando") return null;
 
   const enLaApp = dispositivo === "pwa";
-  const fueraDelNavegador = dispositivo === "appExterna" || dispositivo === "appleSinSafari";
-  const puedePulsar = dispositivo === "otro" && evento !== null;
+  const fueraDelNavegador = dispositivo === "appExterna" || dispositivo === "iphoneSinSafari";
+  const sinNavegadorEspecial = dispositivo === "android" || dispositivo === "ordenador";
+  const puedePulsar = sinNavegadorEspecial && evento !== null;
 
   // En Inicio esto desaparece cuando no hay nada que pulsar ni que explicar, y
   // también si el socio dijo "ahora no" en el último mes.
-  if (!siempre && (enLaApp || pospuesto || (dispositivo === "otro" && !evento))) {
+  if (!siempre && (enLaApp || pospuesto || (sinNavegadorEspecial && !evento))) {
     return null;
   }
 
@@ -257,7 +223,7 @@ export function InstalarApp({
       <p className="text-sm text-tinta-suave">
         {fueraDelNavegador
           ? "Has entrado desde otra app y desde ahí no se puede instalar. Un toque y sigues en el navegador:"
-          : dispositivo === "apple"
+          : dispositivo === "iphone"
             ? "En iPhone se añade a mano: toca Compartir abajo en Safari y elige «Añadir a pantalla de inicio»."
             : "Se abre como una app, entras más rápido y recibes los avisos del club."}
       </p>
@@ -278,7 +244,7 @@ export function InstalarApp({
         )}
         {fueraDelNavegador && (
           <button type="button" onClick={abrirEnNavegadorBueno} className={boton}>
-            {dispositivo === "appleSinSafari" ? "Abrir en Safari" : "Abrir en Chrome"}
+            {dispositivo === "iphoneSinSafari" ? "Abrir en Safari" : "Abrir en Chrome"}
           </button>
         )}
         {/* EL PLAN B QUE FUNCIONA SIEMPRE: con el enlace copiado, pegarlo en el
@@ -308,7 +274,7 @@ export function InstalarApp({
         )}
       </div>
 
-      {dispositivo === "apple" && (
+      {dispositivo === "iphone" && (
         <p className="text-xs text-tinta-suave">
           En iPhone hace falta instalarla para poder recibir los avisos del club.
         </p>
