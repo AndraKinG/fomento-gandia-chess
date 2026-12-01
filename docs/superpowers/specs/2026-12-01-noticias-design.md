@@ -208,9 +208,11 @@ Pantalla `/club/noticias`:
 - `noticia_resuelta`, al socio que la propuso, cuando se publica o se descarta. Es el mismo
   patrón que los motes: se avisa al pedir y al resolver.
 
-**Dónde se entra:** una entrada "Noticias" en la navegación de la junta (junto a Admin),
-con el número de borradores pendientes. *Decisión mía*. A los socios, el botón de proponer
-les aparece en Inicio.
+**Dónde se entra:** desde **Perfil**, con una fila "Noticias del club" para todo socio
+(proponer y ver sus propuestas); para la junta, la misma fila dice cuántos borradores hay
+pendientes y se destaca si hay alguno. Es el mismo patrón que "Solicitudes de ingreso" y
+"Vinculaciones pendientes". *Decisión mía, cambiada al hacer el plan*: el menú ya lleva
+ocho entradas. El aviso `noticia_pendiente` lleva directo a la pantalla.
 
 ### Web pública
 
@@ -220,7 +222,8 @@ les aparece en Inicio.
   título, descripción e imagen OG, para que se vea bien al compartirla por WhatsApp.
 - **Portada**: sección "Noticias." con las tres últimas y un enlace a `/noticias`. **Si
   no hay ninguna publicada, la sección no aparece.**
-- **Para Google**: `robots.ts` deja entrar a `/noticias`, y `sitemap.ts` añade
+- **Para Google**: `robots.ts` ya deja entrar a `/noticias` (permite todo menos la zona de
+  socios, la cuenta y la API), y `sitemap.ts` añade
   `/noticias` y cada noticia publicada.
 - **Fotos**: con `next/image` y `sizes`, como el logo de la portada, para que el móvil no
   descargue la versión grande.
