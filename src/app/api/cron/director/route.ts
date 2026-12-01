@@ -6,6 +6,7 @@ import {
 } from "@/lib/import/sync-semanal";
 import { reintentarAvisosFallidos } from "@/lib/avisos/reintentar";
 import { atenderPartidasAbandonadas } from "@/lib/vivo/abandonadas";
+import { prepararCronicaInterclubs } from "@/lib/noticias/interclubs";
 
 export const maxDuration = 300;
 
@@ -105,6 +106,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ accion: "resultados", forzado: true, avisos, partidas, ...resultado });
   }
 
+  // Crónica del Interclubs a mano (el lunes también corre sola). Idempotente por clave.
+  if (forzar === "noticias") {
+    const noticias = await prepararCronicaInterclubs();
+    return NextResponse.json({ accion: "noticias", forzado: true, avisos, partidas, noticias });
+  }
+
   const dia = new Date().getUTCDay();
   switch (dia) {
     case 0: {
@@ -120,7 +127,16 @@ export async function GET(request: NextRequest) {
       // pediría disponibilidad para una jornada que todavía no existe en la base.
       const sync = await sincronizarSemanalCore();
       const resultado = await pedirDisponibilidadSemana();
-      return NextResponse.json({ dia, accion: "pedir+sync", avisos, partidas, sync, ...resultado });
+      // Crónica de la jornada del fin de semana, ya con los resultados sincronizados.
+      // Un fallo aquí no puede romper la petición de disponibilidad.
+      let noticias: unknown;
+      try {
+        noticias = await prepararCronicaInterclubs();
+      } catch (e) {
+        console.error("[noticias] crónica del lunes", e);
+        noticias = { error: e instanceof Error ? e.message : "fallo desconocido" };
+      }
+      return NextResponse.json({ dia, accion: "pedir+sync", avisos, partidas, sync, noticias, ...resultado });
     }
     case 4: {
       // Jueves: recordar a quien no ha contestado, dos días antes del sábado.

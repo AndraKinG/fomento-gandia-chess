@@ -29,6 +29,11 @@ function conExtension(base) {
 
 registerHooks({
   resolve(especificador, contexto, siguiente) {
+    // `server-only` solo sirve para que Next rompa el build si se importa desde el
+    // navegador; fuera de Next no existe, y en un script basta un módulo vacío.
+    if (especificador === "server-only") {
+      return { url: "data:text/javascript,", shortCircuit: true };
+    }
     if (especificador.startsWith("@/")) {
       const encontrado = conExtension(RAIZ + especificador.slice(2));
       if (encontrado) return { url: encontrado, shortCircuit: true };
