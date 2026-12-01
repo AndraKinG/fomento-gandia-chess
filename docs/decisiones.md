@@ -349,3 +349,9 @@ vieja o se marca la vieja como sustituida; no se reescribe.
   - **Orden a propósito**: primero se vacía lo personal de la ficha y después se borra el usuario. Si el borrado del usuario falla, el socio conserva la cuenta y ve el error; lo personal ya vaciado no se repone.
   - **Prueba de punta a punta**: `scripts/prueba-borrar-cuenta.mjs crear|comprobar|quitar` (a mano, cuenta `@prueba-club.test`, ficha `de_prueba`). Verificado el 2026-12-01 en la build de producción local: sesión cerrada sin cookies, `/club` manda al login, y `comprobar` da TODO BIEN.
 
+## Menores de 14 y plazos de borrado
+
+- **Casilla de edad al registrarse y borrado diario de datos viejos (2026-12-01, spec `docs/superpowers/specs/2026-12-01-menores-y-plazos-design.md`, aprobado por el propietario).** Sale de la política de privacidad en preparación.
+  - **Menores de 14**: en España no pueden dar sus datos sin permiso de su familia. En `/registro` hay una casilla obligatoria ("Tengo 14 años o más, o mi padre, madre o tutor me da permiso…") que la acción `registro` vuelve a comprobar ANTES de contar el intento. No se pide la fecha de nacimiento ni se guarda nada nuevo. Las cuentas de antes no marcaron nada: la junta revisa a mano si alguna es de un menor de 14.
+  - **Plazos** (`src/lib/privacidad/plazos.ts`, limpieza en `limpiar.ts`, dentro del cron director, cada día y sin migración): IP de `registro_intentos` a los 30 días; `uso_socios_dia` a los 12 meses (el recuento agregado `uso_diario` no es personal y se queda); `membership_requests` `pendiente`/`rechazada` al año (las `aceptada` se quedan: son el historial de altas). Cada borrado va aislado y nunca tumba el cron. La primera pasada borra 2 IP antiguas (contado el 2026-12-01).
+

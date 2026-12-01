@@ -48,7 +48,7 @@ o borrarlos.
 
 Nombre, correo, teléfono (opcional) y el mensaje que escribas, para que la junta pueda
 contestarte. También guardamos la dirección IP desde la que se envía, solo para frenar envíos
-masivos; se borra a los [PENDIENTE: plazo, propuesta 30 días].
+masivos; se borra sola a los 30 días.
 
 **Si solo visitas la web**
 
@@ -117,9 +117,9 @@ que los tratan **solo por encargo nuestro**:
   baja del club, tu ficha se marca como baja y deja de verse en la app.
   [PENDIENTE: confirmar que los resultados y partidas de competición se conservan como
   historial del club — son datos ya públicos en la FACV].
-- **Solicitudes de ingreso:** [PENDIENTE: propuesta 1 año si no te haces socio].
-- **IP de los envíos:** [PENDIENTE: propuesta 30 días].
-- **Días en que entras en la app:** [PENDIENTE: propuesta 12 meses].
+- **Solicitudes de ingreso:** un año, si no llegas a hacerte socio.
+- **IP de los envíos:** 30 días.
+- **Días en que entras en la app:** 12 meses.
 - **Avisos técnicos de errores:** 90 días desde que se arreglan.
 
 ### 8. Tus derechos
@@ -141,8 +141,8 @@ Protección de Datos** (www.aepd.es).
 ### 9. Menores de edad
 
 En el club hay socios menores. **Los menores de 14 años necesitan el permiso de su padre,
-madre o tutor para tener cuenta propia.** [PENDIENTE: decidir cómo — por ejemplo, que la
-cuenta de un menor de 14 la abra su familia, o una casilla al registrarse que lo confirme.]
+madre o tutor para tener cuenta propia**: al crear la cuenta hay que marcar una casilla que
+dice «Tengo 14 años o más, o mi padre, madre o tutor me da permiso para crear esta cuenta».
 Las fotos de menores en las noticias solo se publican con permiso de su familia.
 
 ### 10. Seguridad
@@ -171,8 +171,8 @@ cambio es importante te avisaremos en la app.
 4. **Correo del club** para estos temas (no uno personal).
 5. **Gemini es gratis (confirmado el 2026-12-01)**: ya está dicho en el punto 6. Recomendable
    activar la facturación (el uso del club es muy pequeño) y quitar esa frase.
-6. **Menores de 14:** cómo se da el permiso de la familia.
+6. ~~Menores de 14~~: casilla obligatoria al registrarse, hecho el 2026-12-01. La junta mira a mano si alguna de las cuentas de antes es de un menor de 14 y, si la hay, pide el visto bueno a la familia.
 7. ~~Nombres en las crónicas~~: **nombre completo**, decidido el 2026-12-01 (como la FACV).
-8. **Plazos** de conservación propuestos (IP 30 días, solicitudes 1 año, días de uso 12
-   meses): hoy la IP y los días de uso **no se borran nunca**; habría que programarlo.
+8. ~~Plazos~~: IP 30 días, días de uso 12 meses, solicitudes no aceptadas 1 año. Se borran
+   solos cada día desde el 2026-12-01 (cron director, `src/lib/privacidad/`).
 9. ~~Borrar la cuenta desde la app~~: hecho el 2026-12-01 (al final de Perfil).
