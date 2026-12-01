@@ -129,8 +129,11 @@ Puedes pedir **ver** tus datos, **corregirlos**, **borrarlos**, **oponerte** a u
 desde la app). Escribe a [PENDIENTE: correo] indicando qué quieres; te contestaremos en un
 mes como máximo.
 
-Muchos datos los cambias tú mismo desde **Perfil**: foto, mote, avisos y preferencias.
-[PENDIENTE: botón «Borrar mi cuenta» — todavía no existe; mientras tanto, por correo.]
+Muchos datos los cambias tú mismo desde **Perfil**: foto, mote, avisos y preferencias. Y
+desde ahí mismo puedes **borrar tu cuenta** («Borrar mi cuenta», al final de Perfil): se
+borran tu acceso, tus avisos y ajustes, tu foto, tus aperturas y tu mote. Tu ficha de socio
+con tu nombre oficial y tu historial de competición se quedan, porque son del club y ya los
+publica la FACV; si quieres que también se quite algo de eso, escríbenos.
 
 Si crees que no tratamos bien tus datos, puedes reclamar ante la **Agencia Española de
 Protección de Datos** (www.aepd.es).
@@ -172,4 +175,4 @@ cambio es importante te avisaremos en la app.
 7. ~~Nombres en las crónicas~~: **nombre completo**, decidido el 2026-12-01 (como la FACV).
 8. **Plazos** de conservación propuestos (IP 30 días, solicitudes 1 año, días de uso 12
    meses): hoy la IP y los días de uso **no se borran nunca**; habría que programarlo.
-9. **Borrar la cuenta desde la app**: no existe todavía (pendiente 2 de la auditoría).
+9. ~~Borrar la cuenta desde la app~~: hecho el 2026-12-01 (al final de Perfil).

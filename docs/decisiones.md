@@ -339,3 +339,12 @@ vieja o se marca la vieja como sustituida; no se reescribe.
   - **`/app` registra el service worker**: sin él Chrome no ofrece instalar fuera de `/club`.
   - **Si cambia el dominio, regenerar el QR**: la orden está en un comentario de `src/app/app/page.tsx`.
 
+## Borrar mi cuenta
+
+- **Un socio puede borrar su propia cuenta desde Perfil (2026-12-01, spec `docs/superpowers/specs/2026-12-01-borrar-mi-cuenta-design.md`).** Era el pendiente 2 de la auditoría del 2026-12-01: hasta entonces dependía de que el admin lo hiciera a mano en Supabase. Caja plegada al final de Perfil (`src/app/club/perfil/BorrarCuenta.tsx`), hay que escribir `BORRAR`; acción `borrarMiCuenta` en `src/app/club/perfil/actions.ts`, reglas puras en `src/lib/cuenta/borrar.ts`.
+  - **Se borra la cuenta, NO la ficha.** El usuario de Supabase Auth se borra y la base arrastra en cascada todo lo que cuelga del perfil (avisos, suscripciones push, favoritas, días de uso, rangos). De la ficha solo se vacía lo personal que puso él: foto (y su fichero en `fotos/`), aperturas, mote y mote pedido. El nombre oficial, `activo` y todo el historial de competición se quedan: son del club y de la FACV, y el socio sigue siendo socio. Puede volver a registrarse con el código y pedir la misma ficha.
+  - **El único administrador no puede borrarse** (`esUltimoAdmin`, cuenta `profiles.is_admin` y el rol `admin`): el club se quedaría sin nadie que lo gestione.
+  - **No se pide la contraseña otra vez**: la recuperación de contraseña está apagada (sin SMTP) y quien no la recuerde no podría ejercer su derecho a borrarse.
+  - **Orden a propósito**: primero se vacía lo personal de la ficha y después se borra el usuario. Si el borrado del usuario falla, el socio conserva la cuenta y ve el error; lo personal ya vaciado no se repone.
+  - **Prueba de punta a punta**: `scripts/prueba-borrar-cuenta.mjs crear|comprobar|quitar` (a mano, cuenta `@prueba-club.test`, ficha `de_prueba`). Verificado el 2026-12-01 en la build de producción local: sesión cerrada sin cookies, `/club` manda al login, y `comprobar` da TODO BIEN.
+
