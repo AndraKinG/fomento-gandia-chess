@@ -1,12 +1,9 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  detectarDispositivo,
-  enlaceNavegadorBueno,
-  type Dispositivo as DispositivoReal,
-  type Entorno,
-} from "@/lib/instalar/dispositivo";
+import Link from "next/link";
+import { useState, useSyncExternalStore } from "react";
+import { PasosAndroid, PasosIphone, PasosOrdenador } from "@/components/instalar/Pasos";
+import { useInstalacion } from "@/components/instalar/useInstalacion";
 
 /**
  * "Instalar la app": la guía para tenerla en la pantalla de inicio.
@@ -37,46 +34,6 @@ import {
  * cuándo estamos ejecutándonos DENTRO de la app (`display-mode: standalone`), y
  * ahí sí se dice.
  */
-
-/** El evento de Chrome todavía no está en los tipos de TypeScript. */
-type EventoInstalar = Event & { prompt: () => Promise<void> };
-
-/** Lo que decide el módulo puro, más "mirando": en el servidor no hay navegador que preguntar. */
-type Dispositivo = "mirando" | DispositivoReal;
-
-/** Lee del navegador lo que el módulo puro necesita (aquí, y solo aquí, se toca `window`). */
-function leerEntorno(): Entorno {
-  return {
-    ua: window.navigator.userAgent,
-    plataforma: window.navigator.platform,
-    puntosTactiles: window.navigator.maxTouchPoints,
-    standalone:
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true,
-  };
-}
-
-function leerDispositivo(): Dispositivo {
-  return detectarDispositivo(leerEntorno());
-}
-
-/**
- * En el servidor no se sabe nada de esto.
- *
- * Devuelve "mirando" —que no pinta nada— y NO "pwa": con "pwa" se colaba un
- * destello de "App instalada" en la primera pintada para todo el mundo, hasta que
- * el navegador contestaba de verdad.
- */
-function enElServidor(): Dispositivo {
-  return "mirando";
-}
-
-/** El modo de pantalla puede cambiar (instalar y abrir la PWA), así que se escucha. */
-function suscribirse(avisar: () => void): () => void {
-  const consulta = window.matchMedia("(display-mode: standalone)");
-  consulta.addEventListener("change", avisar);
-  return () => consulta.removeEventListener("change", avisar);
-}
 
 /**
  * "AHORA NO": la tarjeta de Inicio se puede posponer, y se acuerda un mes.
@@ -130,15 +87,6 @@ function posponer(): void {
   window.dispatchEvent(new Event(AVISO_POSPUESTO));
 }
 
-/**
- * Saca al socio del navegador de la otra app y lo lleva al bueno, con la MISMA
- * página, para que pueda instalar allí. Nunca es la única salida: si no hace
- * nada, las instrucciones y el botón de copiar siguen en pantalla.
- */
-function abrirEnNavegadorBueno(): void {
-  window.location.href = enlaceNavegadorBueno(window.location.href, leerEntorno());
-}
-
 export function InstalarApp({
   compacto = false,
   siempre = false,
@@ -153,49 +101,31 @@ export function InstalarApp({
    */
   siempre?: boolean;
 }) {
-  const dispositivo = useSyncExternalStore(suscribirse, leerDispositivo, enElServidor);
+  const { dispositivo, navegador, puedeInstalar, instalar, abrirEnNavegadorBueno } =
+    useInstalacion();
   const pospuesto = useSyncExternalStore(
     suscribirseAlPospuesto,
     leerPospuesto,
     noPospuestoEnElServidor
   );
-  const [evento, setEvento] = useState<EventoInstalar | null>(null);
   const [copiado, setCopiado] = useState(false);
-
-  useEffect(() => {
-    // setState DENTRO DE UN CALLBACK, que es lo que React sí quiere: esto es
-    // suscribirse a un aviso del navegador, no calcular estado al montar.
-    const alPoder = (e: Event) => {
-      // Sin esto Chrome enseña ADEMÁS su propio aviso y salen dos cosas a la vez.
-      e.preventDefault();
-      setEvento(e as EventoInstalar);
-    };
-    // Instalada desde el botón: el evento ya no sirve, así que se retira.
-    const alInstalar = () => setEvento(null);
-    window.addEventListener("beforeinstallprompt", alPoder);
-    window.addEventListener("appinstalled", alInstalar);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", alPoder);
-      window.removeEventListener("appinstalled", alInstalar);
-    };
-  }, []);
 
   if (dispositivo === "mirando") return null;
 
   const enLaApp = dispositivo === "pwa";
   const fueraDelNavegador = dispositivo === "appExterna" || dispositivo === "iphoneSinSafari";
   const sinNavegadorEspecial = dispositivo === "android" || dispositivo === "ordenador";
-  const puedePulsar = sinNavegadorEspecial && evento !== null;
+  const puedePulsar = sinNavegadorEspecial && puedeInstalar;
 
   // En Inicio esto desaparece cuando no hay nada que pulsar ni que explicar, y
   // también si el socio dijo "ahora no" en el último mes.
-  if (!siempre && (enLaApp || pospuesto || (sinNavegadorEspecial && !evento))) {
+  if (!siempre && (enLaApp || pospuesto || (sinNavegadorEspecial && !puedeInstalar))) {
     return null;
   }
 
   const caja = compacto
-    ? "space-y-2"
-    : "space-y-2 rounded-2xl border border-borde-acento bg-tarjeta p-4 shadow-sm";
+    ? "space-y-3"
+    : "space-y-3 rounded-2xl border border-borde-acento bg-tarjeta p-4 shadow-sm";
   const boton =
     "rounded-xl bg-acento-fuerte px-4 py-2 text-sm font-semibold text-sobre-acento transition duration-100 hover:brightness-110 active:scale-[0.97]";
 
@@ -214,32 +144,39 @@ export function InstalarApp({
     );
   }
 
+  // LOS PASOS DIBUJADOS del móvil que tiene delante (antes era un párrafo de texto
+  // que no decía QUÉ botón era Compartir). Desde otra app, los del sistema que hay
+  // debajo: son los que tocará en cuanto salga al navegador bueno.
+  const pasos =
+    dispositivo === "iphone" || dispositivo === "iphoneSinSafari" ? (
+      <PasosIphone />
+    ) : dispositivo === "ordenador" ? (
+      <PasosOrdenador />
+    ) : (
+      // En el navegador de otra app no hay "navegador de Android" que valga: el
+      // botón de arriba lo lleva a Chrome, así que se enseñan los de Chrome.
+      <PasosAndroid navegador={navegador ?? "chrome"} />
+    );
+
   return (
     <div className={caja}>
       <p className="text-sm font-semibold text-tinta">
-        <span aria-hidden>📲</span> Instalar la app
+        <span aria-hidden>📲</span> Descargar la app
       </p>
 
-      <p className="text-sm text-tinta-suave">
-        {fueraDelNavegador
-          ? "Has entrado desde otra app y desde ahí no se puede instalar. Un toque y sigues en el navegador:"
-          : dispositivo === "iphone"
-            ? "En iPhone se añade a mano: toca Compartir abajo en Safari y elige «Añadir a pantalla de inicio»."
-            : "Se abre como una app, entras más rápido y recibes los avisos del club."}
-      </p>
+      {fueraDelNavegador ? (
+        <p className="text-sm text-tinta-suave">
+          Has entrado desde otra app y desde ahí no se puede descargar. Un toque y sigues
+          en el navegador:
+        </p>
+      ) : (
+        pasos
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         {puedePulsar && (
-          <button
-            type="button"
-            onClick={() => {
-              void evento?.prompt();
-              // El evento sirve UNA sola vez: después no haría nada.
-              setEvento(null);
-            }}
-            className={boton}
-          >
-            Instalar
+          <button type="button" onClick={instalar} className={boton}>
+            Descargar
           </button>
         )}
         {fueraDelNavegador && (
@@ -274,53 +211,25 @@ export function InstalarApp({
         )}
       </div>
 
-      {dispositivo === "iphone" && (
+      {fueraDelNavegador && pasos}
+
+      {(dispositivo === "iphone" || dispositivo === "iphoneSinSafari") && (
         <p className="text-xs text-tinta-suave">
-          En iPhone hace falta instalarla para poder recibir los avisos del club.
+          En iPhone hace falta tenerla en la pantalla de inicio para poder recibir los
+          avisos del club.
         </p>
       )}
 
-      {/* LA GUÍA PARA CUALQUIER NAVEGADOR, plegada para no estorbar a quien ya
-          tiene su botón. Es la petición de fondo del propietario: que nadie se
-          quede sin saber cómo hacerlo, tenga el móvil que tenga. Va SIEMPRE, no
-          solo cuando falla algo, porque el botón puede tardar en aparecer o no
-          aparecer nunca según el navegador. */}
-      <details className="group">
-        <summary className="cursor-pointer list-none text-xs text-acento-texto underline">
-          Cómo instalarla en cada navegador
-        </summary>
-        <ul className="mt-2 space-y-1.5 text-xs text-tinta-suave">
-          <li>
-            <b className="font-semibold text-tinta">iPhone o iPad (Safari)</b>: toca
-            Compartir (el cuadrado con la flecha, abajo) → Añadir a pantalla de inicio.
-            Es la única forma que permite Apple.
-          </li>
-          <li>
-            <b className="font-semibold text-tinta">Android con Chrome</b>: menú ⋮
-            (arriba a la derecha) → Instalar aplicación, o Añadir a pantalla de inicio.
-          </li>
-          <li>
-            <b className="font-semibold text-tinta">Android con Samsung Internet</b>:
-            menú ☰ → Añadir página a → Pantalla de inicio.
-          </li>
-          <li>
-            <b className="font-semibold text-tinta">Android con Firefox</b>: menú ⋮ →
-            Instalar, o Añadir a la pantalla de inicio.
-          </li>
-          <li>
-            <b className="font-semibold text-tinta">Ordenador (Chrome o Edge)</b>: el
-            icono de instalar en la barra de direcciones, o menú ⋮ → Instalar aplicación.
-          </li>
-          <li>
-            <b className="font-semibold text-tinta">Desde WhatsApp o Instagram</b>: no
-            se puede. Copia el enlace con el botón de arriba y ábrelo en Chrome o Safari.
-          </li>
-        </ul>
-        <p className="mt-2 text-xs text-tinta-suave">
-          Si ya la tienes instalada, ábrela desde su icono: el navegador no vuelve a
-          ofrecértela.
-        </p>
-      </details>
+      {/* LA GUÍA PARA CUALQUIER NAVEGADOR vive ahora en la página pública `/app`
+          (antes era una lista plegada aquí): es la petición de fondo del
+          propietario, que nadie se quede sin saber cómo hacerlo, tenga el móvil que
+          tenga, y allí la ve también quien todavía no tiene cuenta. */}
+      <Link
+        href="/app"
+        className="inline-block text-xs text-acento-texto underline underline-offset-2"
+      >
+        Cómo se hace en otros móviles ›
+      </Link>
     </div>
   );
 }
