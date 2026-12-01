@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   detectarDispositivo,
   enlaceNavegadorBueno,
+  escritorioConChromeOEdge,
   navegadorAndroid,
   type Dispositivo,
   type Entorno,
@@ -71,6 +72,15 @@ function sinNavegadorEnElServidor(): null {
   return null;
 }
 
+function leerChromeOEdge(): boolean {
+  return escritorioConChromeOEdge(window.navigator.userAgent);
+}
+
+/** En el servidor no se sabe; da igual, porque ahí todavía no se pinta nada del ordenador. */
+function sinChromeOEdgeEnElServidor(): boolean {
+  return false;
+}
+
 /**
  * Saca al socio del navegador de la otra app (WhatsApp, Instagram, Chrome de
  * iPhone…) y lo lleva al bueno, con la MISMA página, para que pueda descargarla
@@ -124,6 +134,8 @@ export function useInstalacion({
   dispositivo: Dispositivo | "mirando";
   /** Solo en Android (cada navegador tiene su menú); null en lo demás y en el servidor. */
   navegador: NavegadorAndroid | null;
+  /** Solo en ordenador: true si es Chrome o Edge, los únicos que la pueden tener como app. */
+  ordenadorConChromeOEdge: boolean;
   /** true cuando Chrome (o similar) ha dado el aviso y `instalar()` abrirá la instalación de verdad. */
   puedeInstalar: boolean;
   instalar: () => void;
@@ -138,6 +150,11 @@ export function useInstalacion({
     sinCambios,
     leerNavegador,
     navegadorInicial ? () => navegadorInicial : sinNavegadorEnElServidor
+  );
+  const chromeOEdge = useSyncExternalStore<boolean>(
+    sinCambios,
+    leerChromeOEdge,
+    sinChromeOEdgeEnElServidor
   );
   const [evento, setEvento] = useState<EventoInstalar | null>(null);
 
@@ -162,6 +179,7 @@ export function useInstalacion({
   return {
     dispositivo,
     navegador: dispositivo === "android" ? navegadorLeido : null,
+    ordenadorConChromeOEdge: dispositivo === "ordenador" && chromeOEdge,
     puedeInstalar: evento !== null,
     instalar: () => {
       if (!evento) return;

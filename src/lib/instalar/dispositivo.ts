@@ -14,7 +14,15 @@ export type Dispositivo =
   | "iphoneSinSafari"
   /** Navegador DENTRO de otra app (WhatsApp, Instagram…): no puede instalar. */
   | "appExterna"
+  /**
+   * Android en un navegador de verdad (Chrome, Samsung Internet, Firefox…): se puede
+   * con el botón si el navegador da el aviso, y si no, desde su menú.
+   */
   | "android"
+  /**
+   * Todo lo demás: Windows, Mac, Linux. Solo Chrome y Edge pueden tenerla como app
+   * (ver `escritorioConChromeOEdge`); en el resto, mejor el móvil.
+   */
   | "ordenador";
 
 export type NavegadorAndroid = "chrome" | "samsung" | "firefox" | "otro";
@@ -79,7 +87,23 @@ export function navegadorAndroid(ua: string): NavegadorAndroid {
  * documentado, así que se intenta y punto.
  */
 export function enlaceNavegadorBueno(url: string, e: Entorno): string {
-  if (esApple(e)) return url.replace(/^https:/, "x-safari-https:");
-  const sinEsquema = url.replace(/^https?:\/\//, "");
+  // SIN EL `#…`: en el `intent://` solo puede haber un `#`, el de `#Intent;…`, y una
+  // dirección con ancla (`/app#x`) lo dejaba roto. El ancla no hace falta para nada.
+  const sinAncla = url.replace(/#.*$/, "");
+  if (esApple(e)) return sinAncla.replace(/^https:/, "x-safari-https:");
+  const sinEsquema = sinAncla.replace(/^https?:\/\//, "");
   return `intent://${sinEsquema}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+
+/**
+ * ¿Es Chrome o Edge, en un ordenador? Son los que pueden tenerla como app (el icono de
+ * la barra de direcciones). Firefox y Safari de Mac no tienen esa opción: enseñarles
+ * los pasos de Chrome sería mandarles a buscar un botón que no existe.
+ *
+ * Opera y compañía también llevan "Chrome/" en el user agent, pero su menú es otro: se
+ * descartan antes, como en `navegadorAndroid`.
+ */
+export function escritorioConChromeOEdge(ua: string): boolean {
+  if (/OPR\/|Opera|Vivaldi|YaBrowser|SamsungBrowser/i.test(ua)) return false;
+  return /Edg\/|Chrome\//.test(ua);
 }
