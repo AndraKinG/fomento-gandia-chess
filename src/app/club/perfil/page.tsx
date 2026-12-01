@@ -60,33 +60,24 @@ export default async function PerfilPage() {
   // Solicitudes de ingreso sin resolver. Esta es la ÚNICA puerta de la junta a
   // esa pantalla: no tiene acceso a /club/admin. Va en el perfil y no en el
   // inicio porque el inicio cuenta lo que pasa en el club, no tareas de gestión.
-  const { count: solicitudesPendientes } = sesion?.esJunta
-    ? await supabase
-        .from("membership_requests")
-        .select("id", { count: "exact", head: true })
-        .eq("estado", "pendiente")
-    : { count: 0 };
-
-  // Vinculaciones sin aprobar. MISMA HISTORIA que las solicitudes de ingreso: desde el
-  // 2026-09-23 las aprueba también la junta, y esta es su única puerta — la pantalla
-  // vivía bajo /club/admin, donde no entran.
-  //
-  // ES LA MÁS URGENTE DE LAS DOS, y por eso va primera: quien espera aprobación NO
-  // PUEDE ENTRAR a la app. Una solicitud de ingreso que tarda un día es normal; una
-  // vinculación que tarda un día es un socio mirando una pantalla de espera.
-  const { count: vinculacionesPendientes } = sesion?.esJunta
-    ? await supabase
-        .from("link_requests")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "pendiente")
-    : { count: 0 };
-  // Borradores de noticias esperando a la junta (la RLS deja contarlos a la junta).
-  const { count: noticiasPendientes } = sesion?.esJunta
-    ? await supabase
-        .from("noticias")
-        .select("id", { count: "exact", head: true })
-        .eq("estado", "borrador")
-    : { count: 0 };
+  const contarSiJunta = async (
+    tabla: "membership_requests" | "link_requests" | "noticias",
+    columna: "estado" | "status",
+    valor: string
+  ) =>
+    sesion?.esJunta
+      ? (await supabase.from(tabla).select("id", { count: "exact", head: true }).eq(columna, valor)).count
+      : 0;
+  const [solicitudesPendientes, vinculacionesPendientes, noticiasPendientes] = await Promise.all([
+    contarSiJunta("membership_requests", "estado", "pendiente"),
+    // Vinculaciones sin aprobar. MISMA HISTORIA que las solicitudes de ingreso: desde el
+    // 2026-09-23 las aprueba también la junta, y esta es su única puerta — la pantalla
+    // vivía bajo /club/admin, donde no entran. ES LA MÁS URGENTE DE LAS DOS: quien espera
+    // aprobación NO PUEDE ENTRAR a la app.
+    contarSiJunta("link_requests", "status", "pendiente"),
+    // Borradores de noticias esperando a la junta (la RLS deja contarlos a la junta).
+    contarSiJunta("noticias", "estado", "borrador"),
+  ]);
   const p = profile?.players as unknown as {
     nombre: string; apodo: string | null; apodo_solicitado: string | null;
     elo_fide: number | null; elo_feda: number | null;

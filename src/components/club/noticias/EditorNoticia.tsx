@@ -25,6 +25,7 @@ const CAMPO =
 export function EditorNoticia({
   id,
   origen,
+  redactadoPor = null,
   imagenRuta,
   inicial,
   datosOrigen,
@@ -32,6 +33,8 @@ export function EditorNoticia({
 }: {
   id: string;
   origen: Origen;
+  /** Quién escribió el texto: se enseña para saber cuánto fiarse de él. */
+  redactadoPor?: "ia" | "plantilla" | "persona" | null;
   imagenRuta: string | null;
   inicial: { titulo: string; entradilla: string; cuerpo: string };
   datosOrigen: unknown;
@@ -68,8 +71,18 @@ export function EditorNoticia({
     if (r.error) setAviso({ malo: true, texto: r.error });
   }
 
+  const quien =
+    redactadoPor === "ia"
+      ? "Redactada por IA"
+      : redactadoPor === "plantilla"
+        ? "Plantilla (la IA no respondió)"
+        : redactadoPor === "persona"
+          ? "Escrita por un socio"
+          : null;
+
   return (
     <div className="space-y-3">
+      {quien && <p className="text-xs font-semibold text-tinta-suave">{quien}</p>}
       <div className="space-y-1">
         <label htmlFor={`titulo-${id}`} className="text-sm font-semibold text-tinta">
           Título

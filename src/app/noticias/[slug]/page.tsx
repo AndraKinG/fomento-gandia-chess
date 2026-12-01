@@ -12,9 +12,14 @@ import { parrafos } from "@/lib/noticias/texto";
 
 type Props = { params: Promise<{ slug: string }> };
 
-/** Las imágenes de Open Graph necesitan dirección completa (las portadas por defecto son relativas). */
-function imagenAbsoluta(imagen: string): string {
-  return imagen.startsWith("/") ? `${URL_APP}${imagen}` : imagen;
+/**
+ * Imagen para las tarjetas de WhatsApp/Facebook y el JSON-LD. Sin foto la noticia
+ * trae su portada SVG (ruta relativa), y esos robots NO pintan SVG: se usa la
+ * tarjeta del layout (`/og.jpg`, 1200×630), con dirección completa.
+ */
+function imagenParaRobots(imagen: string): { url: string; width?: number; height?: number } {
+  if (imagen.startsWith("/")) return { url: `${URL_APP}/og.jpg`, width: 1200, height: 630 };
+  return { url: imagen };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -36,7 +41,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description: noticia.entradilla,
       url: ruta,
       publishedTime: noticia.publicadaEn,
-      images: [{ url: imagenAbsoluta(noticia.imagen), alt: noticia.titulo }],
+      images: [{ ...imagenParaRobots(noticia.imagen), alt: noticia.titulo }],
     },
   };
 }
@@ -52,7 +57,7 @@ export default async function PaginaNoticia({ params }: Props) {
     "@type": "NewsArticle",
     headline: noticia.titulo,
     description: noticia.entradilla,
-    image: [imagenAbsoluta(noticia.imagen)],
+    image: [imagenParaRobots(noticia.imagen).url],
     datePublished: noticia.publicadaEn,
     mainEntityOfPage: `${URL_APP}/noticias/${noticia.slug}`,
     author: { "@type": "Organization", name: CLUB.nombreCompleto },
@@ -103,7 +108,7 @@ export default async function PaginaNoticia({ params }: Props) {
             fill
             sizes="(min-width: 768px) 768px, 100vw"
             className="object-cover"
-            priority
+            preload
           />
         </div>
 

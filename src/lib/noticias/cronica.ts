@@ -60,6 +60,12 @@ function fechaLarga(fecha: string): string {
   return mes ? `${Number(m[3])} de ${mes}` : fecha;
 }
 
+/** "1 punto", "½ punto", "4½ puntos": singular solo para 1 y ½. */
+function puntosEnLetra(n: number): string {
+  const f = formatearPunto(n);
+  return `${f} ${f === "1" || f === "½" ? "punto" : "puntos"}`;
+}
+
 function recortar(texto: string, max: number): string {
   return texto.length <= max ? texto : `${texto.slice(0, max - 1).trimEnd()}…`;
 }
@@ -96,7 +102,7 @@ export function plantillaInterclubs(d: DatosInterclubs): Redaccion {
   const titulo = recortar(`Interclubs: jornada del ${dia}`, LIMITES.titulo);
   const conResultado = d.equipos.filter((e) => e.marcador !== null).length;
   const entradilla = recortar(
-    `Resultados de la jornada del ${dia}: ${conResultado} de ${d.equipos.length} equipos del club con resultado.`,
+    `Resultados de la jornada del ${dia}: ${conResultado} de ${d.equipos.length} ${d.equipos.length === 1 ? "equipo" : "equipos"} del club con resultado.`,
     LIMITES.entradilla
   );
   // Si con el detalle de tableros no cabe, se quita; es lo más prescindible.
@@ -136,7 +142,7 @@ export function plantillaTorneo(d: DatosTorneo): Redaccion {
     lineas.push(
       "Clasificación:\n" +
         d.podio
-          .map((p) => `${p.puesto}. ${nombrePublico(p.nombre)}, ${formatearPunto(p.puntos)} puntos`)
+          .map((p) => `${p.puesto}. ${nombrePublico(p.nombre)}, ${puntosEnLetra(p.puntos)}`)
           .join("\n")
     );
   }

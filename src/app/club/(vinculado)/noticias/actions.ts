@@ -122,7 +122,10 @@ export async function proponerNoticia(datos: FormData): Promise<Resultado> {
     }
   }
 
-  await avisarNoticiaPendiente(creada.id, texto.titulo, sesion.userId);
+  // Una ficha de pruebas no avisa a la junta real: la fila se crea igual y se ve en su pantalla.
+  if (!sesion.fichaDePrueba) {
+    await avisarNoticiaPendiente(creada.id, texto.titulo, sesion.userId);
+  }
   revalidatePath("/club/noticias");
   if (fotoFallida) {
     return { error: "Tu propuesta se ha enviado, pero la foto no se pudo subir." };
@@ -231,6 +234,8 @@ async function cambiarEstado(id: string, accion: AccionNoticia): Promise<Resulta
 
   const ahora = new Date().toISOString();
   const cambios: Record<string, string | null> = { estado: nuevo, updated_at: ahora };
+  // Al descartar, la foto se borra: la de un menor no se queda alojada.
+  if (accion === "descartar") cambios.imagen_ruta = null;
   let slug: string | null = noticia.slug;
   if (accion !== "retirar") cambios.revisada_por = sesion.userId;
   if (accion === "publicar") {
@@ -259,8 +264,11 @@ async function cambiarEstado(id: string, accion: AccionNoticia): Promise<Resulta
     };
   }
 
-  // Sin aviso a quien lo hace él mismo, ni al republicar algo que ya se avisó.
-  const yaAvisada = accion === "publicar" && Boolean(noticia.publicada_en);
+  if (accion === "descartar") await borrarDelBucket(noticia.imagen_ruta);
+
+  // Sin aviso a quien lo hace él mismo, ni al republicar algo que ya se avisó,
+  // ni "no se ha publicado" de algo que se publicó antes.
+  const yaAvisada = Boolean(noticia.publicada_en);
   if (
     noticia.propuesta_por &&
     noticia.propuesta_por !== sesion.userId &&

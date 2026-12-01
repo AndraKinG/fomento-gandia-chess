@@ -49,8 +49,9 @@ export async function redactar(
     const texto = await pedir(INSTRUCCIONES, JSON.stringify(p.datos));
     const redaccion = leerRespuestaIA(texto);
     if (redaccion) return { redaccion, redactadoPor: "ia" };
-  } catch {
-    // cae a la plantilla
+  } catch (e) {
+    // Cae a la plantilla, pero se deja rastro: sin él un fallo de la IA es invisible.
+    console.error("[noticias] redacción IA", e);
   }
   return { redaccion: plantilla(p), redactadoPor: "plantilla" };
 }

@@ -70,34 +70,39 @@ export async function leerPublicadas(
   const p = Number.isInteger(pagina) && pagina > 0 ? pagina : 1;
   const desde = (p - 1) * porPagina;
   // Se pide una de más para saber si hay página siguiente sin contar todo.
-  const { data } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("noticias")
     .select(COLUMNAS)
     .eq("estado", "publicada")
     .order("publicada_en", { ascending: false })
     .range(desde, desde + porPagina)
     .returns<Fila[]>();
+  // El listado tolera el fallo (página vacía) pero deja rastro.
+  if (error) console.error("[noticias] leerPublicadas", error);
   const todas = convertir(data);
   return { noticias: todas.slice(0, porPagina), hayMas: todas.length > porPagina };
 }
 
 export async function leerPublicada(slug: string): Promise<NoticiaPublica | null> {
-  const { data } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("noticias")
     .select(COLUMNAS)
     .eq("estado", "publicada")
     .eq("slug", slug)
     .maybeSingle<Fila>();
+  // Lanza: un fallo de la base no debe verse como un 404 (y así queda en los errores monitorizados).
+  if (error) throw new Error(`No se pudo leer la noticia: ${error.message}`);
   return convertir(data ? [data] : [])[0] ?? null;
 }
 
 export async function ultimasPublicadas(n: number): Promise<NoticiaPublica[]> {
-  const { data } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("noticias")
     .select(COLUMNAS)
     .eq("estado", "publicada")
     .order("publicada_en", { ascending: false })
     .limit(n)
     .returns<Fila[]>();
+  if (error) console.error("[noticias] ultimasPublicadas", error);
   return convertir(data);
 }

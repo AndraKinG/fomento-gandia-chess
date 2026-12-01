@@ -22,6 +22,8 @@ async function datosDeTorneoApp(id: string): Promise<DatosTorneo | null> {
     .select("id, nombre, de_prueba, activo")
     .in("id", fichas);
   if (error) throw new Error(`No se pudieron leer las fichas: ${error.message}`);
+  // Las fichas de prueba no cuentan como jugadores (ni en el aviso ni en la web pública).
+  const reales = (data ?? []).filter((p) => p.de_prueba !== true).length;
   const nombres = new Map<string, { nombre: string; anonimo: boolean }>();
   for (const p of data ?? []) {
     nombres.set(p.id as string, {
@@ -34,7 +36,7 @@ async function datosDeTorneoApp(id: string): Promise<DatosTorneo | null> {
   const conResultados = torneo.rondas.some((r) => r.emparejamientos.some((e) => e.resultado !== null));
   return {
     nombre: torneo.nombre,
-    jugadores: torneo.inscritos.length,
+    jugadores: reales,
     rondas: torneo.rondasTotales ?? torneo.rondas.length,
     podio: podioDeTabla(tabla, nombres),
     conResultados,
@@ -60,11 +62,14 @@ export async function prepararNoticiaTorneo(tournamentId: string): Promise<Resul
   const admin = createAdminClient();
   const { data: t, error } = await admin
     .from("club_tournaments")
-    .select("organizado_en, url_publica, nombre")
+    .select("organizado_en, url_publica, nombre, estado")
     .eq("id", tournamentId)
     .maybeSingle();
   if (error) throw new Error(`No se pudo leer el torneo: ${error.message}`);
   if (!t) return "sin-datos";
+  // Una reapertura rápida, o un `after()` lanzado sin que el cierre llegara a
+  // escribirse, no deben redactar un torneo que no está terminado.
+  if (t.estado !== "terminado") return "sin-datos";
 
   const datos =
     t.organizado_en === "chesspairings"

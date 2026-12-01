@@ -25,7 +25,14 @@ export function FormularioPropuesta() {
     datos.set("entradilla", entradilla);
     datos.set("cuerpo", cuerpo);
     if (foto) datos.set("foto", foto);
-    const r = await proponerNoticia(datos);
+    let r: { error?: string };
+    try {
+      r = await proponerNoticia(datos);
+    } catch {
+      // Una acción rechazada (red, tamaño…) no debe tirar la pantalla: el texto se conserva.
+      setAviso({ malo: true, texto: "No se pudo enviar. Tu texto sigue aquí; inténtalo de nuevo." });
+      return;
+    }
     if (r.error) {
       setAviso({ malo: true, texto: r.error });
       return;

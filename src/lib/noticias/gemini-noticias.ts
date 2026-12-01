@@ -23,7 +23,7 @@ export async function pedirGemini(instrucciones: string, datosJson: string): Pro
         contents: [{ role: "user", parts: [{ text: datosJson }] }],
         generationConfig: {
           temperature: 0.4,
-          maxOutputTokens: 1200,
+          maxOutputTokens: 2500,
           responseMimeType: "application/json",
         },
       }),

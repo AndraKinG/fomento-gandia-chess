@@ -37,10 +37,11 @@ type FilaNoticia = {
   propuesta_por: string | null;
   created_at: string;
   publicada_en: string | null;
+  redactado_por: "ia" | "plantilla" | "persona" | null;
 };
 
 const COLUMNAS =
-  "id, slug, estado, origen, titulo, entradilla, cuerpo, imagen_ruta, propuesta_por, created_at, publicada_en";
+  "id, slug, estado, origen, titulo, entradilla, cuerpo, imagen_ruta, propuesta_por, created_at, publicada_en, redactado_por";
 
 const FORMATO_FECHA: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
 
@@ -167,6 +168,7 @@ export default async function NoticiasPage() {
                         <EditorNoticia
                           id={n.id}
                           origen={n.origen}
+                          redactadoPor={n.redactado_por}
                           imagenRuta={n.imagen_ruta}
                           inicial={{ titulo: n.titulo, entradilla: n.entradilla, cuerpo: n.cuerpo }}
                           datosOrigen={datosOrigen.get(n.id) ?? null}

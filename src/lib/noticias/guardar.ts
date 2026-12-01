@@ -39,7 +39,10 @@ export async function crearBorradorAutomatico(
   const { redaccion, redactadoPor } = await redactar(p);
 
   if (accion === "rehacer" && existente) {
-    const { error } = await admin
+    // La redacción tarda (hasta ~40 s): mientras tanto la junta pudo publicar
+    // o retirar la noticia. El update solo vale si SIGUE siendo un borrador
+    // sin publicar; si no toca ninguna fila, no se pisa nada.
+    const { data: tocadas, error } = await admin
       .from("noticias")
       .update({
         titulo: redaccion.titulo,
@@ -48,8 +51,12 @@ export async function crearBorradorAutomatico(
         redactado_por: redactadoPor,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", existente.id);
+      .eq("id", existente.id)
+      .eq("estado", "borrador")
+      .is("publicada_en", null)
+      .select("id");
     if (error) throw new Error(`No se pudo rehacer la noticia: ${error.message}`);
+    if (!tocadas || tocadas.length === 0) return "nada";
     const { error: errorOrigen } = await admin
       .from("noticias_origen")
       .upsert({ noticia_id: existente.id, datos: p.datos });

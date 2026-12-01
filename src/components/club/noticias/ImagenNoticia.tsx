@@ -8,28 +8,45 @@ import { quitarImagenNoticia, subirImagenNoticia } from "@/app/club/(vinculado)/
 /**
  * Encoge la foto en el navegador antes de subirla: una foto de móvil son 5 MB
  * y el bucket admite 1 MB. A diferencia de la foto de perfil NO se recorta al
- * cuadrado: se conserva la proporción y solo se limita el ancho a 1600 px.
+ * cuadrado: se conserva la proporción y solo se limita la caja a 1600×1600 px.
+ * Si aun así pesa más de 900 KB se baja la calidad por pasos (suelo 0,5):
+ * el bucket rechaza más de 1 MB y el socio perdería su propuesta.
  * El servidor vuelve a comprobar tipo y tamaño de todos modos.
  */
-const ANCHO_MAX = 1600;
+const LADO_MAX = 1600;
+const PESO_OBJETIVO = 900 * 1024;
+const CALIDADES = [0.85, 0.75, 0.65, 0.55, 0.5];
+
+/** Error propio para distinguir "no se pudo leer" de "no se pudo subir". */
+export class ErrorLeerImagen extends Error {}
 
 export async function encogerImagen(fichero: File): Promise<File> {
-  const imagen = await createImageBitmap(fichero);
+  let imagen: ImageBitmap;
   try {
-    const escala = Math.min(1, ANCHO_MAX / imagen.width);
+    imagen = await createImageBitmap(fichero);
+  } catch {
+    throw new ErrorLeerImagen("no se pudo leer");
+  }
+  try {
+    const escala = Math.min(1, LADO_MAX / Math.max(imagen.width, imagen.height));
     const lienzo = document.createElement("canvas");
     lienzo.width = Math.round(imagen.width * escala);
     lienzo.height = Math.round(imagen.height * escala);
     const ctx = lienzo.getContext("2d");
     if (!ctx) throw new Error("sin canvas");
     ctx.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
-    const blob = await new Promise<Blob>((resolver, rechazar) => {
-      lienzo.toBlob(
-        (b) => (b ? resolver(b) : rechazar(new Error("no se pudo encoger"))),
-        "image/jpeg",
-        0.85
-      );
-    });
+    const codificar = (calidad: number) =>
+      new Promise<Blob>((resolver, rechazar) => {
+        lienzo.toBlob(
+          (b) => (b ? resolver(b) : rechazar(new Error("no se pudo encoger"))),
+          "image/jpeg",
+          calidad
+        );
+      });
+    let blob = await codificar(CALIDADES[0]);
+    for (let i = 1; i < CALIDADES.length && blob.size > PESO_OBJETIVO; i++) {
+      blob = await codificar(CALIDADES[i]);
+    }
     return new File([blob], "foto.jpg", { type: "image/jpeg" });
   } finally {
     imagen.close();
@@ -60,8 +77,12 @@ export function ImagenNoticia({
         datos.set("foto", foto);
         const r = await subirImagenNoticia(noticiaId, datos);
         if (r.error) setError(r.error);
-      } catch {
-        setError("No se ha podido leer esa imagen. Prueba con otra.");
+      } catch (e) {
+        setError(
+          e instanceof ErrorLeerImagen
+            ? "No se ha podido leer esa imagen. Prueba con otra."
+            : "No se ha podido subir la foto. Inténtalo de nuevo."
+        );
       }
     });
   }
@@ -114,7 +135,7 @@ export function ImagenNoticia({
       </div>
       {!imagenRuta && (
         <p className="text-xs text-tinta-suave">
-          Sin foto se usa esta portada. Se encoge a 1600 px de ancho al subirla.
+          Sin foto se usa esta portada. Se encoge a 1600 px como máximo al subirla.
         </p>
       )}
       {error && (
