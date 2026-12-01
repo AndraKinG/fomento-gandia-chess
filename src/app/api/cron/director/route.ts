@@ -47,7 +47,7 @@ const DIAS_VENTANA_PRUEBA = 60;
  * jornadas nuevas que traer, la pasada no encuentra nada y termina igual de rápido.
  * Condicionarlo por meses sería una fecha más que mantener a cambio de nada.
  *
- * Acepta `?forzar=pedir|recordar|sync|resultados` (gated por el mismo CRON_SECRET).
+ * Acepta `?forzar=pedir|recordar|sync|resultados|noticias` (gated por el mismo CRON_SECRET).
  * `sync` y `resultados` no dependen de ventana de días, a diferencia de pedir/recordar:
  * traer resultados no tiene "ventana semanal", se puede ejecutar cualquier día.
  *

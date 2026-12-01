@@ -56,7 +56,7 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
   if (!matches || matches.length === 0) return [];
   const ids = matches.map((m) => m.id as string);
 
-  const [{ data: lineups }, { data: actas }] = await Promise.all([
+  const [{ data: lineups, error: errLineups }, { data: actas, error: errActas }] = await Promise.all([
     admin
       .from("lineups")
       .select("match_id, lineup_boards(id)")
@@ -69,6 +69,12 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
       .order("tablero"),
   ]);
 
+  // Un error aquí NO se puede tragar: el match parecería "sin resultado" y el borrador
+  // se guardaría así para siempre. Al lanzar, el try/catch del cron lo cuenta y el
+  // lunes siguiente se reintenta.
+  if (errLineups) throw new Error(`No se pudieron leer las convocatorias: ${errLineups.message}`);
+  if (errActas) throw new Error(`No se pudieron leer las actas: ${errActas.message}`);
+
   const tablerosCapitan = new Map<string, string[]>(); // match_id -> ids de lineup_boards
   for (const l of lineups ?? []) {
     const lb = (l.lineup_boards ?? []) as unknown as { id: string }[];
@@ -77,10 +83,11 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
   const todosLb = [...tablerosCapitan.values()].flat();
   const resultadoPorLb = new Map<string, number>();
   if (todosLb.length > 0) {
-    const { data: res } = await admin
+    const { data: res, error: errRes } = await admin
       .from("board_results")
       .select("lineup_board_id, resultado")
       .in("lineup_board_id", todosLb);
+    if (errRes) throw new Error(`No se pudieron leer los resultados por tablero: ${errRes.message}`);
     for (const r of res ?? []) resultadoPorLb.set(r.lineup_board_id as string, Number(r.resultado));
   }
 
@@ -88,10 +95,11 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
   const playerIds = [...new Set(filasActa.map((f) => f.nuestro_player_id).filter((x): x is string => !!x))];
   const excluidos = new Set<string>();
   if (playerIds.length > 0) {
-    const { data: pl } = await admin
+    const { data: pl, error: errPl } = await admin
       .from("players")
       .select("id, de_prueba, activo")
       .in("id", playerIds);
+    if (errPl) throw new Error(`No se pudieron leer las fichas: ${errPl.message}`);
     for (const p of pl ?? []) if (p.de_prueba === true || p.activo === false) excluidos.add(p.id as string);
   }
 
@@ -121,11 +129,15 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
       enCasa: m.es_local as boolean,
       marcador: marcador?.texto ?? null,
       parcial: marcador?.parcial ?? false,
+      // Una ficha de prueba o de baja NO se omite (los tableros dejarían de sumar el
+      // marcador): se queda el tablero con un nombre genérico, sin nombrar a nadie.
       tableros: acta
-        .filter((f) => !(f.nuestro_player_id && excluidos.has(f.nuestro_player_id)))
         .map((f) => ({
           tablero: f.tablero,
-          nuestro: nombrePublico(f.nuestro_nombre),
+          nuestro:
+            f.nuestro_player_id && excluidos.has(f.nuestro_player_id)
+              ? "Un jugador del club"
+              : nombrePublico(f.nuestro_nombre),
           rival: nombrePublico(f.rival_nombre),
           resultado: resultadoDeTablero(f.resultado),
           incomparecencia: f.incomparecencia === true,
