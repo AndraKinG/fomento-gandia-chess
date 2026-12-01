@@ -23,6 +23,7 @@ import { Aperturas } from "./Aperturas";
 import { EligeTablero } from "./EligeTablero";
 import { EligePiezas } from "./EligePiezas";
 import { EligeAsistente } from "./EligeAsistente";
+import { BorrarCuenta } from "./BorrarCuenta";
 import { sitioBoton } from "@/lib/asistente/boton";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { GrupoAviso } from "@/lib/avisos/politica";
@@ -318,7 +319,8 @@ export default async function PerfilPage() {
         </div>
 
         {/* 5. SALIR, lo último y solo. Estaba en medio de "Ajustes" con tres
-            bloques debajo: el botón de irse no puede tener nada detrás. */}
+            bloques debajo: el botón de irse no puede tener nada detrás (salvo,
+            plegado, el de borrar la cuenta: irse del todo va aún más al fondo). */}
         <form action={logout}>
           <BotonAccion
             variante="secundario"
@@ -328,6 +330,10 @@ export default async function PerfilPage() {
             Cerrar sesión
           </BotonAccion>
         </form>
+
+        {/* 6. BORRAR LA CUENTA, debajo de salir y plegado: es lo más definitivo de la
+            pantalla y se hace una vez, así que va donde nadie lo toca sin buscarlo. */}
+        <BorrarCuenta />
       </Contenedor>
     </main>
   );

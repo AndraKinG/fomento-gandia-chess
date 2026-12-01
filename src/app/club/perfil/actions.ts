@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sesionVerificada } from "@/lib/auth/sesion";
@@ -10,6 +11,7 @@ import { SITIOS } from "@/lib/asistente/boton";
 import type { GrupoAviso } from "@/lib/avisos/politica";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
+import { confirmacionValida, esUltimoAdmin } from "@/lib/cuenta/borrar";
 
 /** Los únicos cuatro valores válidos. Cualquier otra cosa que llegue del
  *  cliente se descarta antes de tocar la base (ver comentario más abajo). */
@@ -353,4 +355,98 @@ export async function solicitarMote(mote: string): Promise<{ error?: string; ok?
   revalidatePath("/club/admin/orden-fuerza");
   revalidatePath(`/club/socios/${sesion.playerId}`);
   return { ok: valor ? "Pedido. La junta lo tiene que aprobar." : "Solicitud retirada." };
+}
+
+/**
+ * El socio borra SU cuenta (spec `2026-12-01-borrar-mi-cuenta-design.md`).
+ *
+ * QUÉ SE VA: la cuenta de Supabase Auth y, en cascada desde `profiles`, todo lo que
+ * cuelga de ella (suscripciones push, avisos, favoritas, días de uso, rangos,
+ * solicitudes de vinculación). De la ficha, solo lo personal que puso él: la foto
+ * (fichero del bucket y `foto_url`), las aperturas, el mote y el mote pedido.
+ *
+ * QUÉ SE QUEDA, a propósito: la ficha (`players`) con el nombre oficial, `activo` sin
+ * tocar, y todo su historial de competición (resultados, actas, partidas,
+ * inscripciones). Son datos del club y de la FACV, no de la cuenta: el nombre oficial
+ * es la clave del cruce de actas, y `games.player_id` está en cascada, así que borrar la
+ * ficha se llevaría partidas que también son de sus rivales. Las noticias que propuso
+ * se quedan sin autor (`on delete set null`, migración 0053). Si vuelve, se registra con
+ * el código del club y pide vincularse a la misma ficha.
+ *
+ * EL ORDEN IMPORTA: todas las comprobaciones (sesión, palabra, último admin) van ANTES
+ * de tocar nada, para que un "no" no deje la foto borrada por el camino. Y la sesión se
+ * cierra SOLO si el borrado de la cuenta ha ido bien: si falla, el socio sigue dentro y
+ * ve el error, en vez de acabar en /login creyendo que se ha borrado.
+ *
+ * `sesionVerificada()` y no `sesionActual()`: es la acción que más escribe de la app, y
+ * una sesión ya cerrada cuyo token aún no ha caducado no puede servir para esto. El id
+ * a borrar sale SIEMPRE de la sesión, nunca de un argumento del cliente.
+ *
+ * NO HAY TRY/CATCH ALREDEDOR DEL `redirect`: lanza una excepción que Next necesita ver
+ * para navegar, y tragársela dejaría al socio mirando un perfil que ya no existe.
+ */
+export async function borrarMiCuenta(confirmacion: string): Promise<{ error?: string }> {
+  const sesion = await sesionVerificada();
+  if (!sesion) return { error: "No autorizado" };
+
+  // Se vuelve a mirar aquí aunque la caja deshabilite el botón: a la acción se la puede
+  // llamar a mano, y la palabra es lo único que separa un borrado de un toque despistado.
+  if (typeof confirmacion !== "string" || !confirmacionValida(confirmacion)) {
+    return { error: "Escribe BORRAR para confirmar." };
+  }
+
+  const admin = createAdminClient();
+  const ERROR_GENERICO = "No se pudo borrar la cuenta. Inténtalo de nuevo.";
+
+  // ¿ES EL ÚNICO ADMINISTRADOR? Con la MISMA regla que `is_admin()` de Postgres: la
+  // columna vieja O el rol. Si se borrara el último, nadie podría nombrar a otro desde
+  // la app (Admin → Rangos es solo de admin) y habría que entrar a Supabase a mano.
+  // Si alguna de las dos lecturas falla, NO se sigue: con una lista vacía por error, el
+  // último admin pasaría el filtro.
+  const [{ data: porColumna, error: errorColumna }, { data: porRol, error: errorRol }] =
+    await Promise.all([
+      admin.from("profiles").select("id").eq("is_admin", true),
+      admin.from("member_roles").select("profile_id").eq("rol", "admin"),
+    ]);
+  if (errorColumna || errorRol) return { error: ERROR_GENERICO };
+  const admins = [
+    ...(porColumna ?? []).map((p) => p.id as string),
+    ...(porRol ?? []).map((r) => r.profile_id as string),
+  ];
+  if (esUltimoAdmin(sesion.userId, admins)) {
+    return {
+      error:
+        "Eres el único administrador del club: nombra antes a otro administrador en Admin → Rangos.",
+    };
+  }
+
+  // LO PERSONAL DE LA FICHA, antes de borrar la cuenta: después ya no habría sesión con
+  // la que saber qué ficha era. Un socio sin ficha (`playerId` null) se salta esto y no
+  // se toca `players`. Si falla, se para aquí: borrar la cuenta y dejar la foto colgada
+  // sería dejarle sin forma de quitarla él.
+  if (sesion.playerId) {
+    const { error: errorFoto } = await admin.storage
+      .from("fotos")
+      .remove([`${sesion.playerId}.jpg`]);
+    if (errorFoto) return { error: ERROR_GENERICO };
+
+    const { error: errorFicha } = await admin
+      .from("players")
+      .update({ foto_url: null, aperturas: null, apodo: null, apodo_solicitado: null })
+      .eq("id", sesion.playerId);
+    if (errorFicha) return { error: ERROR_GENERICO };
+  }
+
+  const { error: errorBorrado } = await admin.auth.admin.deleteUser(sesion.userId);
+  if (errorBorrado) return { error: ERROR_GENERICO };
+
+  // La ficha cambia de cara (sin foto ni mote) para el resto del club.
+  if (sesion.playerId) revalidatePath(`/club/socios/${sesion.playerId}`);
+
+  // SOLO ESTE NAVEGADOR (`scope: "local"`, ver `logout`). El usuario ya no existe, así
+  // que Supabase contestará que no lo encuentra; la librería lo ignora y borra igual las
+  // cookies de la sesión, que es lo que hace falta.
+  const supabase = await createServerSupabase();
+  await supabase.auth.signOut({ scope: "local" });
+  redirect("/login?borrada=1");
 }

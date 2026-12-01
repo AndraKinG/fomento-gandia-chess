@@ -19,6 +19,12 @@
   --acento-fuerte: #0369a1;
   --acento-texto: #0369a1;
   --sobre-acento: #ffffff;
+  /* PELIGRO: para lo que no tiene vuelta atrás (borrar la cuenta). Dos tokens porque
+     el rojo que aguanta texto blanco encima no es el que se lee sobre el fondo oscuro.
+     #b91c1c con blanco da 6.5, y como texto sobre --fondo 6.1 (AA). */
+  --peligro: #b91c1c;
+  --peligro-texto: #b91c1c;
+  --sobre-peligro: #ffffff;
 }
 
 /* ===== Tema oscuro: Azul profundo ===== */
@@ -34,6 +40,11 @@
   --acento-fuerte: #2563eb;
   --acento-texto: #60a5fa;
   --sobre-acento: #ffffff;
+  /* #dc2626 con blanco da 4.8; el texto de error va en #f87171, que sobre --tarjeta
+     oscura da 5.1 (el rojo del botón ahí se quedaría en 3). */
+  --peligro: #dc2626;
+  --peligro-texto: #f87171;
+  --sobre-peligro: #ffffff;
 }
 
 @theme inline {
@@ -48,6 +59,9 @@
   --color-acento-fuerte: var(--acento-fuerte);
   --color-acento-texto: var(--acento-texto);
   --color-sobre-acento: var(--sobre-acento);
+  --color-peligro: var(--peligro);
+  --color-peligro-texto: var(--peligro-texto);
+  --color-sobre-peligro: var(--sobre-peligro);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

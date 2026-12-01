@@ -11,9 +11,9 @@ import { RECUPERACION_POR_EMAIL } from "@/lib/acceso/recuperacion";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ registrado?: string; error?: string }>;
+  searchParams: Promise<{ registrado?: string; error?: string; borrada?: string }>;
 }) {
-  const { registrado, error } = await searchParams;
+  const { registrado, error, borrada } = await searchParams;
 
   // SI YA HAY SESIÓN, PARA DENTRO. El "Entrar (socios)" de la portada apunta
   // aquí, y a quien ya está logueado volver a verle el formulario le dice que
@@ -32,6 +32,14 @@ export default async function LoginPage({
         {registrado && (
           <Banner tipo="ok">
             Cuenta creada. Revisa tu email para confirmarla y luego inicia sesión.
+          </Banner>
+        )}
+        {/* Llega aquí desde "Borrar mi cuenta" del perfil (`borrarMiCuenta`). Dice lo
+            que se queda porque quien se va suele creer que desaparece todo. */}
+        {borrada && (
+          <Banner tipo="ok">
+            Tu cuenta se ha borrado. Tu ficha de socio sigue en el club; si vuelves,
+            regístrate con el código del club.
           </Banner>
         )}
         {error && <Banner tipo="error">{error}</Banner>}
