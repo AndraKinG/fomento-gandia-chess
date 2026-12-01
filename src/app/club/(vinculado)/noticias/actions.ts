@@ -336,7 +336,8 @@ export async function descartarNoticia(id: string): Promise<Resultado> {
  */
 export async function retirarNoticia(id: string, quitarFoto = false): Promise<Resultado> {
   const r = await cambiarEstado(id, "retirar");
-  if (r.error || !quitarFoto) return r;
+  // `=== true` y no solo "verdadero": a la acción se la puede llamar a mano con cualquier cosa.
+  if (r.error || quitarFoto !== true) return r;
 
   const admin = createAdminClient();
   const { data: fila } = await admin
