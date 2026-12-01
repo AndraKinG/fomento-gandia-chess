@@ -35,7 +35,25 @@ const CABECERAS_SEGURIDAD = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+// Las fotos de las noticias viven en el bucket público `noticias` de Supabase: `next/image`
+// solo optimiza hosts declarados. Las portadas por defecto son `.svg` locales y Next las
+// sirve sin optimizar por su cuenta (no hace falta `dangerouslyAllowSVG`).
+const urlSupabase = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const hostSupabase = urlSupabase ? new URL(urlSupabase) : null;
+
 const nextConfig: NextConfig = {
+  images: {
+    remotePatterns: hostSupabase
+      ? [
+          {
+            protocol: hostSupabase.protocol === "http:" ? "http" : "https",
+            hostname: hostSupabase.hostname,
+            port: hostSupabase.port,
+            pathname: "/storage/v1/object/public/noticias/**",
+          },
+        ]
+      : [],
+  },
   async headers() {
     return [{ source: "/:path*", headers: CABECERAS_SEGURIDAD }];
   },

@@ -7,6 +7,8 @@ import { CaballoDeRonda } from "@/components/inicio/CaballoDeRonda";
 import { CLUB, EQUIPOS } from "@/lib/club/publico";
 import { SEDE } from "@/lib/club/sede";
 import { URL_APP } from "@/lib/compartir/mensaje";
+import { ultimasPublicadas } from "@/lib/noticias/publico";
+import { TarjetaNoticia } from "@/components/noticias/TarjetaNoticia";
 
 /**
  * La web pública del club (rediseño del 2026-11-30, a petición del propietario).
@@ -106,6 +108,8 @@ export default async function PaginaPublica() {
   // bloqueando, todo <script> de la página lleva el de esta visita.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const { escuela, horario, contacto } = CLUB;
+  // Las 3 últimas; sin ninguna publicada, la sección no sale.
+  const noticias = await ultimasPublicadas(3);
 
   return (
     <main className="flex-1 bg-fondo text-tinta">
@@ -209,6 +213,26 @@ export default async function PaginaPublica() {
           </div>
         </div>
       </section>
+
+      {noticias.length > 0 && (
+        <section className="px-6 py-24 lg:py-32">
+          <div className="mx-auto max-w-6xl">
+            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+              <h2 className={TITULO_SECCION}>Noticias.</h2>
+              <Link href="/noticias" className="font-semibold text-acento-texto hover:underline">
+                Ver todas ›
+              </Link>
+            </div>
+            <ul className="mt-14 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+              {noticias.map((nt) => (
+                <li key={nt.id} className="flex">
+                  <TarjetaNoticia noticia={nt} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
 
       <section className="px-6 py-24 lg:py-32">
         <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-2 lg:gap-16">
