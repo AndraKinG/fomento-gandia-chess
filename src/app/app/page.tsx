@@ -65,9 +65,14 @@ export default async function PaginaApp() {
         </Link>
       </nav>
 
-      <div className="mx-auto max-w-3xl px-6 pb-24 pt-12 lg:pt-20">
-        <h1 className="text-[clamp(3rem,9vw,6rem)] font-bold leading-[1.02] tracking-[-0.035em]">
-          La app del Fomento.
+      <div className="mx-auto max-w-3xl px-6 pb-24 pt-8 lg:pt-14">
+        {/* A la portada SIEMPRE, no "atrás": quien llega por el QR o desde WhatsApp no
+            tiene historial al que volver (petición del propietario, 2026-12-01). */}
+        <Link href="/" className="font-semibold text-acento-texto hover:underline">
+          ‹ Inicio
+        </Link>
+        <h1 className="mt-8 text-[clamp(3rem,9vw,6rem)] font-bold leading-[1.02] tracking-[-0.035em]">
+          El club, en tu móvil.
         </h1>
         <p className={`mt-6 max-w-2xl ${TEXTO}`}>
           Convocatorias, torneos, partidas y los avisos del club, en tu móvil y a un toque.

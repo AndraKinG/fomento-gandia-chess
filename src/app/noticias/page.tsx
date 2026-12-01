@@ -42,8 +42,13 @@ export default async function PaginaNoticias({
         </Link>
       </nav>
 
-      <div className="mx-auto max-w-6xl px-6 pb-24 pt-12 lg:pt-20">
-        <h1 className={TITULO_SECCION}>Noticias.</h1>
+      <div className="mx-auto max-w-6xl px-6 pb-24 pt-8 lg:pt-14">
+        {/* A la portada SIEMPRE, no "atrás": a una noticia se llega a menudo desde un
+            enlace compartido, sin historial (petición del propietario, 2026-12-01). */}
+        <Link href="/" className="font-semibold text-acento-texto hover:underline">
+          ‹ Inicio
+        </Link>
+        <h1 className={`mt-8 ${TITULO_SECCION}`}>Noticias.</h1>
         <p className={`mt-4 max-w-2xl ${TEXTO}`}>Lo que pasa en el club.</p>
 
         {noticias.length === 0 ? (
