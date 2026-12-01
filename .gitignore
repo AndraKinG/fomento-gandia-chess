@@ -50,3 +50,5 @@ scripts/.datos-prueba.json
 
 scripts/.prueba-noticias.json
 scripts/.prueba-borrar-cuenta.json
+# SQL de la 0049 con el CRON_SECRET real dentro: solo para pegarlo en Supabase.
+scripts/.cron-0049.sql
