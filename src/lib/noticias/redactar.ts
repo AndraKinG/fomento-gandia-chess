@@ -40,18 +40,26 @@ function plantilla(p: PeticionRedaccion): Redaccion {
   return p.tipo === "interclubs" ? plantillaInterclubs(p.datos) : plantillaTorneo(p.datos);
 }
 
+/**
+ * `motivo` va SOLO cuando cae a la plantilla, para que quien llama lo apunte en
+ * Admin → Errores. Antes iba únicamente a `console.error`, que en Vercel (plan gratuito)
+ * se borra a la hora; y si la IA contestaba algo que no validaba, ni eso. El 2026-12-01
+ * la crónica del Social Fomento 2026 salió con plantilla y no hubo forma de saber por qué.
+ */
 export async function redactar(
   p: PeticionRedaccion,
   pedirIA?: PedirIA
-): Promise<{ redaccion: Redaccion; redactadoPor: "ia" | "plantilla" }> {
+): Promise<{ redaccion: Redaccion; redactadoPor: "ia" | "plantilla"; motivo?: string }> {
+  let motivo: string;
   try {
     const pedir = pedirIA ?? (await import("./gemini-noticias")).pedirGemini;
     const texto = await pedir(INSTRUCCIONES, JSON.stringify(p.datos));
     const redaccion = leerRespuestaIA(texto);
     if (redaccion) return { redaccion, redactadoPor: "ia" };
+    motivo = "respuesta no válida";
   } catch (e) {
-    // Cae a la plantilla, pero se deja rastro: sin él un fallo de la IA es invisible.
-    console.error("[noticias] redacción IA", e);
+    motivo = e instanceof Error ? e.message : String(e);
   }
-  return { redaccion: plantilla(p), redactadoPor: "plantilla" };
+  console.error("[noticias] redacción IA", motivo);
+  return { redaccion: plantilla(p), redactadoPor: "plantilla", motivo };
 }

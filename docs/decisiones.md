@@ -368,3 +368,8 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 - **"Retirar y quitar la foto"** junto a "Retirar" (caso de un menor sin permiso). Las fotos nuevas se suben con caché de 300 s. **Límite conocido y aceptado**: la copia optimizada que sirve Next (`/_next/image`) se guarda hasta 4 h; quitar la optimización haría que cada tarjeta bajara la foto entera (hasta 1 MB) en el móvil.
 - **Fotos que siguen > 900 KB** a calidad 0,5 se encogen a 1200 px antes de subirlas.
 
+## Por qué no redactó la IA: a Admin → Errores
+
+- **Si la IA no redacta una noticia, el motivo queda en Admin → Errores (2026-12-01).** La crónica del Social Fomento 2026 salió con la plantilla y no hubo forma de saber por qué: el fallo solo iba a `console.error` (los registros de Vercel del plan gratuito duran una hora) y, si Gemini contestaba algo que no validaba, ni eso. Ahora `redactar` devuelve `motivo` (el error de Gemini con su código y modelo, o "respuesta no válida") y `crearBorradorAutomatico` lo registra con `registrarError` como "Noticias: la IA no redactó (…); se usó la plantilla". Agrupa por mensaje y avisa a los admins solo la primera vez.
+- **Comprobado ese día desde local**: con una clave de AI Studio del mismo proyecto, `gemini-3.1-flash-lite` contestó en 8 s una crónica válida con los mismos datos. Así que el modelo y el formato están bien; lo que falló en producción fue de ese momento o de la clave de Vercel. La clave para probar en local va en `.env.local` como `GEMINI_API_KEY` (Vercel la guarda como sensible y no deja verla: se saca de aistudio.google.com/apikey).
+

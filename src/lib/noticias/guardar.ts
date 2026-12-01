@@ -4,6 +4,7 @@ import { avisar } from "@/lib/avisos/enviar";
 import { destinatariosJunta } from "@/lib/avisos/junta";
 import { queHacerConExistente, type EstadoNoticia } from "./estados";
 import { redactar, type PeticionRedaccion } from "./redactar";
+import { registrarError } from "@/lib/errores/registrar";
 
 /**
  * Guarda el borrador automático de una noticia (crónica de una jornada o
@@ -36,7 +37,17 @@ export async function crearBorradorAutomatico(
   );
   if (accion === "nada") return "nada";
 
-  const { redaccion, redactadoPor } = await redactar(p);
+  const { redaccion, redactadoPor, motivo } = await redactar(p);
+  // A Admin → Errores, con el aviso de siempre la primera vez: la plantilla es un plan B
+  // que funciona, pero si la IA falla siempre conviene enterarse (cuota, modelo retirado,
+  // clave). Agrupa por mensaje, así que el mismo motivo no se repite.
+  if (motivo) {
+    await registrarError({
+      origen: "servidor",
+      mensaje: `Noticias: la IA no redactó (${motivo}); se usó la plantilla`,
+      ruta: "/club/noticias",
+    });
+  }
 
   if (accion === "rehacer" && existente) {
     // La redacción tarda (hasta ~40 s): mientras tanto la junta pudo publicar

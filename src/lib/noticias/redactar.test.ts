@@ -37,16 +37,20 @@ describe("redactar", () => {
     const r = await redactar(peticionTorneo, async () => ok);
     expect(r.redactadoPor).toBe("ia");
     expect(r.redaccion).toEqual(esperado);
+    expect(r.motivo).toBeUndefined();
   });
   it("cae a plantilla si la IA lanza", async () => {
     const r = await redactar(peticionTorneo, async () => {
-      throw new Error("429");
+      throw new Error("Gemini 429 (gemini-3.1-flash-lite)");
     });
     expect(r.redactadoPor).toBe("plantilla");
+    // El motivo se guarda para Admin → Errores: sin él, el fallo era invisible.
+    expect(r.motivo).toBe("Gemini 429 (gemini-3.1-flash-lite)");
   });
   it("cae a plantilla si devuelve basura", async () => {
     const r = await redactar(peticionTorneo, async () => "basura");
     expect(r.redactadoPor).toBe("plantilla");
+    expect(r.motivo).toBe("respuesta no válida");
     if (peticionTorneo.tipo === "torneo_club")
       expect(r.redaccion).toEqual(plantillaTorneo(peticionTorneo.datos));
   });
