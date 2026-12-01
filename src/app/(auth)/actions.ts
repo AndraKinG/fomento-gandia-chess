@@ -31,6 +31,12 @@ export async function registro(formData: FormData): Promise<{ error?: string }> 
   const password = String(formData.get("password"));
   const codigo = String(formData.get("codigo") ?? "");
 
+  // Casilla de edad/permiso: el formulario la exige, pero a la acción se la puede llamar
+  // a mano, así que se vuelve a comprobar ANTES de la IP y de contar ningún intento.
+  if (formData.get("edad") !== "on") {
+    return { error: "Marca la casilla de edad para poder crear la cuenta." };
+  }
+
   // Detrás de Vercel la IP real viene en x-forwarded-for (primer valor de la
   // cadena de proxies). En local no hay cabecera: se agrupa todo bajo "local",
   // que solo afecta al contador de intentos.

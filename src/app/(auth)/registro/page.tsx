@@ -94,6 +94,19 @@ export default async function RegistroPage({
               ? "Usa un email al que tengas acceso: lo necesitarás si olvidas la contraseña."
               : "Apunta la contraseña donde no se pierda: de momento no se puede recuperar sola. Si la olvidas, te la cambia la junta."}
           </p>
+          <div className="flex items-start gap-3">
+            <input
+              id="edad"
+              name="edad"
+              type="checkbox"
+              required
+              className="mt-1 h-5 w-5 shrink-0 accent-[var(--acento-texto)]"
+            />
+            <label htmlFor="edad" className="text-sm text-tinta">
+              Tengo 14 años o más, o mi padre, madre o tutor me da permiso para crear esta
+              cuenta.
+            </label>
+          </div>
           <Boton variante="degradado">Registrarme</Boton>
         </form>
         <p className="text-center text-sm text-tinta">

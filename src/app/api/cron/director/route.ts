@@ -7,6 +7,7 @@ import {
 import { reintentarAvisosFallidos } from "@/lib/avisos/reintentar";
 import { atenderPartidasAbandonadas } from "@/lib/vivo/abandonadas";
 import { prepararCronicaInterclubs } from "@/lib/noticias/interclubs";
+import { limpiarDatosViejos } from "@/lib/privacidad/limpiar";
 
 export const maxDuration = 300;
 
@@ -97,29 +98,34 @@ export async function GET(request: NextRequest) {
   // Nunca lanza (ver `abandonadas.ts`), así que tampoco tumba la tarea del día.
   const partidas = await atenderPartidasAbandonadas();
 
+  // Borrado de datos personales que han pasado su plazo (política de privacidad):
+  // IP de envíos (30 días), días de uso por socio (12 meses) y solicitudes no aceptadas
+  // (1 año). Todos los días, sin día de la semana, y nunca lanza (ver `limpiar.ts`).
+  const limpieza = await limpiarDatosViejos();
+
   if (forzar === "pedir") {
     const resultado = await pedirDisponibilidadSemana(DIAS_VENTANA_PRUEBA);
-    return NextResponse.json({ accion: "pedir", forzado: true, avisos, partidas, ...resultado });
+    return NextResponse.json({ accion: "pedir", forzado: true, avisos, partidas, limpieza, ...resultado });
   }
   if (forzar === "recordar") {
     const resultado = await recordarPendientes(DIAS_VENTANA_PRUEBA);
-    return NextResponse.json({ accion: "recordar", forzado: true, avisos, partidas, ...resultado });
+    return NextResponse.json({ accion: "recordar", forzado: true, avisos, partidas, limpieza, ...resultado });
   }
   if (forzar === "sync") {
     const resultado = await sincronizarSemanalCore();
-    return NextResponse.json({ accion: "sync", forzado: true, avisos, partidas, ...resultado });
+    return NextResponse.json({ accion: "sync", forzado: true, avisos, partidas, limpieza, ...resultado });
   }
   // LA PASADA CORTA, la que llama pg_cron el sábado por la noche: solo resultados y
   // actas, que es lo único que cambia recién acabada la jornada. Ver la migración 0049.
   if (forzar === "resultados") {
     const resultado = await sincronizarResultadosYActas();
-    return NextResponse.json({ accion: "resultados", forzado: true, avisos, partidas, ...resultado });
+    return NextResponse.json({ accion: "resultados", forzado: true, avisos, partidas, limpieza, ...resultado });
   }
 
   // Crónica del Interclubs a mano (el lunes también corre sola). Idempotente por clave.
   if (forzar === "noticias") {
     const noticias = await cronicaSinRomper();
-    return NextResponse.json({ accion: "noticias", forzado: true, avisos, partidas, noticias });
+    return NextResponse.json({ accion: "noticias", forzado: true, avisos, partidas, limpieza, noticias });
   }
 
   const dia = new Date().getUTCDay();
@@ -127,7 +133,7 @@ export async function GET(request: NextRequest) {
     case 0: {
       // Domingo: el día después de la jornada. Primera pasada por los resultados.
       const resultado = await sincronizarSemanalCore();
-      return NextResponse.json({ dia, accion: "sync", avisos, partidas, ...resultado });
+      return NextResponse.json({ dia, accion: "sync", avisos, partidas, limpieza, ...resultado });
     }
     case 1: {
       // Lunes: la disponibilidad de la semana Y la segunda pasada de la sync.
@@ -140,7 +146,7 @@ export async function GET(request: NextRequest) {
       // Crónica de la jornada del fin de semana, ya con los resultados sincronizados.
       // Un fallo aquí no puede romper la petición de disponibilidad.
       const noticias = await cronicaSinRomper();
-      return NextResponse.json({ dia, accion: "pedir+sync", avisos, partidas, sync, noticias, ...resultado });
+      return NextResponse.json({ dia, accion: "pedir+sync", avisos, partidas, limpieza, sync, noticias, ...resultado });
     }
     case 4: {
       // Jueves: recordar a quien no ha contestado, dos días antes del sábado.
@@ -148,9 +154,9 @@ export async function GET(request: NextRequest) {
       // Reintento de la crónica: si el lunes falló, desde el jueves la ventana de 7 días
       // aún cubre el sábado anterior. Idempotente por clave: lo ya creado da "nada".
       const noticias = await cronicaSinRomper();
-      return NextResponse.json({ dia, accion: "recordar", avisos, partidas, noticias, ...resultado });
+      return NextResponse.json({ dia, accion: "recordar", avisos, partidas, limpieza, noticias, ...resultado });
     }
     default:
-      return NextResponse.json({ dia, accion: "nada", avisos, partidas });
+      return NextResponse.json({ dia, accion: "nada", avisos, partidas, limpieza });
   }
 }
