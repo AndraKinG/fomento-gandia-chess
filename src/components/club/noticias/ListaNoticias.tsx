@@ -42,7 +42,7 @@ export function ListaNoticias({
           <li key={n.id} className="rounded-2xl border border-borde bg-tarjeta shadow-sm">
             <div className="flex items-center gap-3 p-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-tinta">{n.titulo}</p>
+                <p className="line-clamp-2 font-semibold text-tinta">{n.titulo}</p>
                 <p className="text-sm text-tinta-suave">
                   {n.detalle}
                   {n.slug && (

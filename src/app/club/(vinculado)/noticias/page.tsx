@@ -145,7 +145,10 @@ export default async function NoticiasPage({
     const partes = [
       ETIQUETA_ORIGEN[n.origen],
       formatearFechaMadrid(n.created_at, FORMATO_FECHA),
-      n.redactado_por ? REDACCION[n.redactado_por] : null,
+      // "socio" sobra cuando ya pone quién la propuso: sería decir lo mismo dos veces.
+      n.redactado_por && !(n.redactado_por === "persona" && propone)
+        ? REDACCION[n.redactado_por]
+        : null,
       propone ? `propone ${propone}` : null,
     ].filter(Boolean);
     return {
