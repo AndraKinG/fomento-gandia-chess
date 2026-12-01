@@ -10,6 +10,16 @@ import { prepararCronicaInterclubs } from "@/lib/noticias/interclubs";
 
 export const maxDuration = 300;
 
+/** La crónica nunca debe tumbar la acción del día: si falla, se cuenta en el JSON. */
+async function cronicaSinRomper(): Promise<unknown> {
+  try {
+    return await prepararCronicaInterclubs();
+  } catch (e) {
+    console.error("[noticias] crónica del Interclubs", e);
+    return { error: e instanceof Error ? e.message : "fallo desconocido" };
+  }
+}
+
 // Ventana ampliada SOLO para el parámetro de prueba `?forzar=`, para poder
 // verificar el cron en local/producción sin depender de que haya una
 // jornada real dentro de la ventana semanal habitual. La lógica real
@@ -108,7 +118,7 @@ export async function GET(request: NextRequest) {
 
   // Crónica del Interclubs a mano (el lunes también corre sola). Idempotente por clave.
   if (forzar === "noticias") {
-    const noticias = await prepararCronicaInterclubs();
+    const noticias = await cronicaSinRomper();
     return NextResponse.json({ accion: "noticias", forzado: true, avisos, partidas, noticias });
   }
 
@@ -129,19 +139,16 @@ export async function GET(request: NextRequest) {
       const resultado = await pedirDisponibilidadSemana();
       // Crónica de la jornada del fin de semana, ya con los resultados sincronizados.
       // Un fallo aquí no puede romper la petición de disponibilidad.
-      let noticias: unknown;
-      try {
-        noticias = await prepararCronicaInterclubs();
-      } catch (e) {
-        console.error("[noticias] crónica del lunes", e);
-        noticias = { error: e instanceof Error ? e.message : "fallo desconocido" };
-      }
+      const noticias = await cronicaSinRomper();
       return NextResponse.json({ dia, accion: "pedir+sync", avisos, partidas, sync, noticias, ...resultado });
     }
     case 4: {
       // Jueves: recordar a quien no ha contestado, dos días antes del sábado.
       const resultado = await recordarPendientes();
-      return NextResponse.json({ dia, accion: "recordar", avisos, partidas, ...resultado });
+      // Reintento de la crónica: si el lunes falló, desde el jueves la ventana de 7 días
+      // aún cubre el sábado anterior. Idempotente por clave: lo ya creado da "nada".
+      const noticias = await cronicaSinRomper();
+      return NextResponse.json({ dia, accion: "recordar", avisos, partidas, noticias, ...resultado });
     }
     default:
       return NextResponse.json({ dia, accion: "nada", avisos, partidas });

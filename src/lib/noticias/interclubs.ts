@@ -70,8 +70,9 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
   ]);
 
   // Un error aquí NO se puede tragar: el match parecería "sin resultado" y el borrador
-  // se guardaría así para siempre. Al lanzar, el try/catch del cron lo cuenta y el
-  // lunes siguiente se reintenta.
+  // se guardaría así para siempre. Al lanzar, el cron lo cuenta en su JSON y lo
+  // reintenta: intento el lunes y reintento el jueves (la ventana de 7 días aún cubre
+  // el sábado anterior). Después solo queda `?forzar=noticias` a mano.
   if (errLineups) throw new Error(`No se pudieron leer las convocatorias: ${errLineups.message}`);
   if (errActas) throw new Error(`No se pudieron leer las actas: ${errActas.message}`);
 
