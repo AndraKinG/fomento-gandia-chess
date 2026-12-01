@@ -182,8 +182,8 @@ La parte que habla con Supabase y con Gemini va aparte.
 Desde `/club`, un formulario "Proponer una noticia": título, texto y foto opcional. Entra
 como `borrador` con `origen = 'propuesta'` y `redactado_por = 'persona'`.
 
-**Tope: 3 propuestas por socio y día**, contadas en la base. *Decisión mía*: así un
-despiste o un abuso no inunda a la junta.
+**Tope: 1 propuesta por socio y día**, contada en la base (decisión del propietario,
+2026-12-01, "de momento"; empezó siendo 3).
 
 El socio ve sus propuestas y en qué estado están.
 
@@ -218,7 +218,8 @@ ocho entradas. El aviso `noticia_pendiente` lleva directo a la pantalla.
 
 - **`/noticias`**: tarjetas de las publicadas, de la más nueva a la más vieja (foto,
   titular, entradilla, fecha), 12 por página.
-- **`/noticias/<slug>`**: la noticia entera, con foto, fecha y cuerpo. `metadata` con su
+- **`/noticias/<slug>`**: la noticia entera, con foto, fecha y cuerpo. La fecha que se enseña (aquí y
+  en las tarjetas) es la de publicación; en `/club/noticias` cada borrador enseña cuándo se creó. `metadata` con su
   título, descripción e imagen OG, para que se vea bien al compartirla por WhatsApp.
 - **Portada**: sección "Noticias." con las tres últimas y un enlace a `/noticias`. **Si
   no hay ninguna publicada, la sección no aparece.**
