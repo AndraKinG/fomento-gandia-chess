@@ -322,7 +322,12 @@ export async function solicitarMote(mote: string): Promise<{ error?: string; ok?
   // A la junta, para que lo vea sin tener que pasar por la pantalla a mirar. Si el socio
   // retira su solicitud (valor null) no se avisa de nada: no hay nada que aprobar.
   if (valor) {
-    const { data: junta } = await admin.from("member_roles").select("profile_id");
+    // SOLO JUNTA Y ADMIN (arreglado el 2026-12-01): antes leía `member_roles` entero, y
+    // ahí también están los de rol "jugador", así que a ellos también les llegaba.
+    const { data: junta } = await admin
+      .from("member_roles")
+      .select("profile_id")
+      .in("rol", ["junta", "admin"]);
     const { data: admins } = await admin
       .from("profiles")
       .select("id")
