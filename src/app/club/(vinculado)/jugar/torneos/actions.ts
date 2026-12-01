@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionVerificada } from "@/lib/auth/sesion";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
@@ -10,6 +11,7 @@ import {
   rondasRecomendadas,
 } from "@/lib/club/emparejar";
 import { estadoParaEmparejar, rondaCompleta } from "@/lib/club/clasificacion";
+import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { difundirTorneo } from "@/lib/vivo/difundir";
 import { leerTorneo } from "./datos";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
@@ -512,6 +514,13 @@ export async function cambiarEstadoTorneo(
     .update({ estado })
     .eq("id", tournamentId);
   if (error) return { error: error.message };
+
+  // Borrador de noticia para la junta; tras la respuesta y sin que un fallo afecte al cambio.
+  if (estado === "terminado") {
+    after(() =>
+      prepararNoticiaTorneo(tournamentId).catch((e) => console.error("[noticias] torneo", tournamentId, e))
+    );
+  }
 
   refrescar(tournamentId);
   return {};
