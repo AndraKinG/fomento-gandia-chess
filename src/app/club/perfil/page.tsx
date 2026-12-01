@@ -80,6 +80,13 @@ export default async function PerfilPage() {
         .select("id", { count: "exact", head: true })
         .eq("status", "pendiente")
     : { count: 0 };
+  // Borradores de noticias esperando a la junta (la RLS deja contarlos a la junta).
+  const { count: noticiasPendientes } = sesion?.esJunta
+    ? await supabase
+        .from("noticias")
+        .select("id", { count: "exact", head: true })
+        .eq("estado", "borrador")
+    : { count: 0 };
   const p = profile?.players as unknown as {
     nombre: string; apodo: string | null; apodo_solicitado: string | null;
     elo_fide: number | null; elo_feda: number | null;
@@ -266,6 +273,20 @@ export default async function PerfilPage() {
               titulo="¿Qué puedes hacer aquí?"
               detalle="La app, sección a sección"
             />
+            {(sesion?.playerId || sesion?.esAdmin) && (
+              <FilaEnlace
+                href="/club/noticias"
+                titulo="Noticias del club"
+                detalle={
+                  sesion?.esJunta
+                    ? (noticiasPendientes ?? 0) === 0
+                      ? "Propón una noticia · nada pendiente"
+                      : `${noticiasPendientes} por revisar`
+                    : "Propón una noticia para la web"
+                }
+                destacado={Boolean(sesion?.esJunta) && (noticiasPendientes ?? 0) > 0}
+              />
+            )}
             {sesion?.esJunta && (
               <FilaEnlace
                 href="/club/vinculaciones"

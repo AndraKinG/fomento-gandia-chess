@@ -162,6 +162,18 @@ export const GUIA: readonly SeccionGuia[] = [
     ],
   },
   {
+    clave: "noticias",
+    icono: "📰",
+    titulo: "Noticias del club",
+    rango: "jugador",
+    que: "Las noticias de la web del club, firmadas por el club.",
+    puntos: [
+      "Proponer una noticia (una al día) con texto y foto opcional",
+      "Ver en qué estado están tus propuestas",
+      "La junta revisa, edita y publica los borradores; se llega desde el perfil",
+    ],
+  },
+  {
     clave: "solicitudes",
     icono: "📥",
     titulo: "Solicitudes de ingreso",

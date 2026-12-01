@@ -55,6 +55,7 @@ const PANTALLAS_QUE_LISTAN_AVISOS = [
   "/club/avisos",
   "/club/solicitudes",
   "/club/vinculaciones",
+  "/club/noticias",
 ];
 
 type Aviso =

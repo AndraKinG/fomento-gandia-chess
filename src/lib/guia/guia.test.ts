@@ -61,6 +61,7 @@ describe("la guía cubre la app", () => {
     equipos: "interclubs",
     jornadas: "interclubs",
     jugar: "jugar",
+    noticias: "noticias",
     "orden-fuerza": "interclubs",
     partidas: "partidas",
     socios: "socios",
