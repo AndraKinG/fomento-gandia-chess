@@ -26,7 +26,7 @@ Complementan las **Reglas duras** del CLAUDE.md común (`~/proyectos/CLAUDE.md`)
 
 1. **Migraciones SQL**: la skill `aplicar-migracion-sql` describe el procedimiento y las
    dos trampas duras (guarda por FORMA; cualificar columnas en policies). Aplicadas
-   hasta ahora: 0001→0052. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
+   hasta ahora: 0001→0053. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
    `avisar()` (`src/lib/avisos/enviar.ts`), nunca con push directo — el único sitio que
    sigue mandando push directo es el botón de prueba del admin (`/club/admin/push`), a
    propósito, porque no genera fila en la bandeja.
@@ -63,6 +63,7 @@ lo que aquí resumo, manda `decisiones.md`.
 - **Los tres ELOs distintos**: (1) FIDE de clásicas al día = ELO real; (2) `force_order` = documento estático del Interclubs; (3) ELO del club APAGADO en pantalla desde el 2026-08-13. Al pintar un ELO, decir SIEMPRE cuál es. [→](docs/decisiones.md#los-tres-elos-distintos)
 - **La portada, estilo Apple** (2026-11-30): una idea por pantalla, tipografía enorme, mucho aire y **una sola animación pequeña**: el caballo de "Dónde jugamos." (`CaballoDeRonda`, SVG del servidor + CSS en `globals.css`, sin JS, solo escritorio, en el hueco libre bajo el título). La del puente (el logo construyéndose al bajar) se quitó el mismo día porque repetía el logo y ocupaba pantallas. Datos del club en `src/lib/club/publico.ts`: lo pendiente va a `null` y no se inventa. Sustituye al hero 3D: fuera `three`, `lenis` y `gsap`. Si vuelve una animación: que enseñe algo nuevo y que su hueco lo reserve la portada con CSS. [→](docs/decisiones.md#la-portada-estilo-apple)
 - **Google ve la web pública** (2026-11-30): `robots.ts` deja entrar a `/` y `/unirse` y aparta `/club`, cuenta y API; `sitemap.ts` con las dos; JSON `SportsClub` con nonce. [→](docs/decisiones.md#google-ve-la-web-pública)
+- **Noticias del club** (2026-12-01, 0053): socios proponen, la JUNTA revisa y publica; las crónicas de Interclubs (lunes y reintento el jueves) y de torneos del club salen solo como BORRADOR. Todas firmadas por el club, tope 1 propuesta/día (`PROPUESTAS_POR_DIA`), `slug` fijo al publicar, `noticias_origen` aparte porque la RLS filtra filas y no columnas. Gemini redacta solo con los datos dados y cae a plantilla. [→](docs/decisiones.md#noticias-del-club)
 - **El botón del asistente es una preferencia**: `profiles.asistente_boton` (`derecha`/`izquierda`/`oculto`) + contadores en `uso_diario`/`uso_socios_dia` vía `registrar_asistente()`. "Oculto" esconde el botón, no el asistente. [→](docs/decisiones.md#el-botón-del-asistente-es-una-preferencia)
 - **El botón del asistente se arrastra**: `profiles.asistente_x`/`asistente_y` en fracciones (0–1), umbral 8 px, pointer events con `setPointerCapture`, guardar al soltar. [→](docs/decisiones.md#el-botón-del-asistente-se-arrastra)
 - **La ventana de la tabla de uso**: `VENTANAS` con `dias` (se pide de más) y `filas` (se corta); media de conectados dividida por los días que LLEVA el periodo. [→](docs/decisiones.md#la-ventana-de-la-tabla-de-uso)
