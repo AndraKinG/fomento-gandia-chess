@@ -1,4 +1,9 @@
 import type { Declaracion } from "./herramientas";
+import { pedirConSuplente } from "./suplente";
+
+/** Tope por llamada: lo normal es 1–2 s; más de 10 s es que Google está saturado y
+ *  conviene pasar al suplente (ver `suplente.ts`, medido el 2026-12-01). */
+const ESPERA_MS = 10_000;
 
 /**
  * Llamada a Gemini por su API REST, sin librería.
@@ -85,9 +90,10 @@ export async function responder({
   // cambiar de modelo a mitad de una respuesta es peor que terminarla con el ligero.
   let modelo = MODELO;
 
-  const pedir = (m: string) =>
+  const pedir = (m: string, signal: AbortSignal) =>
     fetch(URL(m), {
       method: "POST",
+      signal,
       headers: { "content-type": "application/json", "x-goog-api-key": clave },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: instrucciones }] },
@@ -103,15 +109,9 @@ export async function responder({
     });
 
   for (let vuelta = 0; vuelta <= VUELTAS; vuelta++) {
-    let respuesta = await pedir(modelo);
-    if (
-      !respuesta.ok &&
-      (respuesta.status === 503 || respuesta.status === 429) &&
-      modelo !== SUPLENTE
-    ) {
-      modelo = SUPLENTE;
-      respuesta = await pedir(modelo);
-    }
+    const intento = await pedirConSuplente(pedir, modelo, SUPLENTE, ESPERA_MS);
+    const respuesta = intento.respuesta;
+    modelo = intento.modelo;
 
     if (!respuesta.ok) {
       const detalle = await respuesta.text();

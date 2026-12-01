@@ -1,5 +1,6 @@
 import "server-only";
 import { MODELO, SUPLENTE } from "@/lib/asistente/gemini";
+import { pedirConSuplente } from "@/lib/asistente/suplente";
 
 /**
  * La llamada real a Gemini para redactar noticias. Vive aparte de `redactar.ts`
@@ -14,7 +15,7 @@ export async function pedirGemini(instrucciones: string, datosJson: string): Pro
   const clave = process.env.GEMINI_API_KEY;
   if (!clave) throw new Error("Falta GEMINI_API_KEY");
 
-  const pedir = (modelo: string) =>
+  const pedir = (modelo: string, signal: AbortSignal) =>
     fetch(URL(modelo), {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": clave },
@@ -27,15 +28,12 @@ export async function pedirGemini(instrucciones: string, datosJson: string): Pro
           responseMimeType: "application/json",
         },
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal,
     });
 
-  let modelo = MODELO;
-  let respuesta = await pedir(modelo);
-  if (!respuesta.ok && (respuesta.status === 429 || respuesta.status === 503) && modelo !== SUPLENTE) {
-    modelo = SUPLENTE;
-    respuesta = await pedir(modelo);
-  }
+  // 20 s por intento (una crónica es más texto que una respuesta del asistente); si se
+  // pasa o Google está saturado, el suplente. Ver `suplente.ts`.
+  const { respuesta, modelo } = await pedirConSuplente(pedir, MODELO, SUPLENTE, 20_000);
   if (!respuesta.ok) {
     throw new Error(`Gemini ${respuesta.status} (${modelo})`);
   }
