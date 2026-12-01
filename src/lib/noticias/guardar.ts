@@ -1,0 +1,97 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { avisar } from "@/lib/avisos/enviar";
+import { destinatariosJunta } from "@/lib/avisos/junta";
+import { queHacerConExistente, type EstadoNoticia } from "./estados";
+import { redactar, type PeticionRedaccion } from "./redactar";
+
+/**
+ * Guarda el borrador automático de una noticia (crónica de una jornada o
+ * resultado de un torneo del club). Escribe con clave de servicio: `noticias`
+ * no deja insertar a los socios.
+ *
+ * Orden: primero se decide con lo que ya hay y, si no toca hacer nada, se
+ * vuelve SIN llamar a la IA (cada pasada del cron pasaría por aquí otra vez).
+ * `clave_origen` es única: si dos pasadas crean a la vez, la segunda choca
+ * (23505) y se queda en "nada".
+ */
+export async function crearBorradorAutomatico(
+  p: PeticionRedaccion & { clave: string }
+): Promise<"creada" | "rehecha" | "nada"> {
+  const admin = createAdminClient();
+
+  const { data: existente } = await admin
+    .from("noticias")
+    .select("id, estado")
+    .eq("clave_origen", p.clave)
+    .maybeSingle();
+
+  const accion = queHacerConExistente(
+    existente ? { estado: existente.estado as EstadoNoticia } : null,
+    p.tipo
+  );
+  if (accion === "nada") return "nada";
+
+  const { redaccion, redactadoPor } = await redactar(p);
+
+  if (accion === "rehacer" && existente) {
+    const { error } = await admin
+      .from("noticias")
+      .update({
+        titulo: redaccion.titulo,
+        entradilla: redaccion.entradilla,
+        cuerpo: redaccion.cuerpo,
+        redactado_por: redactadoPor,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", existente.id);
+    if (error) throw new Error(`No se pudo rehacer la noticia: ${error.message}`);
+    await admin
+      .from("noticias_origen")
+      .upsert({ noticia_id: existente.id, datos: p.datos });
+    return "rehecha";
+  }
+
+  const { data: creada, error } = await admin
+    .from("noticias")
+    .insert({
+      estado: "borrador",
+      origen: p.tipo,
+      clave_origen: p.clave,
+      titulo: redaccion.titulo,
+      entradilla: redaccion.entradilla,
+      cuerpo: redaccion.cuerpo,
+      redactado_por: redactadoPor,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    // Otra pasada se nos adelantó con la misma clave: ya está hecha.
+    if (error.code === "23505") return "nada";
+    throw new Error(`No se pudo guardar la noticia: ${error.message}`);
+  }
+
+  await admin.from("noticias_origen").upsert({ noticia_id: creada.id, datos: p.datos });
+  await avisarNoticiaPendiente(creada.id, redaccion.titulo);
+  return "creada";
+}
+
+/** Avisa a la junta de que hay una noticia esperando revisión. Nunca lanza. */
+export async function avisarNoticiaPendiente(
+  _noticiaId: string,
+  titulo: string,
+  excluir?: string
+): Promise<void> {
+  try {
+    const ids = await destinatariosJunta(excluir);
+    if (ids.length === 0) return;
+    await avisar(ids, {
+      tipo: "noticia_pendiente",
+      titulo: "Noticia nueva para revisar",
+      cuerpo: titulo,
+      url: "/club/noticias",
+    });
+  } catch {
+    // Es un aviso, no parte del flujo: la noticia ya está guardada.
+  }
+}

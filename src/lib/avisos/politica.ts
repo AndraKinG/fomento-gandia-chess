@@ -25,7 +25,9 @@ export type TipoAviso =
   | "vinculacion"
   | "fichas_nuevas"
   | "ficha_no_encontrada"
-  | "error_nuevo";
+  | "error_nuevo"
+  | "noticia_pendiente"
+  | "noticia_resuelta";
 
 /** A qué grupo pertenece cada tipo (tabla de la spec): así se silencia por grupo. */
 export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
@@ -55,6 +57,10 @@ export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
   fichas_nuevas: "gestion",
   // Un fallo de la app (monitorización propia, 0052). Solo les llega a los admins.
   error_nuevo: "gestion",
+  // Noticias del club: "hay una para revisar" va a la junta y la respuesta al
+  // socio que propuso. Gestión pura, como los motes.
+  noticia_pendiente: "gestion",
+  noticia_resuelta: "gestion",
 };
 
 /**
