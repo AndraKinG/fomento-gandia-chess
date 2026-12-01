@@ -21,6 +21,9 @@
 --    el permiso de lectura de la tabla entera a `anon` y se le devuelven solo las columnas
 --    públicas. La policy "noticias: publicada visible" usa `estado`, que sigue concedida.
 --    A `authenticated` no se le toca: el socio filtra sus propuestas por `propuesta_por`.
+--    OJO PARA EL FUTURO: con permisos por columna, una columna NUEVA de `noticias` NO la
+--    podrá leer `anon` hasta que una migración la añada a este GRANT, y un `select *`
+--    anónimo fallará con 42501. Hoy la web pública lee con la clave de servicio.
 --
 -- CÓMO DESHACERLO:
 --   drop index if exists public.noticias_una_propuesta_al_dia;
