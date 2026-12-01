@@ -8,6 +8,7 @@ import {
   descartarNoticia,
   guardarNoticia,
   publicarNoticia,
+  retirarNoticia,
 } from "@/app/club/(vinculado)/noticias/actions";
 import { ImagenNoticia } from "./ImagenNoticia";
 
@@ -27,12 +28,15 @@ export function EditorNoticia({
   imagenRuta,
   inicial,
   datosOrigen,
+  publicada = false,
 }: {
   id: string;
   origen: Origen;
   imagenRuta: string | null;
   inicial: { titulo: string; entradilla: string; cuerpo: string };
   datosOrigen: unknown;
+  /** true: ya está publicada; solo se guarda o se retira. */
+  publicada?: boolean;
 }) {
   const [titulo, setTitulo] = useState(inicial.titulo);
   const [entradilla, setEntradilla] = useState(inicial.entradilla);
@@ -51,6 +55,11 @@ export function EditorNoticia({
     const g = await guardarNoticia(id, redaccion);
     if (g.error) return setAviso({ malo: true, texto: g.error });
     const r = await publicarNoticia(id);
+    if (r.error) setAviso({ malo: true, texto: r.error });
+  }
+  async function retirar() {
+    setAviso(null);
+    const r = await retirarNoticia(id);
     if (r.error) setAviso({ malo: true, texto: r.error });
   }
   async function descartar() {
@@ -135,14 +144,24 @@ export function EditorNoticia({
             Guardar
           </BotonAccion>
         </form>
-        <form action={publicar}>
-          <BotonAccion trabajando="Publicando…">Publicar</BotonAccion>
-        </form>
-        <form action={descartar}>
-          <BotonAccion variante="secundario" trabajando="Descartando…">
-            Descartar
-          </BotonAccion>
-        </form>
+        {publicada ? (
+          <form action={retirar}>
+            <BotonAccion variante="secundario" trabajando="Retirando…">
+              Retirar
+            </BotonAccion>
+          </form>
+        ) : (
+          <>
+            <form action={publicar}>
+              <BotonAccion trabajando="Publicando…">Publicar</BotonAccion>
+            </form>
+            <form action={descartar}>
+              <BotonAccion variante="secundario" trabajando="Descartando…">
+                Descartar
+              </BotonAccion>
+            </form>
+          </>
+        )}
       </div>
       {aviso && (
         <p

@@ -10,10 +10,8 @@ import { Cabecera } from "@/components/ui/Cabecera";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { EstadoVacio } from "@/components/ui/EstadoVacio";
-import { BotonAccion } from "@/components/ui/BotonAccion";
 import { FormularioPropuesta } from "@/components/club/noticias/FormularioPropuesta";
 import { EditorNoticia } from "@/components/club/noticias/EditorNoticia";
-import { retirarNoticia } from "./actions";
 
 const ETIQUETA_ESTADO: Record<EstadoNoticia, string> = {
   borrador: "Pendiente de revisar",
@@ -188,37 +186,31 @@ export default async function NoticiasPage() {
                 <EstadoVacio titulo="Aún no hay noticias publicadas" />
               ) : (
                 <ul className="space-y-2">
-                  {publicadas.map((n) => {
-                    async function retirar() {
-                      "use server";
-                      await retirarNoticia(n.id);
-                    }
-                    return (
-                      <li key={n.id}>
-                        <Tarjeta compacta className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-tinta">{n.titulo}</p>
-                            <p className="text-sm text-tinta-suave">
-                              {formatearFechaMadrid(n.publicada_en, FORMATO_FECHA)}
-                              {n.slug && (
-                                <>
-                                  {" · "}
-                                  <Link href={`/noticias/${n.slug}`} className="text-acento-texto underline">
-                                    Ver en la web
-                                  </Link>
-                                </>
-                              )}
-                            </p>
-                          </div>
-                          <form action={retirar}>
-                            <BotonAccion variante="secundario" trabajando="Retirando…">
-                              Retirar
-                            </BotonAccion>
-                          </form>
-                        </Tarjeta>
-                      </li>
-                    );
-                  })}
+                  {publicadas.map((n) => (
+                    <li key={n.id}>
+                      <Tarjeta compacta className="space-y-3">
+                        <p className="text-sm text-tinta-suave">
+                          Publicada el {formatearFechaMadrid(n.publicada_en, FORMATO_FECHA)}
+                          {n.slug && (
+                            <>
+                              {" · "}
+                              <Link href={`/noticias/${n.slug}`} className="text-acento-texto underline">
+                                Ver en la web
+                              </Link>
+                            </>
+                          )}
+                        </p>
+                        <EditorNoticia
+                          id={n.id}
+                          origen={n.origen}
+                          imagenRuta={n.imagen_ruta}
+                          inicial={{ titulo: n.titulo, entradilla: n.entradilla, cuerpo: n.cuerpo }}
+                          datosOrigen={null}
+                          publicada
+                        />
+                      </Tarjeta>
+                    </li>
+                  ))}
                 </ul>
               )}
             </section>

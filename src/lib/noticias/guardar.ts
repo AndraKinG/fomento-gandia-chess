@@ -22,9 +22,13 @@ export async function crearBorradorAutomatico(
 
   const { data: existente } = await admin
     .from("noticias")
-    .select("id, estado")
+    .select("id, estado, publicada_en")
     .eq("clave_origen", p.clave)
     .maybeSingle();
+
+  // Una noticia que ya se publicó alguna vez y se retiró a borrador la está
+  // editando la junta: no se pisa con una redacción nueva.
+  if (existente?.publicada_en) return "nada";
 
   const accion = queHacerConExistente(
     existente ? { estado: existente.estado as EstadoNoticia } : null,

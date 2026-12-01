@@ -24,6 +24,9 @@ type Resultado = { error?: string };
 const FOTO_MAX_BYTES = 1_048_576;
 const TIPOS_FOTO = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+/** Una publicada también se edita (el slug no cambia): borrador y publicada. */
+const EDITABLES = ["borrador", "publicada"];
+
 const ERROR_TEXTO =
   "Revisa el texto: título, entradilla y cuerpo son obligatorios y tienen un máximo de 90, 220 y 4000 caracteres.";
 
@@ -108,10 +111,14 @@ export async function proponerNoticia(datos: FormData): Promise<Resultado> {
     if (!ruta) {
       fotoFallida = true;
     } else {
-      await admin
+      const { error: errorFoto } = await admin
         .from("noticias")
         .update({ imagen_ruta: ruta, updated_at: new Date().toISOString() })
         .eq("id", creada.id);
+      if (errorFoto) {
+        await borrarDelBucket(ruta);
+        fotoFallida = true;
+      }
     }
   }
 
@@ -140,18 +147,20 @@ async function paraJunta(id: string) {
 export async function guardarNoticia(id: string, campos: Redaccion): Promise<Resultado> {
   const ctx = await paraJunta(id);
   if ("error" in ctx) return { error: ctx.error };
-  if (ctx.noticia.estado !== "borrador") {
-    return { error: "Solo se puede editar una noticia pendiente. Retírala primero." };
+  if (!EDITABLES.includes(ctx.noticia.estado)) {
+    return { error: "Esta noticia ya no se puede editar." };
   }
   const texto = validarRedaccion(campos);
   if (!texto) return { error: ERROR_TEXTO };
 
-  const { error } = await ctx.admin
+  const { data: filas, error } = await ctx.admin
     .from("noticias")
     .update({ ...texto, updated_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("estado", "borrador");
+    .in("estado", EDITABLES)
+    .select("id");
   if (error) return { error: "No se pudo guardar." };
+  if (!filas || filas.length === 0) return { error: "Esta noticia ya no se puede editar." };
   revalidarNoticias(ctx.noticia.slug);
   return {};
 }
@@ -159,21 +168,23 @@ export async function guardarNoticia(id: string, campos: Redaccion): Promise<Res
 export async function subirImagenNoticia(id: string, datos: FormData): Promise<Resultado> {
   const ctx = await paraJunta(id);
   if ("error" in ctx) return { error: ctx.error };
-  if (ctx.noticia.estado !== "borrador") {
-    return { error: "Solo se puede cambiar la foto de una noticia pendiente." };
+  if (!EDITABLES.includes(ctx.noticia.estado)) {
+    return { error: "Esta noticia ya no se puede editar." };
   }
   const foto = revisarFoto(datos.get("foto"));
   if ("error" in foto) return { error: foto.error };
 
   const ruta = await subirAlBucket(foto);
   if (!ruta) return { error: "No se pudo subir la foto." };
-  const { error } = await ctx.admin
+  const { data: filas, error } = await ctx.admin
     .from("noticias")
     .update({ imagen_ruta: ruta, updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) {
+    .eq("id", id)
+    .in("estado", EDITABLES)
+    .select("id");
+  if (error || !filas || filas.length === 0) {
     await borrarDelBucket(ruta);
-    return { error: "La foto subió pero no se pudo apuntar en la noticia." };
+    return { error: "No se pudo apuntar la foto en la noticia." };
   }
   await borrarDelBucket(ctx.noticia.imagen_ruta);
   revalidarNoticias(ctx.noticia.slug);
@@ -183,14 +194,16 @@ export async function subirImagenNoticia(id: string, datos: FormData): Promise<R
 export async function quitarImagenNoticia(id: string): Promise<Resultado> {
   const ctx = await paraJunta(id);
   if ("error" in ctx) return { error: ctx.error };
-  if (ctx.noticia.estado !== "borrador") {
-    return { error: "Solo se puede quitar la foto de una noticia pendiente." };
+  if (!EDITABLES.includes(ctx.noticia.estado)) {
+    return { error: "Esta noticia ya no se puede editar." };
   }
-  const { error } = await ctx.admin
+  const { data: filas, error } = await ctx.admin
     .from("noticias")
     .update({ imagen_ruta: null, updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) return { error: "No se pudo quitar la foto." };
+    .eq("id", id)
+    .in("estado", EDITABLES)
+    .select("id");
+  if (error || !filas || filas.length === 0) return { error: "No se pudo quitar la foto." };
   await borrarDelBucket(ctx.noticia.imagen_ruta);
   revalidarNoticias(ctx.noticia.slug);
   return {};
@@ -237,9 +250,23 @@ async function cambiarEstado(id: string, accion: AccionNoticia): Promise<Resulta
     .eq("estado", noticia.estado)
     .select("id");
   if (error) return { error: "No se pudo guardar el cambio." };
-  if (!filas || filas.length === 0) return { error: "Esta noticia ya no está pendiente." };
+  if (!filas || filas.length === 0) {
+    return {
+      error:
+        accion === "retirar"
+          ? "Esta noticia ya no está publicada."
+          : "Esta noticia ya no está pendiente.",
+    };
+  }
 
-  if (noticia.propuesta_por && accion !== "retirar") {
+  // Sin aviso a quien lo hace él mismo, ni al republicar algo que ya se avisó.
+  const yaAvisada = accion === "publicar" && Boolean(noticia.publicada_en);
+  if (
+    noticia.propuesta_por &&
+    noticia.propuesta_por !== sesion.userId &&
+    accion !== "retirar" &&
+    !yaAvisada
+  ) {
     await avisar(
       [noticia.propuesta_por],
       accion === "publicar"
