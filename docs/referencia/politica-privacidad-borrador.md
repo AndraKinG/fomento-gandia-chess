@@ -75,8 +75,9 @@ La portada del club y la sección de **Noticias** son públicas y las encuentra 
 Las noticias las firma siempre el club, nunca quien las propuso, y no se publica ninguna
 sin que la revise la junta. Pueden llevar:
 
-- **Nombres de jugadores** en las crónicas de Interclubs y de torneos: [PENDIENTE: decisión
-  del club — nombre completo, o nombre de pila e inicial para menores y rivales].
+- **Nombres completos de los jugadores** en las crónicas de Interclubs y de torneos, igual
+  que los publica la Federación (FACV) en sus propias crónicas y clasificaciones (decisión del
+  club, 2026-12-01).
 - **Fotos**, y las de menores solo con permiso de su familia.
 
 Si sales en una noticia y quieres que se quite tu nombre o tu foto, escríbenos (punto 8).
@@ -103,8 +104,10 @@ que los tratan **solo por encargo nuestro**:
 - **Google (Gemini)**: si usas el **asistente**, tu pregunta y los datos del club necesarios
   para contestarla se envían a Google para generar la respuesta. También se usa para
   redactar los **borradores** de las crónicas a partir de los resultados. Servidores fuera de
-  la UE. [PENDIENTE: si la clave es de la versión gratuita, Google puede usar ese contenido
-  para mejorar sus productos y hay que decirlo aquí; con facturación activada, no].
+  la UE. **Usamos la versión gratuita de Gemini: con ella, Google puede usar ese contenido
+  para mejorar sus productos.** Por eso no le mandamos tu correo ni nada que no haga falta
+  para la respuesta. [PENDIENTE: si el club activa la facturación de Gemini, quitar esta
+  frase: en la versión de pago Google no usa el contenido para mejorar sus productos.]
 - **Los servicios de avisos de tu navegador** (Google, Apple, Mozilla o Microsoft, según tu
   móvil): solo si activas las notificaciones, y solo reciben el aviso para entregártelo.
 
@@ -163,11 +166,10 @@ cambio es importante te avisaremos en la app.
 3. **Dirección postal** de la entidad responsable (un registro público del Ministerio de
    Sanidad da la de la calle Sant Francesc de Borja; ¿sigue siendo esa?).
 4. **Correo del club** para estos temas (no uno personal).
-5. **Gemini, ¿gratis o con facturación?** Se mira en https://aistudio.google.com → la clave
-   del proyecto. Si es gratis, recomendable activar la facturación (el uso del club es muy
-   pequeño) o decirlo en el punto 6.
+5. **Gemini es gratis (confirmado el 2026-12-01)**: ya está dicho en el punto 6. Recomendable
+   activar la facturación (el uso del club es muy pequeño) y quitar esa frase.
 6. **Menores de 14:** cómo se da el permiso de la familia.
-7. **Nombres en las crónicas** públicas (pendiente de la auditoría del 2026-12-01).
+7. ~~Nombres en las crónicas~~: **nombre completo**, decidido el 2026-12-01 (como la FACV).
 8. **Plazos** de conservación propuestos (IP 30 días, solicitudes 1 año, días de uso 12
    meses): hoy la IP y los días de uso **no se borran nunca**; habría que programarlo.
 9. **Borrar la cuenta desde la app**: no existe todavía (pendiente 2 de la auditoría).
