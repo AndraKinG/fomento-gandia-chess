@@ -90,8 +90,8 @@ export function bloqueDe(indice: number, numTablerosPorEquipo: number[], inicios
 }
 
 /** Filtra la alineación a entradas resolubles (tablero en rango, no
- * duplicado, jugador conocido). Las estructuralmente inválidas ya se
- * reportan en validarNucleo; aquí se ignoran para no contaminar R3-R8. */
+ * duplicado, jugador conocido y no de baja). Las estructuralmente inválidas y las
+ * bajas ya se reportan en validarNucleo; aquí se ignoran para no contaminar R3-R8. */
 function entradasValidas(
   alineacion: TableroPropuesto[],
   config: ConfigEquipo,
@@ -106,6 +106,10 @@ function entradasValidas(
     if (jugadoresVistos.has(entrada.playerId)) continue;
     const jugador = porId.get(entrada.playerId);
     if (!jugador) continue;
+    // Socio de baja: el núcleo ya da el error; aquí no se le aplica nada más (ni
+    // bloques ni misma fecha ni misma sede), para no repetir el problema con otros
+    // nombres. Su POSICIÓN sí cuenta para los bloques de los demás (calcularIndices).
+    if (jugador.deBaja) continue;
     tablerosVistos.add(entrada.tablero);
     jugadoresVistos.add(entrada.playerId);
     validas.push({ tablero: entrada.tablero, jugador });

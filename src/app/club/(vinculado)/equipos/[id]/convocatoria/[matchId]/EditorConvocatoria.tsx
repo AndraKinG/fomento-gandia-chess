@@ -69,9 +69,9 @@ function LineaInfraccion({ infraccion }: { infraccion: Infraccion }) {
       }`}
     >
       {esError ? "⛔" : "⚠"}{" "}
-      {/* El artículo solo se enseña si es uno del reglamento: "borrador" es la
-          etiqueta interna del validador para los avisos que no vienen del RGC. */}
-      {infraccion.articulo !== "borrador" && `[${infraccion.articulo}] `}
+      {/* El artículo solo se enseña si es uno del reglamento: "borrador" y "baja" son
+          etiquetas internas del validador para lo que no viene del RGC. */}
+      {infraccion.articulo !== "borrador" && infraccion.articulo !== "baja" && `[${infraccion.articulo}] `}
       {infraccion.mensaje}
     </p>
   );
@@ -108,7 +108,10 @@ export function EditorConvocatoria({
   const [despublicando, iniciarDespublicacion] = useTransition();
 
   const porId = useMemo(() => new Map(orden.map((p) => [p.playerId, p])), [orden]);
-  const ordenados = useMemo(() => ordenarPorFuerza(orden), [orden]);
+  // Las bajas siguen en `orden` (para que los bloques A/B/C no se muevan: ver
+  // `ordenDesdeFilas`), pero no se ofrecen para alinear. Si un borrador viejo ya tiene
+  // a alguien de baja, su tablero lo enseña con el error del validador.
+  const ordenados = useMemo(() => ordenarPorFuerza(orden).filter((p) => !p.deBaja), [orden]);
 
   const infracciones = useMemo(() => validar(orden, tableros, config, ctx), [orden, tableros, config, ctx]);
   const erroresCount = infracciones.filter((i) => i.nivel === "error").length;
@@ -185,10 +188,12 @@ export function EditorConvocatoria({
   }
 
   function onPublicar() {
-    if (!window.confirm("¿Publicar la convocatoria? Se notificará a cada convocado con la app vinculada.")) return;
+    if (!window.confirm("¿Publicar la convocatoria tal como la ves? Se avisará a cada convocado con la app vinculada.")) return;
     setFeedback(null);
     iniciarPublicacion(async () => {
-      const resultado = await publicarConvocatoria(matchId);
+      // Se publica lo que hay en pantalla, no el último borrador guardado: no hace falta
+      // pulsar "Guardar borrador" antes.
+      const resultado = await publicarConvocatoria(matchId, tableros);
       if (resultado.error) {
         setFeedback({ tipo: "error", mensaje: resultado.error });
         return;
@@ -203,7 +208,12 @@ export function EditorConvocatoria({
   }
 
   function onDespublicar() {
-    if (!window.confirm("¿Despublicar la convocatoria para volver a editarla?")) return;
+    if (
+      !window.confirm(
+        "¿Despublicar la convocatoria para volver a editarla? Se avisará a los convocados de que se ha retirado."
+      )
+    )
+      return;
     setFeedback(null);
     iniciarDespublicacion(async () => {
       const resultado = await despublicarConvocatoria(matchId);
@@ -212,7 +222,10 @@ export function EditorConvocatoria({
         return;
       }
       setEstado("borrador");
-      setFeedback({ tipo: "ok", mensaje: "Convocatoria despublicada; ya puedes editarla" });
+      setFeedback({
+        tipo: "ok",
+        mensaje: `Convocatoria despublicada; ya puedes editarla. Avisados: ${resultado.notificados ?? 0}`,
+      });
       router.refresh();
     });
   }

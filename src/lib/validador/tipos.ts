@@ -15,6 +15,10 @@ export type JugadorOrden = {
   bisIndex: number; // 0 = titular, 1 = bis
   fuerza: number; // elo_oficial ?? fuerza(elos) — resuelto ANTES de llamar al validador
   excepcionMargen: boolean; // tecnificación o +75 autorizado (arts. 52.3.d-e)
+  // OPCIONAL (Interclubs 2027): socio de baja en el club. Sigue en el orden para que
+  // los bloques A/B/C no se muevan (ver `ordenDesdeFilas`), pero no se puede alinear:
+  // `validarNucleo` da error "<Nombre> está de baja en el club". Ausente = activo.
+  deBaja?: boolean;
 };
 
 export type TableroPropuesto = { tablero: number; playerId: string };

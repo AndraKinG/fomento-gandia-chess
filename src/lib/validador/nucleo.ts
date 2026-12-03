@@ -117,6 +117,22 @@ export function validarNucleo(
       continue;
     }
 
+    // Socio de baja (Interclubs 2027): sigue en el orden para no mover los bloques,
+    // pero no es elegible. Artículo "baja" (no "estructural") a propósito: un borrador
+    // guardado antes de la baja se puede seguir guardando para corregirlo, pero no
+    // publicar. Su tablero cuenta como ocupado (no sale además como "vacío"), pero queda
+    // fuera de las reglas de orden, margen y bises: el único problema es la baja, y
+    // emparejarla con el resto llenaría de errores tableros que no lo tienen.
+    if (jugador.deBaja) {
+      infracciones.push({
+        nivel: "error",
+        tablero: entrada.tablero,
+        articulo: "baja",
+        mensaje: `${jugador.nombre} está de baja en el club`,
+        playerIds: [entrada.playerId],
+      });
+    }
+
     jugadoresVistos.add(entrada.playerId);
     validas.push({ tablero: entrada.tablero, jugador });
   }
@@ -127,6 +143,9 @@ export function validarNucleo(
   // completar la plantilla, pero un borrador guardado a medias no puede
   // generar error: solo aviso informativo). ------------------------------
   const ocupados = new Set(validas.map((v) => v.tablero));
+  // Lo que sigue (bises, orden, margen) solo mira a quien se puede alinear: ver la
+  // nota del socio de baja más arriba.
+  const elegibles = validas.filter((v) => !v.jugador.deBaja);
   for (let tab = 1; tab <= config.numTableros; tab++) {
     if (!ocupados.has(tab)) {
       infracciones.push({
@@ -139,7 +158,7 @@ export function validarNucleo(
   }
 
   // --- 3. R6 (art. 50.3): máximo 2 bises alineados por encuentro. ----------
-  const bisesAlineados = validas.filter((v) => v.jugador.bisIndex > 0);
+  const bisesAlineados = elegibles.filter((v) => v.jugador.bisIndex > 0);
   if (bisesAlineados.length > 2) {
     infracciones.push({
       nivel: "error",
@@ -180,10 +199,10 @@ export function validarNucleo(
     }
   >();
 
-  for (let a = 0; a < validas.length; a++) {
-    for (let b = a + 1; b < validas.length; b++) {
-      const delante = validas[a]; // tablero menor = "delante"
-      const detras = validas[b]; // tablero mayor = "detrás"
+  for (let a = 0; a < elegibles.length; a++) {
+    for (let b = a + 1; b < elegibles.length; b++) {
+      const delante = elegibles[a]; // tablero menor = "delante"
+      const detras = elegibles[b]; // tablero mayor = "detrás"
 
       const claveDelante = claveOrden(delante.jugador);
       const claveDetras = claveOrden(detras.jugador);

@@ -1,25 +1,15 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fuerza } from "@/lib/elo/fuerza";
 import { fechaMadrid, limitesDiaMadrid } from "@/lib/fecha-madrid";
 import { normalizaNombre } from "@/lib/import/facv-calendario";
 import { bloqueDe, calcularIndices, calcularInicios } from "@/lib/validador/contexto";
 import type { ConfigEquipo, ContextoClub, JugadorOrden } from "@/lib/validador/tipos";
-import { nombreVisible } from "@/lib/club/nombre-socio";
+import { ordenDesdeFilas, type FilaOrden } from "@/lib/convocatorias/orden";
 
 // SOLO SERVIDOR: usa el cliente admin (service role), que salta la RLS. NUNCA
 // importar este módulo desde un Client Component ni desde código que se
 // ejecute en el navegador (editor en vivo): las actions de servidor (Task 5)
 // deben verificar autorización (admin o capitán del equipo) ANTES de llamar
 // a `cargarContextoValidacion`, igual que el resto de `src/lib/import/*-apply.ts`.
-
-type JugadorFila = {
-  nombre: string;
-  elo_fide: number | null;
-  elo_feda: number | null;
-  elo_otro: number | null;
-  excepcion_tecnificacion: boolean;
-  excepcion_veterano: boolean;
-};
 
 type EquipoFila = {
   id: string;
@@ -150,29 +140,9 @@ export async function cargarContextoValidacion(matchId: string): Promise<Context
     throw new Error("No se pudo cargar el orden de fuerza de la temporada");
   }
 
-  const orden: JugadorOrden[] = filasOrden
-    // LAS BAJAS NO SE PUEDEN ALINEAR, y aquí no es cosmético: esta lista alimenta la
-    // propuesta de convocatoria, y el RGC obliga a ordenar por fuerza. Un socio que ya
-    // no está colado en medio desplaza de tablero a todos los que van detrás.
-    .filter((f) => (f.players as unknown as { activo: boolean | null } | null)?.activo !== false)
-    .map((f) => {
-    const jugador = f.players as unknown as JugadorFila;
-    return {
-      playerId: f.player_id as string,
-      // El mote del club: el capitán reconoce a los suyos por él, no por el nombre
-      // con el que la FACV los publica.
-      nombre: nombreVisible(jugador),
-      numero: f.numero as number,
-      bisIndex: f.bis_index as number,
-      // fuerza = elo_oficial (FACV) si está disponible; si no, se recurre al
-      // cálculo interno (fuerza(), Task 5 de Fase 1) a partir de los ELOs
-      // propios del jugador.
-      fuerza:
-        (f.elo_oficial as number | null) ??
-        fuerza({ eloFide: jugador.elo_fide, eloFeda: jugador.elo_feda, eloOtro: jugador.elo_otro }),
-      excepcionMargen: jugador.excepcion_tecnificacion || jugador.excepcion_veterano,
-    };
-  });
+  // Orden COMPLETO, bajas incluidas y marcadas (`deBaja`): los bloques A/B/C se cuentan
+  // sobre el documento entero, y la baja solo deja de ser elegible. Ver `ordenDesdeFilas`.
+  const orden: JugadorOrden[] = ordenDesdeFilas(filasOrden as unknown as FilaOrden[]);
 
   const config: ConfigEquipo = {
     margenElo: equipoActual.margen_elo,
