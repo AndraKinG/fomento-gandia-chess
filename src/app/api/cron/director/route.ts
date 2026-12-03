@@ -98,6 +98,15 @@ export async function GET(request: NextRequest) {
     const resultado = await recordarPendientes(DIAS_VENTANA_PRUEBA, { seco: true });
     return NextResponse.json({ accion: "recordar", forzado: true, ...resultado });
   }
+  // `seco` con cualquier otra cosa se RECHAZA antes de escribir nada: la sync, los
+  // resultados o la crónica no tienen modo seco, y aceptarlo en silencio haría creer que
+  // una "sync en seco" es inofensiva cuando escribiría de verdad.
+  if (seco) {
+    return NextResponse.json(
+      { error: "El modo seco solo vale con forzar=pedir o forzar=recordar" },
+      { status: 400 }
+    );
+  }
 
   // Reintento de avisos fallidos (y `pendiente` huérfanos): TODOS LOS DÍAS,
   // no solo el día que le tocaría si se multiplexara como lo de abajo. El
