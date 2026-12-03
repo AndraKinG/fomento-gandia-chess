@@ -40,7 +40,11 @@
 --    - `blindar_lineup_boards()` rechaza además INSERT/UPDATE/DELETE de tableros cuya
 --      convocatoria esté 'publicada' (mira la convocatoria vieja y la nueva en un UPDATE,
 --      por si alguien intenta mover un tablero de una a otra). Todo lo de la 0027 se
---      mantiene: jornada jugada congelada.
+--      mantiene: jornada jugada congelada (ahora mirando también la fila vieja, no solo la
+--      nueva, igual que con la publicada).
+--    - La jornada jugada se mira ahora en la fila vieja Y en la nueva en las dos funciones:
+--      con solo la nueva, cambiar el `match_id` (o el `lineup_id`) a otra jornada sin
+--      jugar sacaba la fila de la congelación.
 --    Las dos siguen dejando pasar al service_role exactamente igual que en 0007/0027
 --    (`current_setting('role', true) = 'service_role'`): las acciones del servidor
 --    escriben con la clave de servicio DESPUÉS de sus comprobaciones (publicar,
@@ -51,6 +55,10 @@
 --    servicio, también vía su jornada) sigue arrastrando sus tableros: el
 --    borrado en cascada llega a los tableros cuando la convocatoria ya no existe, así que
 --    el trigger de tableros no la encuentra y no bloquea.
+--    LIMPIEZAS A MANO: el SQL Editor de Supabase corre como `postgres`, NO como
+--    service_role, así que tocar a mano una convocatoria publicada o sus tableros ahora
+--    falla con el mensaje del blindaje. Hay que hacerlo dentro de una transacción con
+--    `begin; set local role service_role; ... commit;` (como la limpieza de la 0020).
 -- 4. Un coche por conductor y evento (spec, punto 16). Un doble clic en "Ofrecer coche"
 --    creaba dos coches del mismo conductor para el mismo torneo. Con un índice único
 --    parcial (uno para torneos y otro para jornadas, igual que `car_seats` en la 0010) el
@@ -83,17 +91,19 @@ alter table public.seasons add column if not exists inicio date;
 -- ---------------------------------------------------------------------------
 -- 3a. Blindaje de `lineups`: ahora también al insertar
 -- ---------------------------------------------------------------------------
--- Igual que la 0007, con dos cambios:
---  - La fila se toma con `coalesce(new, old)` (patrón de la 0027) para que sirva en los
---    tres verbos: INSERT solo trae `new`, DELETE solo `old`.
+-- Igual que la 0007, con estos cambios:
+--  - La jornada jugada se mira en la fila VIEJA (UPDATE/DELETE, como la 0007) y además en
+--    la NUEVA (INSERT/UPDATE). Mirar solo la nueva dejaría escapar de la congelación una
+--    convocatoria jugada cambiándole el `match_id` a una jornada sin jugar; mirar solo la
+--    vieja no serviría en INSERT (no hay fila vieja).
 --  - En INSERT, solo se acepta estado 'borrador'. Esto cubre también el upsert: Postgres
 --    dispara el BEFORE INSERT antes de mirar el conflicto, así que un upsert con estado
 --    'publicada' choca aquí aunque la fila ya exista.
+--  - En DELETE, una convocatoria 'publicada' no se borra.
 create or replace function public.blindar_lineups()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
-  fila public.lineups;
-  encuentro_jugado boolean;
+  encuentro_jugado boolean := false;
 begin
   -- El service_role (backend, tras validar) se salta el blindaje por completo: es la
   -- única vía autorizada a publicar/despublicar/tocar una convocatoria jugada (p. ej.
@@ -102,11 +112,22 @@ begin
     return coalesce(new, old);
   end if;
 
-  fila := coalesce(new, old);
+  -- Fila vieja (UPDATE/DELETE) y fila nueva (INSERT/UPDATE): ver el comentario de arriba.
+  if TG_OP in ('UPDATE', 'DELETE') then
+    select exists (
+      select 1 from public.matches m
+       where m.id = old.match_id
+         and m.estado = 'jugado'
+    ) into encuentro_jugado;
+  end if;
 
-  select (m.estado = 'jugado') into encuentro_jugado
-    from public.matches m
-    where m.id = fila.match_id;
+  if not encuentro_jugado and TG_OP in ('INSERT', 'UPDATE') then
+    select exists (
+      select 1 from public.matches m
+       where m.id = new.match_id
+         and m.estado = 'jugado'
+    ) into encuentro_jugado;
+  end if;
 
   if encuentro_jugado then
     raise exception
@@ -143,13 +164,13 @@ create trigger blindaje_lineups
 -- Igual que la 0027 (jornada jugada congelada) y además: ningún tablero de una
 -- convocatoria 'publicada' se inserta, cambia ni borra fuera del servidor. Para
 -- cambiarla, el capitán la despublica (acción del servidor) y edita el borrador.
--- En un UPDATE se miran la convocatoria vieja y la nueva: mover un tablero de un
--- borrador a una publicada (o al revés) también cuenta como tocar la publicada.
+-- En un UPDATE se miran la convocatoria vieja y la nueva, tanto para "jornada jugada"
+-- como para "publicada": mover un tablero de una convocatoria congelada a otra libre (o
+-- al revés) también cuenta como tocar la congelada.
 create or replace function public.blindar_lineup_boards()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
-  fila public.lineup_boards;
-  encuentro_jugado boolean;
+  encuentro_jugado boolean := false;
   convocatoria_publicada boolean := false;
 begin
   -- Mismo bypass que 0007: el backend ya ha validado antes de escribir con la
@@ -158,12 +179,23 @@ begin
     return coalesce(new, old);
   end if;
 
-  fila := coalesce(new, old);
+  if TG_OP in ('UPDATE', 'DELETE') then
+    select exists (
+      select 1 from public.lineups l
+        join public.matches m on m.id = l.match_id
+       where l.id = old.lineup_id
+         and m.estado = 'jugado'
+    ) into encuentro_jugado;
+  end if;
 
-  select (m.estado = 'jugado') into encuentro_jugado
-    from public.lineups l
-    join public.matches m on m.id = l.match_id
-    where l.id = fila.lineup_id;
+  if not encuentro_jugado and TG_OP in ('INSERT', 'UPDATE') then
+    select exists (
+      select 1 from public.lineups l
+        join public.matches m on m.id = l.match_id
+       where l.id = new.lineup_id
+         and m.estado = 'jugado'
+    ) into encuentro_jugado;
+  end if;
 
   if encuentro_jugado then
     raise exception
@@ -261,21 +293,23 @@ select 'seasons.inicio date (esperado 1)', count(*)::text
  where table_schema = 'public' and table_name = 'seasons'
    and column_name = 'inicio' and data_type = 'date'
 union all
--- tgtype: bit 4 = INSERT, 8 = DELETE, 16 = UPDATE. tgenabled 'D' = desactivado.
-select 'trigger blindaje_lineups activo en insert, update y delete (esperado 1)', count(*)::text
+-- tgtype: bit 1 = ROW, 2 = BEFORE, 4 = INSERT, 8 = DELETE, 16 = UPDATE. tgenabled 'D' = desactivado.
+select 'trigger blindaje_lineups activo, before, por fila, en insert, update y delete (esperado 1)', count(*)::text
   from pg_trigger t
  where t.tgrelid = 'public.lineups'::regclass
    and t.tgname = 'blindaje_lineups'
    and not t.tgisinternal
    and t.tgenabled <> 'D'
+   and (t.tgtype & 3) = 3
    and (t.tgtype & 4) <> 0 and (t.tgtype & 8) <> 0 and (t.tgtype & 16) <> 0
 union all
-select 'trigger blindaje_lineup_boards activo en insert, update y delete (esperado 1)', count(*)::text
+select 'trigger blindaje_lineup_boards activo, before, por fila, en insert, update y delete (esperado 1)', count(*)::text
   from pg_trigger t
  where t.tgrelid = 'public.lineup_boards'::regclass
    and t.tgname = 'blindaje_lineup_boards'
    and not t.tgisinternal
    and t.tgenabled <> 'D'
+   and (t.tgtype & 3) = 3
    and (t.tgtype & 4) <> 0 and (t.tgtype & 8) <> 0 and (t.tgtype & 16) <> 0
 union all
 select 'blindar_lineups rechaza insertar publicada (esperado true)',
@@ -285,6 +319,14 @@ union all
 select 'blindar_lineups rechaza borrar publicada (esperado true)',
        (pg_get_functiondef('public.blindar_lineups()'::regprocedure)
           like '%TG_OP = ''DELETE'' and old.estado = ''publicada''%')::text
+union all
+select 'blindar_lineups mira la jornada jugada en la fila vieja y la nueva (esperado true)',
+       (pg_get_functiondef('public.blindar_lineups()'::regprocedure) like '%m.id = old.match_id%'
+        and pg_get_functiondef('public.blindar_lineups()'::regprocedure) like '%m.id = new.match_id%')::text
+union all
+select 'blindar_lineup_boards mira la jornada jugada en la fila vieja (esperado true)',
+       (pg_get_functiondef('public.blindar_lineup_boards()'::regprocedure)
+          like '%l.id = old.lineup_id%and m.estado = ''jugado''%')::text
 union all
 select 'blindar_lineup_boards mira convocatoria publicada (esperado true)',
        (pg_get_functiondef('public.blindar_lineup_boards()'::regprocedure)
