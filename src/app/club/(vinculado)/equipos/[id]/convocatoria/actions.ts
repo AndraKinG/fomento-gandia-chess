@@ -16,6 +16,7 @@ import { validar, type Infraccion, type TableroPropuesto } from "@/lib/validador
 import { colorDeTablero } from "@/lib/validador/colores";
 import { avisar } from "@/lib/avisos/enviar";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
+import { registrarError } from "@/lib/errores/registrar";
 
 // SOLO SERVIDOR: server actions de convocatoria (Task 5, Fase 1C). Cada
 // action re-verifica el permiso ANTES de tocar BD (capitán del equipo de la
@@ -377,12 +378,27 @@ export async function publicarConvocatoria(
     playerId: b.player_id as string,
   }));
   if (releerError || !mismaConvocatoria(tableros, publicados)) {
-    await admin
+    const { data: devueltas, error: devolverError } = await admin
       .from("lineups")
       .update({ estado: "borrador" })
       .eq("id", guardado.lineupId)
-      .eq("estado", "publicada");
+      .eq("estado", "publicada")
+      .select("id");
     revalidarJornada(match.teamId, matchId);
+    // Si no se pudo devolver a borrador (o no tocó la fila), no se sabe en qué estado
+    // ha quedado: nada de decir "sigue en borrador". Al capitán, la verdad; al
+    // propietario, a Admin → Errores (sin ids ni nombres: la ruta la normaliza
+    // `prepararError`).
+    if (devolverError || !devueltas || devueltas.length === 0) {
+      await registrarError({
+        origen: "servidor",
+        mensaje: `Convocatoria: lo publicado no cuadraba con lo validado y no se pudo devolver a borrador (${
+          devolverError?.message ?? "no tocó ninguna fila"
+        })`,
+        ruta: `/club/equipos/${match.teamId}/convocatoria/${matchId}`,
+      });
+      return { error: "No se pudo confirmar la convocatoria. Recarga la página y revisa si está publicada." };
+    }
     return {
       error: releerError
         ? "No se pudo comprobar la convocatoria publicada; sigue en borrador. Vuelve a intentarlo."

@@ -78,6 +78,7 @@ function LineaInfraccion({ infraccion }: { infraccion: Infraccion }) {
 }
 
 export function EditorConvocatoria({
+  version,
   matchId,
   orden,
   config,
@@ -88,6 +89,8 @@ export function EditorConvocatoria({
   estadoInicial,
   disponibilidad,
 }: {
+  /** Huella de la convocatoria en la base (estado + tableros): cambia si hay otra. */
+  version: string;
   matchId: string;
   orden: JugadorOrden[];
   config: ConfigEquipo;
@@ -106,6 +109,20 @@ export function EditorConvocatoria({
   const [guardando, iniciarGuardado] = useTransition();
   const [publicando, iniciarPublicacion] = useTransition();
   const [despublicando, iniciarDespublicacion] = useTransition();
+
+  // Tras `router.refresh()` llegan props nuevas, pero `useState` solo mira las
+  // iniciales al montarse: sin esto, el editor seguía enseñando los tableros viejos
+  // (p. ej. tras "Otra persona acaba de publicar…"). Si la convocatoria de la base ha
+  // cambiado, se recoge aquí, durante el render (patrón "ajustar el estado cuando
+  // cambia una prop" de React), sin remontar: así el mensaje de resultado
+  // ("Convocatoria publicada. Notificados: N") no se pierde.
+  const [versionVista, setVersionVista] = useState(version);
+  if (version !== versionVista) {
+    setVersionVista(version);
+    setTableros(tablerosIniciales);
+    setEstado(estadoInicial);
+    setSeleccion(null);
+  }
 
   const porId = useMemo(() => new Map(orden.map((p) => [p.playerId, p])), [orden]);
   // Las bajas siguen en `orden` (para que los bloques A/B/C no se muevan: ver
@@ -196,6 +213,9 @@ export function EditorConvocatoria({
       const resultado = await publicarConvocatoria(matchId, tableros);
       if (resultado.error) {
         setFeedback({ tipo: "error", mensaje: resultado.error });
+        // Si otra persona la ha publicado o cambiado, lo de la base ya no es lo de
+        // pantalla: se trae lo nuevo (el mensaje de error se queda a la vista).
+        if (!resultado.infracciones) router.refresh();
         return;
       }
       setEstado("publicada");

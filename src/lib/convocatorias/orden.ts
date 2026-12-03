@@ -38,27 +38,36 @@ export type FilaOrden = {
  * el resto de la app).
  */
 export function ordenDesdeFilas(filas: FilaOrden[]): JugadorOrden[] {
-  return filas.flatMap((f) => {
+  return filas.map((f): JugadorOrden => {
     const jugador = f.players;
-    // Con la clave de servicio y la FK de `force_order.player_id`, no hay fila sin
-    // ficha; si llegara, no hay nombre ni ELO que enseñar.
-    if (!jugador) return [];
-    return [
-      {
+    // Con la clave de servicio y la FK de `force_order.player_id` no debería haber fila
+    // sin ficha. Si llegara, NO se quita (movería los bloques igual que hacían las
+    // bajas): ocupa su posición, sin ELO propio, y no se puede alinear.
+    if (!jugador) {
+      return {
         playerId: f.player_id,
-        // El mote del club: el capitán reconoce a los suyos por él, no por el nombre
-        // con el que la FACV los publica.
-        nombre: nombreVisible(jugador),
+        nombre: "Jugador sin ficha",
         numero: f.numero,
         bisIndex: f.bis_index,
-        // fuerza = elo_oficial (FACV) si está disponible; si no, se recurre al cálculo
-        // interno (fuerza(), Task 5 de Fase 1) a partir de los ELOs propios del jugador.
-        fuerza:
-          f.elo_oficial ??
-          fuerza({ eloFide: jugador.elo_fide, eloFeda: jugador.elo_feda, eloOtro: jugador.elo_otro }),
-        excepcionMargen: jugador.excepcion_tecnificacion || jugador.excepcion_veterano,
-        ...(jugador.activo === false ? { deBaja: true } : {}),
-      },
-    ];
+        fuerza: f.elo_oficial ?? fuerza({ eloFide: null, eloFeda: null, eloOtro: null }),
+        excepcionMargen: false,
+        deBaja: true,
+      };
+    }
+    return {
+      playerId: f.player_id,
+      // El mote del club: el capitán reconoce a los suyos por él, no por el nombre
+      // con el que la FACV los publica.
+      nombre: nombreVisible(jugador),
+      numero: f.numero,
+      bisIndex: f.bis_index,
+      // fuerza = elo_oficial (FACV) si está disponible; si no, se recurre al cálculo
+      // interno (fuerza(), Task 5 de Fase 1) a partir de los ELOs propios del jugador.
+      fuerza:
+        f.elo_oficial ??
+        fuerza({ eloFide: jugador.elo_fide, eloFeda: jugador.elo_feda, eloOtro: jugador.elo_otro }),
+      excepcionMargen: jugador.excepcion_tecnificacion || jugador.excepcion_veterano,
+      ...(jugador.activo === false ? { deBaja: true } : {}),
+    };
   });
 }

@@ -56,6 +56,14 @@ export default async function ConvocatoriaPage({
     (lineup?.lineup_boards ?? []) as unknown as LineupBoardFila[]
   ).map((b) => ({ tablero: b.tablero, playerId: b.player_id }));
   const estadoInicial = (lineup?.estado as "borrador" | "publicada" | undefined) ?? "borrador";
+  // El editor copia estos datos a su estado al montarse; tras `router.refresh()` le
+  // llegan props nuevas pero su estado seguiría siendo el viejo. Con esta versión, si
+  // la convocatoria cambió en la base (estado o tableros), el editor recoge lo nuevo
+  // (ver `version` en EditorConvocatoria).
+  const claveEditor = `${estadoInicial}|${[...tablerosIniciales]
+    .sort((a, b) => a.tablero - b.tablero)
+    .map((t) => `${t.tablero}:${t.playerId}`)
+    .join(",")}`;
 
   const disponibilidad: Record<string, Estado> = {};
   for (const d of disponibilidades ?? []) disponibilidad[d.player_id as string] = d.estado as Estado;
@@ -77,6 +85,7 @@ export default async function ConvocatoriaPage({
       />
       <Contenedor medida="panel">
         <EditorConvocatoria
+          version={claveEditor}
           matchId={matchId}
           orden={orden}
           config={config}

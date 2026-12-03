@@ -121,6 +121,15 @@ describe("ordenDesdeFilas: las bajas no mueven los bloques", () => {
     ]);
   });
 
+  it("una fila sin ficha no se quita: ocupa su posición y no es elegible", () => {
+    const filas = Array.from({ length: 12 }, (_, i) => fila(i + 1));
+    filas[4] = { ...filas[4], players: null };
+    const orden = ordenDesdeFilas(filas);
+    expect(orden).toHaveLength(12);
+    expect(orden[4]).toMatchObject({ playerId: "p5", nombre: "Jugador sin ficha", deBaja: true, fuerza: 2300 });
+    expect(calcularIndices(orden).get("p9")).toBe(8);
+  });
+
   it("activo null o ausente cuenta como activo (solo `false` es baja)", () => {
     const orden = ordenDesdeFilas([fila(1, { activo: null }), fila(2)]);
     expect(orden.every((p) => !p.deBaja)).toBe(true);
