@@ -568,21 +568,6 @@ export default async function Home() {
               </Link>
             </section>
 
-            {/* LA PUERTA A LAS NOTICIAS, EN INICIO, igual que la de Socios (propietario,
-                2026-12-01). Hasta ahora solo se llegaba desde Perfil, y un socio no va a
-                buscar "proponer una noticia" dentro de su perfil. */}
-            <section className="space-y-2">
-              <Titulo enlace="/club/noticias">Noticias del club</Titulo>
-              <Link href="/club/noticias" className="block">
-                <Tarjeta compacta className="transition hover:border-borde-acento">
-                  <p className="font-semibold text-tinta">Lo que cuenta el club en su web</p>
-                  <p className="text-sm text-tinta-suave">
-                    Crónicas, resultados y novedades. También puedes proponer la tuya.
-                  </p>
-                </Tarjeta>
-              </Link>
-            </section>
-
             <section className="space-y-2">
               <Titulo enlace="/club/jugar/torneos">Torneos del club</Titulo>
               {internoVivo ? (

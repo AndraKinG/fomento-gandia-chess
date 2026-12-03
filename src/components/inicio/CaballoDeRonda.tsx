@@ -1,7 +1,8 @@
 /**
  * La mini animación de "Dónde jugamos." en la portada (2026-11-30, a petición del
  * propietario): un tablero con una chincheta de mapa en e3 y un caballo saltando en L a
- * su alrededor —c3, e4, g3, e2 y vuelta—. Es el "aquí jugamos" dicho con ajedrez.
+ * su alrededor —c3, e4, g3, e2 y vuelta—, directo de casilla a casilla (crece un poco al
+ * saltar). Es el "aquí jugamos" dicho con ajedrez.
  *
  * POR QUÉ ASÍ, después de quitar el puente el mismo día: aquel repetía el logo y costaba
  * casi tres pantallas de scroll. Esto va en el hueco que ya dejaba libre la columna del
@@ -67,15 +68,20 @@ export function CaballoDeRonda() {
         </g>
 
         <g className="caballo-ronda" transform="translate(2 5)">
-          <svg
-            x={0.08}
-            y={0.06}
-            width={0.84}
-            height={0.84}
-            viewBox="0 0 933 933"
-          >
-            <path d={CABALLO} className="fill-tinta" />
-          </svg>
+          {/* Dos grupos porque son dos movimientos a la vez: el de fuera lleva al caballo
+              de casilla en casilla; este, el "salto" (crece y aterriza). En un mismo
+              elemento, una animación de `transform` pisaría a la otra. */}
+          <g className="caballo-salto">
+            <svg
+              x={0.08}
+              y={0.06}
+              width={0.84}
+              height={0.84}
+              viewBox="0 0 933 933"
+            >
+              <path d={CABALLO} className="fill-tinta" />
+            </svg>
+          </g>
         </g>
       </svg>
     </div>
