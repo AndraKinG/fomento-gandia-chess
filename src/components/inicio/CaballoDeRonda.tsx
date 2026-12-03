@@ -1,8 +1,9 @@
 /**
  * La mini animación de "Dónde jugamos." en la portada (2026-11-30, a petición del
  * propietario): un tablero con una chincheta de mapa en e3 y un caballo saltando en L a
- * su alrededor —c3, e4, g3, e2 y vuelta—, directo de casilla a casilla (crece un poco al
- * saltar). Es el "aquí jugamos" dicho con ajedrez.
+ * su alrededor —diez saltos por todo el trozo de tablero, sin caer nunca en la
+ * chincheta—, directo de casilla a casilla (crece un poco al saltar). Es el "aquí jugamos"
+ * dicho con ajedrez. El recorrido está en `globals.css`.
  *
  * POR QUÉ ASÍ, después de quitar el puente el mismo día: aquel repetía el logo y costaba
  * casi tres pantallas de scroll. Esto va en el hueco que ya dejaba libre la columna del

@@ -381,5 +381,6 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 ## Retoques del 2026-12-03
 
 - **El caballo de "Dónde jugamos." salta directo** de casilla a casilla (petición del propietario): antes cada salto pasaba por un punto intermedio para hacer el arco y, con `ease-in-out`, frenaba hasta pararse en mitad del camino. Ahora la trayectoria va recta y el salto lo da un segundo grupo (`caballo-salto`) que crece a 1,2 a mitad de camino. Comprobado muestreando la animación: de c3 a e4 avanza sin pararse.
+- **Recorrido del caballo más amplio (mismo día, petición del propietario: "más amplio y variado, sin caer nunca en el icono")**: 10 saltos de caballo reales, c3 → b5 → d4 → b3 → d2 → c4 → e5 → f3 → g5 → e4 → c3, en 20 s. Sale de una búsqueda por programa: todas las columnas y filas que se ven, saltos en todas direcciones, nunca en e3 y ningún tramo a menos de 0,75 casillas de la chincheta. Comprobado muestreando la animación real: para en las 10 casillas y nunca pasa a menos de 0,9 casillas de la chincheta.
 - **Fuera la tarjeta de Noticias de Inicio (dentro de la app)**, añadida el 2026-12-01 y retirada por el propietario: dentro de la app `/club/noticias` es solo para proponer y revisar, y las publicadas no se ven allí. Se sigue entrando desde Perfil, y las noticias se leen en la web pública.
 

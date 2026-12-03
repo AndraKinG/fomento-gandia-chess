@@ -141,34 +141,44 @@ body {
 }
 
 /* La mini animación de "Dónde jugamos." en la portada (`CaballoDeRonda`): el caballo da
-   la vuelta a la chincheta de e3 saltando en L —c3, e4, g3, e2— con una pausa en cada
-   casilla. En un SVG, los px de `transform` son unidades del dibujo: 1px = una casilla.
-   VA DIRECTO de casilla a casilla (2026-12-03, petición del propietario): antes cada salto
-   tenía un punto intermedio para hacer el arco, y con `ease-in-out` el caballo frenaba
-   hasta pararse en mitad del camino, como si pisara una casilla de paso. El "salto" lo da
-   ahora `caballo-salto`: crece un poco a mitad de camino y aterriza a su tamaño. */
+   una vuelta de 10 saltos en L alrededor de la chincheta de e3, con una pausa en cada
+   casilla: c3, b5, d4, b3, d2, c4, e5, f3, g5, e4 y vuelta a c3. En un SVG, los px de
+   `transform` son unidades del dibujo: 1px = una casilla.
+   EL RECORRIDO (2026-12-03, petición del propietario: "más amplio y variado, sin caer
+   nunca en el icono") salió de una búsqueda por programa: saltos de caballo de verdad,
+   las seis columnas y las cuatro filas que se ven, saltos en todas las direcciones, nunca
+   en e3 y sin pasar por encima de la chincheta (ningún tramo a menos de 0,75 casillas).
+   Va DIRECTO de casilla a casilla (antes paraba en un punto intermedio para hacer el
+   arco); el "salto" lo da `caballo-salto`, que crece a mitad de camino y aterriza.
+   Si se cambia el recorrido, los tiempos de las dos animaciones van juntos. */
 @keyframes caballo-ronda {
-  0%, 14% { transform: translate(2px, 5px); }
-  26%, 39% { transform: translate(4px, 4px); }
-  51%, 64% { transform: translate(6px, 5px); }
-  76%, 89% { transform: translate(4px, 6px); }
+  0%, 5.5% { transform: translate(2px, 5px); } /* c3 */
+  10%, 15.5% { transform: translate(1px, 3px); } /* b5 */
+  20%, 25.5% { transform: translate(3px, 4px); } /* d4 */
+  30%, 35.5% { transform: translate(1px, 5px); } /* b3 */
+  40%, 45.5% { transform: translate(3px, 6px); } /* d2 */
+  50%, 55.5% { transform: translate(2px, 4px); } /* c4 */
+  60%, 65.5% { transform: translate(4px, 3px); } /* e5 */
+  70%, 75.5% { transform: translate(5px, 5px); } /* f3 */
+  80%, 85.5% { transform: translate(6px, 3px); } /* g5 */
+  90%, 95.5% { transform: translate(4px, 4px); } /* e4 */
   100% { transform: translate(2px, 5px); }
 }
 
 /* Mismos tiempos que `caballo-ronda`: grande justo a mitad de cada salto. */
 @keyframes caballo-salto {
-  0%, 14%, 26%, 39%, 51%, 64%, 76%, 89%, 100% { transform: scale(1); }
-  20%, 45%, 70%, 95% { transform: scale(1.2); }
+  0%, 5.5%, 10%, 15.5%, 20%, 25.5%, 30%, 35.5%, 40%, 45.5%, 50%, 55.5%, 60%, 65.5%, 70%, 75.5%, 80%, 85.5%, 90%, 95.5%, 100% { transform: scale(1); }
+  7.75%, 17.75%, 27.75%, 37.75%, 47.75%, 57.75%, 67.75%, 77.75%, 87.75%, 97.75% { transform: scale(1.2); }
 }
 
 .caballo-ronda {
-  animation: caballo-ronda 8s ease-in-out infinite;
+  animation: caballo-ronda 20s ease-in-out infinite;
 }
 
 .caballo-salto {
   transform-box: fill-box;
   transform-origin: center;
-  animation: caballo-salto 8s ease-in-out infinite;
+  animation: caballo-salto 20s ease-in-out infinite;
 }
 
 /* La onda de la chincheta, como la de un mapa que marca "estás aquí". */
