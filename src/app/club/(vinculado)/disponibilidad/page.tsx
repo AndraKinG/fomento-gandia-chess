@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
-import { usuarioDeSesion } from "@/lib/auth/usuario";
+import { sesionActual } from "@/lib/auth/sesion";
+import { equipoVisible, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 import { fechaMadrid } from "@/lib/fecha-madrid";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
@@ -20,13 +21,23 @@ function formatearFechaGrupo(fecha: string): string {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
+type Jornada = {
+  id: string;
+  fecha_hora: string;
+  rival: string;
+  es_local: boolean;
+  teams: { nombre: string; de_prueba: boolean | null } | null;
+};
+
 export default async function DisponibilidadPage() {
   const supabase = await createServerSupabase();
-  const user = await usuarioDeSesion(supabase);
-  const { data: profile } = await supabase
-    .from("profiles").select("player_id").eq("id", user!.id).single();
+  // La sesión (memoizada, ya la ha leído el layout) trae la ficha y si puede ver los
+  // equipos de prueba (0055): solo las fichas de prueba y los admins.
+  const sesion = await sesionActual();
+  const playerId = sesion?.playerId ?? null;
+  const veDePrueba = veEquiposDePrueba(sesion);
 
-  if (!profile?.player_id) {
+  if (!playerId) {
     return (
       <main className="min-h-dvh bg-fondo pb-10">
         <Cabecera titulo="Disponibilidad" volverA="/club/equipos" medida="panel" />
@@ -48,12 +59,14 @@ export default async function DisponibilidadPage() {
   const ahora = new Date().toISOString();
   const { data: jornadas } = await supabase
     .from("matches")
-    .select("id, fecha_hora, rival, es_local, teams(nombre)")
+    .select("id, fecha_hora, rival, es_local, teams(nombre, de_prueba)")
     .eq("estado", "pendiente")
     .gte("fecha_hora", ahora)
     .order("fecha_hora");
 
-  const propias = jornadas ?? [];
+  const propias = ((jornadas ?? []) as unknown as Jornada[]).filter((j) =>
+    equipoVisible(j.teams, veDePrueba)
+  );
 
   if (propias.length === 0) {
     return (
@@ -67,24 +80,16 @@ export default async function DisponibilidadPage() {
     );
   }
 
-  type Jornada = {
-    id: string;
-    fecha_hora: string;
-    rival: string;
-    es_local: boolean;
-    teams: { nombre: string } | null;
-  };
-
   const idsJornadas = propias.map((j) => j.id);
   const { data: misDisponibilidades } = await supabase
     .from("availability")
     .select("match_id, estado")
-    .eq("player_id", profile.player_id)
+    .eq("player_id", playerId)
     .in("match_id", idsJornadas);
   const mapaEstado = new Map((misDisponibilidades ?? []).map((d) => [d.match_id, d.estado as Valor]));
 
   const grupos = new Map<string, { fechaHora: string; equipos: string[]; matchIds: string[] }>();
-  for (const j of propias as unknown as Jornada[]) {
+  for (const j of propias) {
     const clave = fechaMadrid(j.fecha_hora);
     const equipo = j.teams?.nombre ?? "Equipo";
     const grupo = grupos.get(clave) ?? { fechaHora: j.fecha_hora, equipos: [], matchIds: [] };

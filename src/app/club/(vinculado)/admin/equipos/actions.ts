@@ -7,6 +7,7 @@ import { sincronizarCalendarioFACVCore } from "@/lib/import/facv-calendario-appl
 import { sincronizarResultadosFACVCore, type ResultadoSyncResultados } from "@/lib/import/facv-resultados-apply";
 import { sincronizarActasCore, type ResumenSyncActas } from "@/lib/import/chessresults-apply";
 import { offsetMadrid } from "@/lib/import/facv-calendario";
+import { pedirDisponibilidadSemana } from "@/lib/push/disponibilidad";
 
 type Resultado = { ok?: string; error?: string };
 
@@ -215,4 +216,25 @@ export async function crearJornada(formData: FormData): Promise<Resultado> {
   }
   revalidatePath("/club/admin/equipos");
   return { ok: `Jornada ${ronda} creada` };
+}
+
+/**
+ * "Pedir disponibilidad ahora (próximos 7 días)": lo mismo que manda el cron del lunes,
+ * a mano. Existe para la PRIMERA SEMANA de temporada (el calendario FACV sale el 4-ene,
+ * un lunes ya pasado, y la primera jornada es el 9-ene) y para cuando la FACV cambia una
+ * fecha después del lunes. Mismos destinatarios que el cron: fichas activas y de verdad,
+ * jornadas de equipos de verdad (ver `pedirDisponibilidadSemana`).
+ */
+export async function pedirDisponibilidadAhora(): Promise<Resultado> {
+  if (!(await esAdmin())) return { error: "Solo el admin puede hacer esto" };
+  const r = await pedirDisponibilidadSemana(7);
+  if (r.jornadas.length === 0) {
+    return { ok: "No hay jornadas en los próximos 7 días: no se ha mandado ningún aviso." };
+  }
+  if (r.destinatarios > 0 && r.notificados === 0) {
+    return { error: "No se pudo guardar ningún aviso. Mira Admin → Errores y vuelve a probar." };
+  }
+  const jornadas = r.jornadas.length === 1 ? "1 jornada" : `${r.jornadas.length} jornadas`;
+  const avisos = r.notificados === 1 ? "1 aviso enviado" : `${r.notificados} avisos enviados`;
+  return { ok: `Disponibilidad pedida: ${avisos} (${jornadas}).` };
 }

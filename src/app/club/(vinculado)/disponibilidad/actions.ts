@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { limitesDiaMadrid } from "@/lib/fecha-madrid";
+import { sesionVerificada } from "@/lib/auth/sesion";
+import { equipoVisible, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 
 type Resultado = { error?: string };
 
@@ -20,29 +22,35 @@ export async function marcarDisponibilidad(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: "Fecha no válida" };
 
   const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "No autenticado" };
-
-  const { data: profile } = await supabase
-    .from("profiles").select("player_id").eq("id", user.id).single();
-  if (!profile?.player_id) return { error: "No tienes una ficha vinculada" };
+  // `sesionVerificada()` pregunta a Supabase si la sesión sigue viva (esto escribe) y
+  // trae la ficha y si puede ver los equipos de prueba.
+  const sesion = await sesionVerificada();
+  if (!sesion) return { error: "No autenticado" };
+  const playerId = sesion.playerId;
+  if (!playerId) return { error: "No tienes una ficha vinculada" };
 
   const { desde, hasta } = limitesDiaMadrid(fecha);
-  const { data: jornadas, error: jornadasError } = await supabase
+  const { data: filasJornadas, error: jornadasError } = await supabase
     .from("matches")
-    .select("id")
+    .select("id, teams(de_prueba)")
     .eq("estado", "pendiente")
     .gte("fecha_hora", desde)
     .lt("fecha_hora", hasta);
   if (jornadasError) return { error: jornadasError.message };
-  if (!jornadas || jornadas.length === 0) {
+  // Lo mismo que enseña la pantalla: un socio de verdad no marca (sin saberlo) la
+  // jornada de un equipo de prueba (0055) que caiga el mismo día que una real.
+  const veDePrueba = veEquiposDePrueba(sesion);
+  const jornadas = (
+    (filasJornadas ?? []) as unknown as { id: string; teams: { de_prueba: boolean | null } | null }[]
+  ).filter((j) => equipoVisible(j.teams, veDePrueba));
+  if (jornadas.length === 0) {
     return { error: "No hay jornadas pendientes en esa fecha" };
   }
 
   const ahora = new Date().toISOString();
   const filas = jornadas.map((j) => ({
     match_id: j.id,
-    player_id: profile.player_id as string,
+    player_id: playerId,
     estado,
     updated_at: ahora,
   }));

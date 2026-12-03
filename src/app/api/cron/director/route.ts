@@ -59,7 +59,8 @@ const DIAS_VENTANA_PRUEBA = 60;
  * jornadas nuevas que traer, la pasada no encuentra nada y termina igual de rápido.
  * Condicionarlo por meses sería una fecha más que mantener a cambio de nada.
  *
- * Acepta `?forzar=pedir|recordar|sync|resultados|noticias` (gated por el mismo CRON_SECRET),
+ * Acepta `?forzar=pedir|recordar|sync|resultados|noticias` (gated por el mismo CRON_SECRET;
+ * `pedir` y `recordar` admiten además `&seco=1`, que no guarda ni manda nada),
  * y `?forzar=torneo&id=<uuid>` para preparar a mano el borrador de un torneo del club ya
  * cerrado (idempotente por su clave; dice qué ha pasado: creada, rehecha, nada, sin-datos).
  * `sync` y `resultados` no dependen de ventana de días, a diferencia de pedir/recordar:
@@ -83,6 +84,20 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const forzar = searchParams.get("forzar");
+
+  // EN SECO (`?forzar=pedir&seco=1` / `?forzar=recordar&seco=1`): dice a cuántos iría el
+  // "¿Puedes jugar?", por qué jornadas y con qué texto, SIN guardar ni mandar nada. Va
+  // ANTES de las redes de seguridad de abajo a propósito: el reintento de avisos manda
+  // push y la limpieza borra filas, y una prueba en seco no debe escribir nada.
+  const seco = searchParams.get("seco") === "1";
+  if (seco && forzar === "pedir") {
+    const resultado = await pedirDisponibilidadSemana(DIAS_VENTANA_PRUEBA, { seco: true });
+    return NextResponse.json({ accion: "pedir", forzado: true, ...resultado });
+  }
+  if (seco && forzar === "recordar") {
+    const resultado = await recordarPendientes(DIAS_VENTANA_PRUEBA, { seco: true });
+    return NextResponse.json({ accion: "recordar", forzado: true, ...resultado });
+  }
 
   // Reintento de avisos fallidos (y `pendiente` huérfanos): TODOS LOS DÍAS,
   // no solo el día que le tocaría si se multiplexara como lo de abajo. El

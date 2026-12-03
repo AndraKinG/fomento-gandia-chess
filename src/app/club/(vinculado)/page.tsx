@@ -13,6 +13,13 @@ import { Boton } from "@/components/ui/Boton";
 import { formatearRangoFechas, hoyISO } from "@/lib/torneos/fechas";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import { equipoVisible, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import {
+  convocatoriaMasProxima,
+  jornadasDelSocio,
+  textoConvocado,
+  type FilaConvocatoria,
+} from "@/lib/club/inicio-interclubs";
 
 type Estado = "disponible" | "no_disponible" | "duda";
 const ICONOS: Record<Estado, string> = { disponible: "✅", no_disponible: "❌", duda: "🤔" };
@@ -35,6 +42,24 @@ function formatearFecha(fechaHoraISO: string | null): string {
 }
 
 type Resultado = { resultado: number | string };
+
+/** Equipo embebido en una jornada. `de_prueba` es de la migración 0055. */
+type EquipoEmbebido = { nombre: string; de_prueba: boolean | null; season_id: string } | null;
+type JornadaProxima = {
+  id: string; team_id: string; ronda: number; fecha_hora: string; rival: string;
+  es_local: boolean; sede: string | null; teams: EquipoEmbebido;
+};
+type JornadaJugada = {
+  id: string; ronda: number; fecha_hora: string | null; rival: string; es_local: boolean;
+  marcador_propio: number | null; marcador_rival: number | null; teams: EquipoEmbebido;
+};
+/** Mi tablero en una convocatoria publicada, con su jornada y su equipo. */
+type FilaMiTablero = {
+  tablero: number;
+  lineups: {
+    matches: { id: string; fecha_hora: string | null; teams: EquipoEmbebido } | null;
+  } | null;
+};
 type TableroConResultado = { id: string; board_results: Resultado | Resultado[] | null };
 
 /** Un embed de PostgREST es un objeto si la relación es 1:1 y una lista si es
@@ -104,6 +129,8 @@ export default async function Home() {
   const sesion = await sesionActual();
   const playerId = sesion?.playerId ?? null;
   const nombre = nombreDePila(sesion?.nombre ?? null);
+  // Los equipos de prueba (0055) solo los ven las fichas de prueba y los admins.
+  const veDePrueba = veEquiposDePrueba(sesion);
 
   const ahora = new Date();
   const ahoraISO = ahora.toISOString();
@@ -149,7 +176,8 @@ export default async function Home() {
     { data: proximas },
     { data: jugadas },
     { data: torneosProximos },
-    { data: jornadasVentana },
+    { data: misOrdenes },
+    { data: misTableros },
     { data: internos },
     { data: ultimasPartidas },
   ] = await Promise.all([
@@ -164,21 +192,26 @@ export default async function Home() {
           .eq("user_id", sesion!.userId)
           .eq("status", "pendiente")
           .limit(1),
+    // Las jornadas que quedan, y no solo la primera: de aquí salen la próxima de MIS
+    // equipos y el contador de disponibilidad (ver `jornadasDelSocio`). Una temporada
+    // entera son ~33 jornadas (11 rondas × 3 equipos), así que 60 las cubre todas.
+    // Los equipos de prueba se quitan en código con `equipoVisible`.
     supabase
       .from("matches")
-      .select("id, ronda, fecha_hora, rival, es_local, sede, teams(nombre)")
+      .select("id, team_id, ronda, fecha_hora, rival, es_local, sede, teams(nombre, de_prueba, season_id)")
       .eq("estado", "pendiente")
       .gte("fecha_hora", ahoraISO)
       .order("fecha_hora")
-      .limit(1),
+      .limit(60),
     // La última jornada jugada, para el marcador. Es lo primero que pregunta
     // cualquiera el lunes siguiente y no estaba en ningún sitio de la home.
+    // Se piden unas pocas por si las últimas son de un equipo de prueba.
     supabase
       .from("matches")
-      .select("id, ronda, fecha_hora, rival, es_local, marcador_propio, marcador_rival, teams(nombre)")
+      .select("id, ronda, fecha_hora, rival, es_local, marcador_propio, marcador_rival, teams(nombre, de_prueba, season_id)")
       .eq("estado", "jugado")
       .order("fecha_hora", { ascending: false })
-      .limit(1),
+      .limit(5),
     // Próximos torneos a los que va el club. El Interclubs duerme de abril a
     // enero, así que fuera de esa ventana esto es lo único que la app tiene que
     // contar: sin ello, la home queda vacía media temporada.
@@ -196,14 +229,21 @@ export default async function Home() {
       .gte("fecha_fin", hoy)
       .order("fecha_inicio")
       .limit(3),
+    // En qué temporadas está el socio en el orden de fuerza: sus equipos son los de
+    // esas temporadas (ver `src/lib/club/inicio-interclubs.ts`).
+    playerId
+      ? supabase.from("force_order").select("season_id").eq("player_id", playerId)
+      : Promise.resolve({ data: [] as { season_id: string }[] }),
+    // Mis tableros en convocatorias PUBLICADAS, para "Estás convocado". La RLS solo
+    // deja leer los tableros de las publicadas; el filtro lo dice igual por claridad.
+    // La futura más cercana se elige en código (`convocatoriaMasProxima`).
     playerId
       ? supabase
-          .from("matches")
-          .select("id")
-          .eq("estado", "pendiente")
-          .gte("fecha_hora", ahoraISO)
-          .lt("fecha_hora", dentroVentanaISO)
-      : Promise.resolve({ data: [] as { id: string }[] }),
+          .from("lineup_boards")
+          .select("tablero, lineups!inner(estado, matches(id, fecha_hora, teams(nombre, de_prueba, season_id)))")
+          .eq("player_id", playerId)
+          .eq("lineups.estado", "publicada")
+      : Promise.resolve({ data: [] as FilaMiTablero[] }),
     // Torneos internos vivos. Los terminados no se cuelan aquí: para eso está la
     // sección. Se piden tres y se elige en código el que se enseña, porque
     // el criterio es "en juego antes que abierto a inscripción" y ordenar por la
@@ -223,15 +263,41 @@ export default async function Home() {
   ]);
 
   const pendiente = (pendientes ?? []).length > 0;
-  const proxima = (proximas ?? [])[0] as unknown as {
-    id: string; ronda: number; fecha_hora: string; rival: string; es_local: boolean;
-    sede: string | null; teams: { nombre: string } | null;
-  } | undefined;
-  const jugada = (jugadas ?? [])[0] as unknown as {
-    id: string; ronda: number; fecha_hora: string | null; rival: string; es_local: boolean;
-    marcador_propio: number | null; marcador_rival: number | null;
-    teams: { nombre: string } | null;
-  } | undefined;
+
+  // LA JORNADA DE MIS EQUIPOS (spec 2026-12-03, punto 7): las de los equipos de las
+  // temporadas en cuyo orden de fuerza estoy; si no estoy en ninguno (o mis equipos no
+  // juegan ya), las del club. Sin las de equipos de prueba, salvo para quien los ve.
+  const proximasVisibles = ((proximas ?? []) as unknown as JornadaProxima[]).filter((j) =>
+    equipoVisible(j.teams, veDePrueba)
+  );
+  const misTemporadas = new Set((misOrdenes ?? []).map((o) => o.season_id as string));
+  const misEquipos = new Set(
+    proximasVisibles
+      .filter((j) => j.teams && misTemporadas.has(j.teams.season_id))
+      .map((j) => j.team_id)
+  );
+  const misJornadas = jornadasDelSocio(proximasVisibles, misEquipos);
+  const proxima = misJornadas[0];
+  const jugada = ((jugadas ?? []) as unknown as JornadaJugada[]).find((j) =>
+    equipoVisible(j.teams, veDePrueba)
+  );
+
+  // "Estás convocado": la convocatoria publicada más cercana que aún no ha empezado.
+  const convocado = convocatoriaMasProxima(
+    ((misTableros ?? []) as unknown as FilaMiTablero[]).flatMap((f): FilaConvocatoria[] => {
+      const partido = f.lineups?.matches;
+      if (!partido) return [];
+      return [{
+        matchId: partido.id,
+        fechaHora: partido.fecha_hora,
+        tablero: f.tablero,
+        equipo: partido.teams?.nombre ?? "Equipo",
+        de_prueba: partido.teams?.de_prueba ?? null,
+      }];
+    }),
+    ahoraISO,
+    veDePrueba
+  );
 
   /**
    * ARRANQUE EN FRÍO: si NADIE va a ningún torneo, se enseñan los tres siguientes del
@@ -259,7 +325,13 @@ export default async function Home() {
   const torneosAEnsenar = nadieApuntado ? (torneosDelCalendario ?? []) : (torneosProximos ?? []);
 
   const idsTorneos = (torneosProximos ?? []).map((t) => t.id);
-  const idsVentana = (jornadasVentana ?? []).map((j) => j.id);
+  // El contador de disponibilidad: las jornadas de los próximos diez días, de las
+  // mismas que la próxima (mis equipos o, si no, el club). Solo con ficha.
+  const idsVentana = playerId
+    ? misJornadas
+        .filter((j) => new Date(j.fecha_hora).getTime() < new Date(dentroVentanaISO).getTime())
+        .map((j) => j.id)
+    : [];
   const internoVivo =
     (internos ?? []).find((t) => t.estado === "en_curso") ?? (internos ?? [])[0];
 
@@ -429,6 +501,19 @@ export default async function Home() {
           <div className="space-y-4">
             <section className="space-y-2">
               <Titulo enlace="/club/equipos">Interclubs</Titulo>
+              {convocado && (
+                <Link href={`/club/jornadas/${convocado.matchId}`} className="block">
+                  <Tarjeta destacada>
+                    <p className="font-semibold text-tinta">
+                      {textoConvocado({
+                        equipo: convocado.equipo,
+                        tablero: convocado.tablero,
+                        fechaTexto: formatearFecha(convocado.fechaHora),
+                      })}
+                    </p>
+                  </Tarjeta>
+                </Link>
+              )}
               {proxima ? (
                 <Link href={`/club/jornadas/${proxima.id}`} className="block">
                   <TarjetaJornada

@@ -1,9 +1,30 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisar } from "@/lib/avisos/enviar";
+import { equipoVisible } from "@/lib/club/equipos-de-prueba";
+import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 
 export type JornadaVentana = { id: string; fecha_hora: string };
 export type DisponibilidadFila = { match_id: string; player_id: string };
 export type UsuarioConFicha = { user_id: string; player_id: string };
+
+/** Una jornada de la ventana, ya sin las de equipos de prueba, con lo que hace falta
+ *  para describirla en el modo seco. */
+export type JornadaAviso = JornadaVentana & { rival: string; equipo: string };
+
+/**
+ * Lo que devuelven la petición y el recordatorio. En modo seco `notificados` es 0 y
+ * `destinatarios`, `jornadas` y `texto` dicen a cuántos iría, por qué jornadas y con
+ * qué texto; de verdad, `notificados` es a cuántos se les guardó el aviso.
+ */
+export type ResultadoDisponibilidad = {
+  notificados: number;
+  destinatarios: number;
+  jornadas: string[];
+  texto: string;
+  seco: boolean;
+};
+
+export type OpcionesDisponibilidad = { seco?: boolean };
 
 /**
  * Pura: dadas las jornadas próximas, las respuestas de disponibilidad ya
@@ -17,8 +38,9 @@ export type UsuarioConFicha = { user_id: string; player_id: string };
  *   suscripciones y el silencio del socio. Esta función ni lo mira: a todos
  *   los que devuelve se les guarda el aviso en la bandeja igual, tengan o no
  *   push.
- * - Que el usuario tenga ficha (`player_id`) vinculada: el array `usuarios`
- *   que llega aquí ya viene filtrado aguas arriba (join con `profiles`).
+ * - Que el usuario tenga ficha (`player_id`) vinculada, activa y de verdad: el
+ *   array `usuarios` que llega aquí ya viene filtrado aguas arriba
+ *   (`fichasQueReciben`).
  */
 export function calcularDestinatariosRecordatorio(
   jornadas: JornadaVentana[],
@@ -33,128 +55,214 @@ export function calcularDestinatariosRecordatorio(
     .map((u) => u.user_id);
 }
 
-/** Formatea una fecha ISO como día legible en es-ES, zona Europe/Madrid. */
-function formatearFecha(fechaISO: string): string {
-  return new Date(fechaISO).toLocaleDateString("es-ES", {
-    timeZone: "Europe/Madrid",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
-}
-
-/** Lista de fechas únicas (formateadas) de un conjunto de jornadas, unidas con "y". */
+/** Lista de fechas únicas (día legible en Madrid) de un conjunto de jornadas, unidas con "y". */
 function textoFechas(jornadas: JornadaVentana[]): string {
-  const fechas = Array.from(new Set(jornadas.map((j) => formatearFecha(j.fecha_hora))));
+  const fechas = Array.from(
+    new Set(
+      jornadas.map((j) =>
+        formatearFechaMadrid(j.fecha_hora, { day: "2-digit", month: "long", year: "numeric" })
+      )
+    )
+  );
   return fechas.join(" y ");
 }
 
+/** "Fomento de Gandia B – Sueca · sáb, 09 ene, 17:00", para el modo seco. */
+function describirJornada(j: JornadaAviso): string {
+  const cuando = formatearFechaMadrid(j.fecha_hora, {
+    weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+  return `${j.equipo} – ${j.rival} · ${cuando}`;
+}
+
+/** Un embed de PostgREST es un objeto (1:1) o una lista (1:N): aquí, el primero. */
+type Embed<T> = T | T[] | null | undefined;
+function primero<T>(valor: Embed<T>): T | null {
+  if (valor == null) return null;
+  return Array.isArray(valor) ? (valor[0] ?? null) : valor;
+}
+
+type FilaPerfil = {
+  id: string;
+  player_id: string | null;
+  players: Embed<{ activo: boolean | null; de_prueba: boolean | null }>;
+};
+
 /**
- * Todos los socios con ficha vinculada (`profiles.player_id` no nulo).
+ * Pura: de las filas de `profiles` (con su ficha embebida), los socios a los que se
+ * les pide la disponibilidad: ficha vinculada, ACTIVA y que NO es de prueba.
  *
- * YA NO filtra por suscripción push: antes descartaba aquí a quien no tenía
- * ninguna fila en `push_subscriptions`, lo que dejaba a ese socio sin ni
- * siquiera una fila en `notifications` — perdía el aviso para siempre, que es
- * justo lo que `avisar()` viene a arreglar. Ahora se le avisa a todo el que
- * tiene ficha; quién recibe además el push lo decide `debePush()` dentro de
- * `avisar()`, socio a socio.
+ * Una baja no juega, así que preguntarle "¿Puedes jugar?" es ruido; una ficha de prueba
+ * no es un socio (spec 2026-12-03, punto 6). Si la ficha no se pudo leer (embed vacío)
+ * se deja fuera: mejor no avisar a uno que avisar a una baja.
+ */
+export function fichasQueReciben(filas: readonly FilaPerfil[]): UsuarioConFicha[] {
+  return filas.flatMap((p) => {
+    const ficha = primero(p.players);
+    if (!p.player_id || !ficha) return [];
+    if (ficha.activo !== true || ficha.de_prueba === true) return [];
+    return [{ user_id: p.id, player_id: p.player_id }];
+  });
+}
+
+type FilaJornada = {
+  id: string;
+  fecha_hora: string | null;
+  rival: string;
+  teams: Embed<{ nombre: string; de_prueba: boolean | null }>;
+};
+
+/**
+ * Pura: las jornadas de la ventana que cuentan para pedir y recordar — con fecha y de
+ * equipos de verdad. Las de un equipo de prueba (0055) no se le piden a nadie: el ensayo
+ * no puede mandar un "¿Puedes jugar?" a todo el club.
+ */
+export function jornadasReales(filas: readonly FilaJornada[]): JornadaAviso[] {
+  return filas.flatMap((j) => {
+    const equipo = primero(j.teams);
+    if (typeof j.fecha_hora !== "string") return [];
+    if (!equipoVisible(equipo, false)) return [];
+    return [
+      { id: j.id, fecha_hora: j.fecha_hora, rival: j.rival, equipo: equipo?.nombre ?? "Equipo" },
+    ];
+  });
+}
+
+/**
+ * Socios a los que se les pide la disponibilidad (ver `fichasQueReciben`).
+ *
+ * NO filtra por suscripción push: a quien no tiene push se le guarda igual el aviso en
+ * la bandeja; quién recibe además el push lo decide `debePush()` dentro de `avisar()`.
  */
 async function usuariosConFicha(
   admin: ReturnType<typeof createAdminClient>
 ): Promise<UsuarioConFicha[]> {
   const { data: profiles } = await admin
     .from("profiles")
-    .select("id, player_id")
+    .select("id, player_id, players(activo, de_prueba)")
     .not("player_id", "is", null);
-  return ((profiles ?? []) as { id: string; player_id: string }[]).map((p) => ({
-    user_id: p.id,
-    player_id: p.player_id,
-  }));
+  return fichasQueReciben((profiles ?? []) as unknown as FilaPerfil[]);
 }
 
-/** Jornadas pendientes cuya fecha cae en los próximos `diasVentana` días. */
+/** Jornadas pendientes de equipos de verdad cuya fecha cae en los próximos `diasVentana` días. */
 async function jornadasProximas(
   admin: ReturnType<typeof createAdminClient>,
   diasVentana: number
-): Promise<JornadaVentana[]> {
+): Promise<JornadaAviso[]> {
   const ahora = new Date();
   const limite = new Date(ahora.getTime() + diasVentana * 24 * 60 * 60 * 1000);
+  // `teams.de_prueba` es de la migración 0055: sin aplicarla, esta consulta falla y no
+  // se pide nada (no se avisa a nadie por error, que es el lado seguro).
   const { data } = await admin
     .from("matches")
-    .select("id, fecha_hora")
+    .select("id, fecha_hora, rival, teams(nombre, de_prueba)")
     .eq("estado", "pendiente")
     .gte("fecha_hora", ahora.toISOString())
-    .lte("fecha_hora", limite.toISOString());
-  return (data ?? []).filter(
-    (j): j is JornadaVentana => typeof j.fecha_hora === "string"
-  );
+    .lte("fecha_hora", limite.toISOString())
+    .order("fecha_hora");
+  return jornadasReales((data ?? []) as unknown as FilaJornada[]);
 }
 
-/**
- * Petición semanal de disponibilidad: a TODOS los usuarios con ficha, para
- * las jornadas pendientes de los próximos `diasVentana` días (7 en
- * producción; se amplía en modo de prueba desde la ruta del cron).
- *
- * `notificados` es ahora `guardados` (a cuántos se les guardó el aviso en la
- * bandeja), no un recuento de pushes intentados: es el número equivalente y
- * más honesto para lo que el cron y sus tests esperan de este contorno.
- */
-export async function pedirDisponibilidadSemana(
-  diasVentana = 7
-): Promise<{ notificados: number }> {
-  const admin = createAdminClient();
-  const jornadas = await jornadasProximas(admin, diasVentana);
-  if (jornadas.length === 0) return { notificados: 0 };
+type AvisoDisponibilidad = {
+  tipo: "disponibilidad_peticion" | "disponibilidad_recordatorio";
+  titulo: string;
+  cuerpo: string;
+  url: string;
+};
 
-  const usuarios = await usuariosConFicha(admin);
-  if (usuarios.length === 0) return { notificados: 0 };
-
-  const { guardados } = await avisar(
-    usuarios.map((u) => u.user_id),
-    {
-      tipo: "disponibilidad_peticion",
-      titulo: "¿Puedes jugar?",
-      cuerpo: `Jornada del ${textoFechas(jornadas)}: marca tu disponibilidad`,
-      url: "/club/disponibilidad",
-    }
-  );
-  return { notificados: guardados };
-}
-
-/**
- * Recordatorio: SOLO a usuarios cuyo player no tiene fila de `availability`
- * para alguna jornada de los próximos `diasVentana` días (4 en producción).
- */
-export async function recordarPendientes(
-  diasVentana = 4
-): Promise<{ notificados: number }> {
-  const admin = createAdminClient();
-  const jornadas = await jornadasProximas(admin, diasVentana);
-  if (jornadas.length === 0) return { notificados: 0 };
-
-  const { data: disponibilidades } = await admin
-    .from("availability")
-    .select("match_id, player_id")
-    .in(
-      "match_id",
-      jornadas.map((j) => j.id)
-    );
-
-  const usuarios = await usuariosConFicha(admin);
-  if (usuarios.length === 0) return { notificados: 0 };
-
-  const destinatarios = calcularDestinatariosRecordatorio(
-    jornadas,
-    disponibilidades ?? [],
-    usuarios
-  );
-  if (destinatarios.length === 0) return { notificados: 0 };
-
-  const { guardados } = await avisar(destinatarios, {
-    tipo: "disponibilidad_recordatorio",
+function avisoDe(
+  tipo: AvisoDisponibilidad["tipo"],
+  jornadas: JornadaVentana[]
+): AvisoDisponibilidad {
+  return {
+    tipo,
     titulo: "¿Puedes jugar?",
     cuerpo: `Jornada del ${textoFechas(jornadas)}: marca tu disponibilidad`,
     url: "/club/disponibilidad",
-  });
-  return { notificados: guardados };
+  };
+}
+
+/**
+ * El ÚLTIMO paso, y el único que escribe: en seco no se llama a `avisar()` (ni se
+ * guarda en la bandeja ni sale ningún push), solo se describe lo que se haría.
+ */
+async function entregar(
+  destinatarios: string[],
+  jornadas: JornadaAviso[],
+  aviso: AvisoDisponibilidad | null,
+  seco: boolean
+): Promise<ResultadoDisponibilidad> {
+  const resumen = {
+    destinatarios: aviso ? destinatarios.length : 0,
+    jornadas: jornadas.map(describirJornada),
+    texto: aviso ? `${aviso.titulo} ${aviso.cuerpo}` : "",
+    seco,
+  };
+  if (seco || !aviso || destinatarios.length === 0) return { notificados: 0, ...resumen };
+  const { guardados } = await avisar(destinatarios, aviso);
+  return { notificados: guardados, ...resumen };
+}
+
+/**
+ * Petición semanal de disponibilidad: a los socios con ficha activa y de verdad, para
+ * las jornadas pendientes de equipos de verdad de los próximos `diasVentana` días (7 en
+ * producción y en el botón de Admin; se amplía en modo de prueba desde la ruta del cron).
+ *
+ * `{ seco: true }` no guarda ni manda nada: dice a cuántos iría, por qué jornadas y con
+ * qué texto (`?forzar=pedir&seco=1` en el cron).
+ */
+export async function pedirDisponibilidadSemana(
+  diasVentana = 7,
+  opciones: OpcionesDisponibilidad = {}
+): Promise<ResultadoDisponibilidad> {
+  const seco = opciones.seco === true;
+  const admin = createAdminClient();
+  const jornadas = await jornadasProximas(admin, diasVentana);
+  if (jornadas.length === 0) return entregar([], [], null, seco);
+
+  const usuarios = await usuariosConFicha(admin);
+  return entregar(
+    usuarios.map((u) => u.user_id),
+    jornadas,
+    avisoDe("disponibilidad_peticion", jornadas),
+    seco
+  );
+}
+
+/**
+ * Recordatorio: SOLO a los socios (los mismos que en la petición) cuyo player no tiene
+ * fila de `availability` para alguna jornada de los próximos `diasVentana` días (4 en
+ * producción). `{ seco: true }` igual que en la petición.
+ */
+export async function recordarPendientes(
+  diasVentana = 4,
+  opciones: OpcionesDisponibilidad = {}
+): Promise<ResultadoDisponibilidad> {
+  const seco = opciones.seco === true;
+  const admin = createAdminClient();
+  const jornadas = await jornadasProximas(admin, diasVentana);
+  if (jornadas.length === 0) return entregar([], [], null, seco);
+
+  const [{ data: disponibilidades }, usuarios] = await Promise.all([
+    admin
+      .from("availability")
+      .select("match_id, player_id")
+      .in(
+        "match_id",
+        jornadas.map((j) => j.id)
+      ),
+    usuariosConFicha(admin),
+  ]);
+
+  const destinatarios = calcularDestinatariosRecordatorio(
+    jornadas,
+    (disponibilidades ?? []) as DisponibilidadFila[],
+    usuarios
+  );
+  return entregar(
+    destinatarios,
+    jornadas,
+    avisoDe("disponibilidad_recordatorio", jornadas),
+    seco
+  );
 }

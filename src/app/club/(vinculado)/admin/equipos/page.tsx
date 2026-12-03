@@ -7,6 +7,7 @@ import {
   crearJornada,
   eliminarEquipo,
   nombrarCapitan,
+  pedirDisponibilidadAhora,
   quitarCapitan,
   sincronizarCalendarioFACV,
   sincronizarActas,
@@ -185,6 +186,11 @@ export default async function EquiposPage({
     redirect(`/club/admin/equipos?${params.toString()}`);
   }
 
+  async function accionPedirDisponibilidad() {
+    "use server";
+    volver(await pedirDisponibilidadAhora());
+  }
+
   return (
     <main className="min-h-dvh bg-fondo pb-10">
       {/* SE DICE SI LA TEMPORADA ESTÁ TERMINADA: fuera de temporada esta pantalla
@@ -273,6 +279,27 @@ export default async function EquiposPage({
             </BotonAccion>
           </form>
         </div>
+
+        {/* EL "¿PUEDES JUGAR?" A MANO. El cron lo manda solo los lunes; este botón es
+            para la primera semana (el calendario sale después del lunes) o si la FACV
+            cambia una fecha. Manda lo mismo que el cron: a los socios activos de verdad,
+            por las jornadas de los próximos 7 días. */}
+        <form
+          action={accionPedirDisponibilidad}
+          className="flex flex-col gap-2 rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p id="ayuda-pedir-disponibilidad" className="text-sm text-tinta-suave">
+            Úsalo la primera semana o si la FACV cambia una fecha.
+          </p>
+          <BotonAccion
+            variante="secundario"
+            trabajando="Pidiendo disponibilidad…"
+            ariaDescribedby="ayuda-pedir-disponibilidad"
+            className="shrink-0 text-sm"
+          >
+            Pedir disponibilidad ahora (próximos 7 días)
+          </BotonAccion>
+        </form>
 
         {(equipos ?? []).length === 0 ? (
           <EstadoVacio titulo="Todavía no hay equipos" detalle="Da de alta el primero con el formulario de arriba." />
