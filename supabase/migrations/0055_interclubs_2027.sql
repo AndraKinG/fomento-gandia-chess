@@ -31,6 +31,12 @@
 --      distinto de 'borrador'. Todo lo de la 0007 se mantiene: jornada jugada congelada
 --      (ahora también al insertar) y la transición borrador -> publicada solo por el
 --      servidor.
+--    - `blindar_lineups()` rechaza también BORRAR una convocatoria 'publicada'. Antes un
+--      capitán podía borrarla entera por REST (con sus tableros en cascada) y los
+--      convocados se quedaban sin convocatoria y sin aviso. La app la retira con
+--      `despublicarConvocatoria` (clave de servicio), que no se ve afectada. Ojo: borrar
+--      una jornada, un equipo o una temporada arrastra sus convocatorias en cascada y
+--      pasa por este trigger; hoy esos borrados los hace Admin con la clave de servicio.
 --    - `blindar_lineup_boards()` rechaza además INSERT/UPDATE/DELETE de tableros cuya
 --      convocatoria esté 'publicada' (mira la convocatoria vieja y la nueva en un UPDATE,
 --      por si alguien intenta mover un tablero de una a otra). Todo lo de la 0027 se
@@ -41,7 +47,8 @@
 --    despublicar, resultados, sync FACV, script de ensayo). Editar un borrador con la
 --    sesión del capitán (`guardarBorrador`) sigue funcionando: inserta con estado
 --    'borrador' y toca tableros de una convocatoria en borrador.
---    Borrar una convocatoria entera (o su jornada) sigue arrastrando sus tableros: el
+--    Borrar una convocatoria que se puede borrar (borrador, o cualquiera con la clave de
+--    servicio, también vía su jornada) sigue arrastrando sus tableros: el
 --    borrado en cascada llega a los tableros cuando la convocatoria ya no existe, así que
 --    el trigger de tableros no la encuentra y no bloquea.
 -- 4. Un coche por conductor y evento (spec, punto 16). Un doble clic en "Ofrecer coche"
@@ -54,7 +61,8 @@
 --   drop index if exists public.cars_un_coche_por_jornada;
 --   -- Blindaje: volver a ejecutar ENTERO el bloque `create or replace function
 --   -- public.blindar_lineups()` + `drop trigger` + `create trigger` de la 0007 (deja el
---   -- trigger en `before update or delete`) y el bloque `create or replace function
+--   -- trigger en `before update or delete` y quita también el rechazo a borrar una
+--   -- convocatoria publicada) y el bloque `create or replace function
 --   -- public.blindar_lineup_boards()` + trigger de la 0027.
 --   -- Columnas (DESTRUCTIVO: se pierde lo que se haya guardado en ellas):
 --   alter table public.teams drop column if exists de_prueba;
@@ -113,6 +121,11 @@ begin
   if TG_OP = 'UPDATE' and old.estado = 'borrador' and new.estado = 'publicada' then
     raise exception
       'La publicación de una convocatoria debe hacerse a través del validador del servidor (publicarConvocatoria), no con un UPDATE directo.';
+  end if;
+
+  if TG_OP = 'DELETE' and old.estado = 'publicada' then
+    raise exception
+      'Una convocatoria publicada no se borra directamente: se retira desde la app (despublicarConvocatoria), que avisa a los convocados.';
   end if;
 
   return coalesce(new, old);
@@ -268,6 +281,10 @@ union all
 select 'blindar_lineups rechaza insertar publicada (esperado true)',
        (pg_get_functiondef('public.blindar_lineups()'::regprocedure)
           like '%TG_OP = ''INSERT'' and new.estado is distinct from ''borrador''%')::text
+union all
+select 'blindar_lineups rechaza borrar publicada (esperado true)',
+       (pg_get_functiondef('public.blindar_lineups()'::regprocedure)
+          like '%TG_OP = ''DELETE'' and old.estado = ''publicada''%')::text
 union all
 select 'blindar_lineup_boards mira convocatoria publicada (esperado true)',
        (pg_get_functiondef('public.blindar_lineup_boards()'::regprocedure)
