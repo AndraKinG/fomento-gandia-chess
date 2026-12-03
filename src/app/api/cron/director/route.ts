@@ -180,3 +180,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ dia, accion: "nada", avisos, partidas, limpieza });
   }
 }
+
+/**
+ * POST, IGUAL QUE GET. Las tres pasadas de resultados del fin de semana (pg_cron, migración
+ * 0049) llaman con `net.http_post`, y esta ruta solo tenía GET: Next contestaba 405 y las
+ * pasadas NO HAN FUNCIONADO NUNCA (descubierto en la revisión del Interclubs del
+ * 2026-12-03). Los "200" que se veían en `net._http_response` eran de `avisar-rondas`, que
+ * llama a `/api/cron/rondas` (esa sí acepta los dos). El cron de Vercel sigue usando GET.
+ */
+export async function POST(request: NextRequest) {
+  return GET(request);
+}
