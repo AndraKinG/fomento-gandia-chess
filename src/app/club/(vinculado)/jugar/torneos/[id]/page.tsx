@@ -5,7 +5,7 @@ import { sesionActual } from "@/lib/auth/sesion";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Banner } from "@/components/ui/Banner";
-import { clasificar } from "@/lib/club/clasificacion";
+import { clasificar, DESEMPATES } from "@/lib/club/clasificacion";
 import { leerTorneo, type TorneoInterno } from "../datos";
 import { GestionTorneo, type RondaVista, type SocioVista } from "./GestionTorneo";
 import { TorneoChessPairings } from "@/components/club/TorneoChessPairings";
@@ -118,7 +118,12 @@ export default async function TorneoInternoPage({
 
   // La clasificación se calcula con el MISMO módulo que usa el emparejador, para
   // que la tabla y los cruces no puedan discrepar sobre quién va primero.
-  const tabla = clasificar(torneo.rondas, torneo.inscritos);
+  const tabla = clasificar(torneo.rondas, torneo.inscritos, {
+    sistema: torneo.sistema,
+    rondasTotales: torneo.rondasTotales,
+  });
+  const esSuizo = torneo.sistema === "suizo";
+  const cifra = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(1));
   const hayPartidas = torneo.rondas.some((r) =>
     r.emparejamientos.some((e) => e.resultado !== null)
   );
@@ -247,37 +252,84 @@ export default async function TorneoInternoPage({
               Clasificación
             </h2>
             <Tarjeta compacta>
-              <table className="w-full text-sm">
+              {/* Con 4 cifras en movil: columnas fijas y el nombre se corta con
+                  puntos suspensivos en vez de empujar el ancho de la pagina. */}
+              <table className="w-full table-fixed text-sm">
+                <colgroup>
+                  <col className="w-6" />
+                  <col />
+                  <col className="w-10" />
+                  {esSuizo ? (
+                    <>
+                      <col className="w-11" />
+                      <col className="w-10" />
+                      <col className="w-10" />
+                    </>
+                  ) : (
+                    <>
+                      <col className="w-10" />
+                      <col className="w-8" />
+                    </>
+                  )}
+                </colgroup>
                 <thead>
                   <tr className="text-left text-xs text-tinta-suave">
-                    <th className="pb-1 pr-2 font-medium">#</th>
+                    <th className="pb-1 pr-1 font-medium">#</th>
                     <th className="pb-1 pr-2 font-medium">Jugador</th>
-                    <th className="pb-1 pr-2 text-right font-medium">Pts</th>
-                    <th className="pb-1 text-right font-medium" title="Buchholz">
-                      Bu
+                    <th className="pb-1 text-right font-medium" title="Puntos">
+                      Pts
                     </th>
+                    {esSuizo ? (
+                      <>
+                        <th className="pb-1 text-right font-medium" title="Buchholz −1 (sin el peor rival)">
+                          Bu-1
+                        </th>
+                        <th className="pb-1 text-right font-medium" title="Buchholz">
+                          Bu
+                        </th>
+                        <th className="pb-1 text-right font-medium" title="Sonneborn-Berger">
+                          SB
+                        </th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="pb-1 text-right font-medium" title="Sonneborn-Berger">
+                          SB
+                        </th>
+                        <th className="pb-1 text-right font-medium" title="Victorias">
+                          V
+                        </th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {tabla.map((f, i) => (
                     <tr key={f.ficha} className="border-t border-borde">
-                      <td className="py-1.5 pr-2 text-tinta-suave">{i + 1}</td>
-                      <td className="py-1.5 pr-2 text-tinta">
+                      <td className="py-1.5 pr-1 text-tinta-suave">{i + 1}</td>
+                      <td className="truncate py-1.5 pr-2 text-tinta">
                         {nombrePorFicha.get(f.ficha) ?? "Socio"}
                       </td>
-                      <td className="py-1.5 pr-2 text-right font-semibold text-tinta">
-                        {f.puntos % 1 === 0 ? f.puntos : f.puntos.toFixed(1)}
+                      <td className="py-1.5 text-right font-semibold tabular-nums text-tinta">
+                        {cifra(f.puntos)}
                       </td>
-                      <td className="py-1.5 text-right text-tinta-suave">
-                        {f.buchholz % 1 === 0 ? f.buchholz : f.buchholz.toFixed(1)}
-                      </td>
+                      {esSuizo ? (
+                        <>
+                          <td className="py-1.5 text-right tabular-nums text-tinta-suave">{cifra(f.bhC1)}</td>
+                          <td className="py-1.5 text-right tabular-nums text-tinta-suave">{cifra(f.bh)}</td>
+                          <td className="py-1.5 text-right tabular-nums text-tinta-suave">{cifra(f.sb)}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="py-1.5 text-right tabular-nums text-tinta-suave">{cifra(f.sb)}</td>
+                          <td className="py-1.5 text-right tabular-nums text-tinta-suave">{f.victorias}</td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-xs text-tinta-suave">
-                Desempate: Buchholz y luego victorias.
-              </p>
+              <p className="mt-2 text-xs text-tinta-suave">{DESEMPATES[torneo.sistema]}</p>
             </Tarjeta>
           </section>
         )}

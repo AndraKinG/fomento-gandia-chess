@@ -11,6 +11,7 @@ import { ElegirCadencia, type Cadencia } from "@/components/ajedrez/Cadencia";
 export function FormularioTorneoInterno() {
   const [error, setError] = useState<string | null>(null);
   const [sistema, setSistema] = useState("suizo");
+  const [rondas, setRondas] = useState("5");
   // Dónde se organiza. Es la primera decisión y condiciona el resto del formulario.
   const [donde, setDonde] = useState<"app" | "chesspairings">("app");
   const [cadencia, setCadencia] = useState<Cadencia>({ baseMin: 10, incrementoS: 5 });
@@ -37,6 +38,7 @@ export function FormularioTorneoInterno() {
               fechaInicio: String(fd.get("fechaInicio") ?? ""),
               notas: String(fd.get("notas") ?? ""),
               organizadoEn: donde,
+              ...(donde === "app" && sistema === "suizo" ? { rondas: Number(rondas) } : {}),
               urlPublica: String(fd.get("urlPublica") ?? ""),
             });
             if (r.error) {
@@ -125,9 +127,30 @@ export function FormularioTorneoInterno() {
             />
           </div>
           <input type="hidden" name="sistema" value={sistema} />
+          {sistema === "suizo" && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="rondas" className="text-sm font-medium text-tinta">
+                Rondas
+              </label>
+              <input
+                id="rondas"
+                name="rondas"
+                type="number"
+                min={1}
+                max={15}
+                required
+                value={rondas}
+                onChange={(e) => setRondas(e.target.value)}
+                className="w-28 rounded-xl border border-borde bg-tarjeta p-3 text-tinta"
+              />
+              <p className="text-xs text-tinta-suave">
+                Sin repetir rival caben la mitad de los jugadores, redondeando hacia arriba: con 8 jugadores, 4 rondas; con 10, 5.
+              </p>
+            </div>
+          )}
           <p className="text-xs text-tinta-suave">
             {sistema === "suizo"
-              ? "Las rondas se calculan según los inscritos, y se puede parar cuando quieras. Con pocos jugadores acaba repitiendo enfrentamientos: por debajo de 8, mejor liguilla."
+              ? "Cada ronda empareja por puntuación y nadie repite rival. Eliges cuántas rondas, y se puede parar cuando quieras."
               : "El calendario sale entero al generar la primera ronda: N−1 rondas con N jugadores, y nadie repite rival."}
           </p>
         </div>
