@@ -44,15 +44,20 @@ export type EquiposDePrueba = ReadonlySet<string> | null;
 type ErrorDeLectura = { code?: string | null; message?: string | null } | null | undefined;
 
 /**
- * Si el error es "esa columna no existe" (la 0055 sin aplicar). `42703` es el código
- * de Postgres para una columna que no existe; `PGRST204`, el de PostgREST cuando no
- * está en su caché del esquema. El texto se mira por si un día llega sin código.
+ * Si el error es "la columna `de_prueba` no existe" (la 0055 sin aplicar). `42703` es el
+ * código de Postgres para una columna que no existe; `PGRST204`, el de PostgREST cuando
+ * no está en su caché del esquema. El texto se mira por si un día llega sin código.
+ *
+ * EL MENSAJE TIENE QUE NOMBRAR `de_prueba`, también con el código: un 42703 por OTRA
+ * columna (un error nuestro en la consulta) no dice nada de si hay equipos de prueba, y
+ * tratarlo como "ninguno" enseñaría el ensayo a todo el club.
  */
 export function faltaLaColumna(error: ErrorDeLectura): boolean {
   if (!error) return false;
-  if (error.code === "42703" || error.code === "PGRST204") return true;
   const texto = error.message ?? "";
-  return /de_prueba/.test(texto) && /does not exist|schema cache|could not find/i.test(texto);
+  if (!/de_prueba/.test(texto)) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  return /does not exist|schema cache|could not find/i.test(texto);
 }
 
 /**

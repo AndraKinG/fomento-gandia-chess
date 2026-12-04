@@ -1,14 +1,17 @@
 /**
  * Ensayo general del Interclubs EN LA APP REAL, con un equipo de prueba.
  *
- *   node scripts/ensayo-interclubs.mjs crear    (equipo ENSAYO, fichas, cuentas y jornada)
- *   node scripts/ensayo-interclubs.mjs estado   (qué hay, contraseñas y enlaces)
- *   node scripts/ensayo-interclubs.mjs quitar   (lo borra todo, y lo que se hizo con ello)
+ *   node scripts/ensayo-interclubs.mjs crear --desplegado  (equipo ENSAYO, fichas, cuentas y jornada)
+ *   node scripts/ensayo-interclubs.mjs estado              (qué hay, contraseñas y enlaces)
+ *   node scripts/ensayo-interclubs.mjs quitar [--forzar]   (lo borra todo, y lo que se hizo con ello)
  *
  * Paso a paso para usarlo: `docs/referencia/ensayo-interclubs.md`.
  *
- * ANTES: la migración 0055 tiene que estar aplicada (`teams.de_prueba`). Sin ella, `crear`
- * se niega y no toca nada.
+ * ANTES, Y EN ESTE ORDEN: la migración 0055 aplicada (`teams.de_prueba`; sin ella `crear`
+ * se niega) y el código que esconde los equipos de prueba YA SERVIDO por Vercel en
+ * producción. Con el código viejo, TODO EL CLUB vería el equipo ENSAYO y el "¿Puedes
+ * jugar?" del lunes iría a todos. Por eso `crear` exige `--desplegado`: es decir "sí, ya
+ * está desplegado" a propósito.
  *
  * QUÉ CREA (todo marcado como prueba, y nada más):
  * - en la temporada MÁS RECIENTE (sin tocar cuál está activa), el equipo "ENSAYO" con
@@ -31,9 +34,15 @@
  * (gitignorado). `estado` las enseña.
  *
  * `quitar` borra SOLO lo que apunta el manifiesto (por id, nunca por nombre) y lo que se
- * hizo con ello durante el ensayo: coches y plazas, disponibilidad, convocatoria y sus
- * tableros, actas, avisos y suscripciones push de las tres cuentas. Si algo falla, lo
- * dice y deja el manifiesto para volver a intentarlo.
+ * hizo con ello durante el ensayo: coches y plazas DE LA JORNADA DE ENSAYO, disponibilidad,
+ * convocatoria y sus tableros, actas, avisos y suscripciones push de las tres cuentas.
+ * Si algo falla, lo dice y deja el manifiesto para volver a intentarlo.
+ *
+ * Y SE NIEGA si las fichas de prueba se usaron FUERA del ensayo (partidas, retos, torneos
+ * del club, coches de otros eventos…): borrar la ficha se llevaría eso en cascada, y ahí
+ * puede haber socios de verdad. Lo cuenta y no toca nada; con `--forzar` borra igual.
+ * Los avisos que reciba una cuenta de VERDAD (la del propietario, si es admin y toca la
+ * jornada) no se borran: apuntarán a una jornada que ya no existe; se borran a mano.
  *
  * OJO: la base es la de PRODUCCIÓN. Es para un rato de ensayo, no para dejarlo.
  */
@@ -134,7 +143,31 @@ const enMadrid = (iso) =>
 // crear
 // ---------------------------------------------------------------------------
 
+const ARGUMENTOS = new Set(process.argv.slice(3));
+
 async function crear() {
+  if (!ARGUMENTOS.has("--desplegado")) {
+    console.log(
+      [
+        "NO SE HA CREADO NADA.",
+        "",
+        "Antes de crear el ensayo, el código que esconde los equipos de prueba tiene que estar",
+        "ya funcionando en producción. Si no, TODO EL CLUB vería el equipo ENSAYO y el",
+        '"¿Puedes jugar?" del lunes les llegaría a todos.',
+        "",
+        "Comprueba, por este orden:",
+        "  1. La migración 0055 está aplicada en el SQL Editor de Supabase.",
+        "  2. La rama está subida (push) y unida a main.",
+        '  3. En Vercel, el último despliegue de main dice "Ready".',
+        "",
+        "Cuando las tres cosas sean verdad, lánzalo así:",
+        "  node scripts/ensayo-interclubs.mjs crear --desplegado",
+      ].join("\n")
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log('Recuerda: solo si Vercel ya sirve el código nuevo (despliegue de main en "Ready").');
   if (existsSync(MANIFIESTO)) {
     throw new Error(`Ya hay un ensayo (${MANIFIESTO}). Usa "estado" para verlo o "quitar" para borrarlo.`);
   }
@@ -344,6 +377,85 @@ async function estado() {
 // quitar
 // ---------------------------------------------------------------------------
 
+/**
+ * Lo que apunta a las fichas de prueba FUERA del ensayo. Borrar una ficha arrastra en
+ * cascada todo lo que la referencia (claves ajenas de las migraciones 0001, 0004, 0005,
+ * 0010, 0014, 0015 y 0022), y ahí puede haber socios de verdad: una partida contra uno,
+ * un reto, un torneo del club, un coche a un torneo de fuera con plazas cogidas.
+ * Devuelve [descripción, cuántas] de lo que no está a cero.
+ */
+async function usosFueraDelEnsayo(m) {
+  const fichas = m.fichas ?? [];
+  if (!fichas.length) return [];
+  const lista = fichas.join(",");
+  const enDos = (a, b) => `${a}.in.(${lista}),${b}.in.(${lista})`;
+  const contarTodo = { count: "exact", head: true };
+  const cuenta = async (que, consulta) => {
+    const { count, error } = await consulta;
+    if (error) throw new Error(`contar ${que}: ${error.message}`);
+    return [que, count ?? 0];
+  };
+  const filas = async (que, consulta, esDelEnsayo) => {
+    const { data, error } = await consulta;
+    if (error) throw new Error(`contar ${que}: ${error.message}`);
+    return [que, (data ?? []).filter((f) => !esDelEnsayo(f)).length];
+  };
+
+  const { data: convocatoria, error: eConv } = m.matchId
+    ? await db.from("lineups").select("id").eq("match_id", m.matchId)
+    : { data: [], error: null };
+  if (eConv) throw new Error(`leer la convocatoria: ${eConv.message}`);
+  const convocatoriaEnsayo = new Set((convocatoria ?? []).map((l) => l.id));
+  const ordenEnsayo = new Set(m.ordenIds ?? []);
+
+  const usos = await Promise.all([
+    cuenta("partidas guardadas (como jugador)", db.from("games").select("id", contarTodo).in("player_id", fichas)),
+    cuenta("partidas guardadas (como rival)", db.from("games").select("id", contarTodo).in("rival_id", fichas)),
+    cuenta("partidas en vivo", db.from("live_games").select("id", contarTodo).or(enDos("blancas_id", "negras_id"))),
+    cuenta("retos", db.from("challenges").select("id", contarTodo).or(enDos("reta_id", "retado_id"))),
+    cuenta(
+      "emparejamientos de torneos del club",
+      db.from("club_pairings").select("id", contarTodo).or(enDos("blancas_id", "negras_id"))
+    ),
+    cuenta(
+      "inscripciones en torneos del club",
+      db.from("club_tournament_players").select("player_id", contarTodo).in("player_id", fichas)
+    ),
+    cuenta("descansos en torneos del club", db.from("club_rounds").select("id", contarTodo).in("descansa_id", fichas)),
+    cuenta(
+      "asistencia a torneos de fuera",
+      db.from("tournament_attendance").select("player_id", contarTodo).in("player_id", fichas)
+    ),
+    filas(
+      "coches de otros eventos",
+      db.from("cars").select("id, match_id").in("conductor_id", fichas),
+      (f) => f.match_id === m.matchId
+    ),
+    filas(
+      "plazas en coches de otros eventos",
+      db.from("car_seats").select("car_id, match_id").in("player_id", fichas),
+      (f) => f.match_id === m.matchId
+    ),
+    filas(
+      "tableros en otras convocatorias",
+      db.from("lineup_boards").select("id, lineup_id").in("player_id", fichas),
+      (f) => convocatoriaEnsayo.has(f.lineup_id)
+    ),
+    filas(
+      "capitanías de otros equipos",
+      db.from("team_captains").select("team_id").in("player_id", fichas),
+      (f) => f.team_id === m.teamId
+    ),
+    filas(
+      "filas en otros órdenes de fuerza",
+      db.from("force_order").select("id").in("player_id", fichas),
+      (f) => ordenEnsayo.has(f.id)
+    ),
+    cuenta("solicitudes de vinculación", db.from("link_requests").select("id", contarTodo).in("player_id", fichas)),
+  ]);
+  return usos.filter(([, n]) => n > 0);
+}
+
 async function quitar() {
   const m = leerManifiesto();
   if (!m) {
@@ -355,6 +467,28 @@ async function quitar() {
   const usuarios = cuentas.map((c) => c.userId).filter(Boolean);
   const jornadas = m.matchId ? [m.matchId] : [];
   const fallos = [];
+
+  // ANTES DE BORRAR NADA: si las fichas se usaron fuera del ensayo, se para.
+  const usos = await usosFueraDelEnsayo(m);
+  if (usos.length) {
+    console.log("Las fichas de prueba se han usado FUERA del ensayo:");
+    for (const [que, n] of usos) console.log(`  - ${que}: ${n}`);
+    if (!ARGUMENTOS.has("--forzar")) {
+      console.log(
+        [
+          "",
+          "NO SE HA BORRADO NADA. Borrar las fichas se llevaría todo eso por delante (en",
+          "cascada), y ahí puede haber socios de verdad. Mira de qué se trata y, si estás",
+          "seguro de que se puede borrar, lánzalo así:",
+          "  node scripts/ensayo-interclubs.mjs quitar --forzar",
+          `El manifiesto (${MANIFIESTO}) se queda.`,
+        ].join("\n")
+      );
+      process.exitCode = 1;
+      return;
+    }
+    console.log("Con --forzar: se borra igual.\n");
+  }
 
   /** Un paso de borrado. Que no haya filas no es un fallo: ya estaban borradas. */
   const paso = async (que, promesa) => {
@@ -369,10 +503,9 @@ async function quitar() {
 
   // Lo que se hizo con la jornada y con las fichas durante el ensayo, de lo de abajo
   // arriba (las claves ajenas ya borran en cascada; esto lo hace explícito y en orden).
+  // Coches y plazas: SOLO los de la jornada de ensayo (los de otros eventos, ver arriba).
   if (jornadas.length) await paso("plazas de coche de la jornada", db.from("car_seats").delete().in("match_id", jornadas));
-  if (fichas.length) await paso("plazas de coche de las fichas", db.from("car_seats").delete().in("player_id", fichas));
   if (jornadas.length) await paso("coches de la jornada", db.from("cars").delete().in("match_id", jornadas));
-  if (fichas.length) await paso("coches de las fichas", db.from("cars").delete().in("conductor_id", fichas));
   if (jornadas.length) await paso("disponibilidad de la jornada", db.from("availability").delete().in("match_id", jornadas));
   if (fichas.length) await paso("disponibilidad de las fichas", db.from("availability").delete().in("player_id", fichas));
 
@@ -429,7 +562,7 @@ async function quitar() {
 const orden = process.argv[2];
 const acciones = { crear, estado, quitar };
 if (!acciones[orden]) {
-  console.log("Uso: node scripts/ensayo-interclubs.mjs crear | estado | quitar");
+  console.log("Uso: node scripts/ensayo-interclubs.mjs crear --desplegado | estado | quitar [--forzar]");
   process.exit(1);
 }
 try {

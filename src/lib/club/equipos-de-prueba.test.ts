@@ -61,7 +61,9 @@ describe("equiposDePruebaDeLectura (lo que dice la base)", () => {
   it("ANTES DE LA 0055 (falta la columna): ninguno de prueba, que es lo que hay", () => {
     const sinColumna = { code: "42703", message: "column teams.de_prueba does not exist" };
     expect(equiposDePruebaDeLectura(null, sinColumna)?.size).toBe(0);
-    expect(equiposDePruebaDeLectura(null, { code: "PGRST204", message: "x" })?.size).toBe(0);
+    expect(
+      equiposDePruebaDeLectura(null, { code: "PGRST204", message: "Could not find the 'de_prueba' column" })?.size
+    ).toBe(0);
     expect(
       equiposDePruebaDeLectura(null, { message: "Could not find the 'de_prueba' column of 'teams' in the schema cache" })?.size
     ).toBe(0);
@@ -75,9 +77,16 @@ describe("equiposDePruebaDeLectura (lo que dice la base)", () => {
 
 describe("faltaLaColumna", () => {
   it("solo el error de columna inexistente cuenta", () => {
-    expect(faltaLaColumna({ code: "42703" })).toBe(true);
+    expect(faltaLaColumna({ code: "42703", message: "column teams.de_prueba does not exist" })).toBe(true);
     expect(faltaLaColumna({ code: "42P01", message: "relation does not exist" })).toBe(false);
     expect(faltaLaColumna(null)).toBe(false);
+  });
+
+  it("un 42703 de OTRA columna no es la 0055 sin aplicar: no se sabe (null)", () => {
+    const otra = { code: "42703", message: "column teams.nombre_corto does not exist" };
+    expect(faltaLaColumna(otra)).toBe(false);
+    expect(faltaLaColumna({ code: "42703" })).toBe(false);
+    expect(equiposDePruebaDeLectura(null, otra)).toBeNull();
   });
 });
 
