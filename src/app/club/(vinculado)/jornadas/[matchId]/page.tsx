@@ -14,7 +14,12 @@ import { ChipTablero } from "@/components/ui/ChipTablero";
 import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { ResultadosEditor, type BoardParaEditar } from "./ResultadosEditor";
 import { Contenedor } from "@/components/ui/Contenedor";
-import { nombreDeFila } from "@/lib/club/nombre-socio";
+import { nombreDeFila, nombreVisible } from "@/lib/club/nombre-socio";
+import { BloqueCoches, type CocheVista } from "@/components/club/BloqueCoches";
+import { participantesDeJornada, puedeUsarCochesDeJornada } from "@/lib/coches/jornada";
+import { plazasLibres } from "@/lib/torneos/coches";
+import { enlaceMapa } from "@/lib/jornadas/sede";
+import { EditorSede } from "./EditorSede";
 
 type BoardFila = {
   id: string;
@@ -167,8 +172,20 @@ export default async function JornadaPage({
 
   const equipoNombre = (match.teams as unknown as { nombre: string } | null)?.nombre ?? "Equipo";
 
-  const [{ data: lineup }, { data: acta }, tieneCapitania, admin, sesion] =
-    await Promise.all([
+  // Coches: solo en jornadas FUERA y sin jugar (Interclubs 2027, punto 17). En casa o ya
+  // jugada no se leen ni se pintan.
+  const hayCoches = !match.es_local && match.estado !== "jugado";
+
+  const [
+    { data: lineup },
+    { data: acta },
+    tieneCapitania,
+    admin,
+    sesion,
+    { data: coches },
+    { data: asientos },
+    { data: capitanes },
+  ] = await Promise.all([
       supabase
         .from("lineups")
         .select("id, lineup_boards(id, tablero, player_id, players(nombre, apodo))")
@@ -185,6 +202,19 @@ export default async function JornadaPage({
       esCapitanDeMatch(matchId),
       sesionActual().then((s) => s?.esAdmin ?? false),
       sesionActual(),
+      hayCoches
+        ? supabase
+            .from("cars")
+            .select("id, conductor_id, plazas, hora_salida, punto_salida, notas")
+            .eq("match_id", matchId)
+            .order("created_at")
+        : Promise.resolve({ data: [] }),
+      hayCoches
+        ? supabase.from("car_seats").select("car_id, player_id").eq("match_id", matchId)
+        : Promise.resolve({ data: [] }),
+      hayCoches
+        ? supabase.from("team_captains").select("player_id").eq("team_id", match.team_id)
+        : Promise.resolve({ data: [] }),
     ]);
   const puedeGestionar = tieneCapitania || admin;
   const filasActa = (acta ?? []) as unknown as ActaFila[];
@@ -242,6 +272,63 @@ export default async function JornadaPage({
     minute: "2-digit",
   });
 
+  // --- Coches (solo fuera y sin jugar) --------------------------------------------
+  // Quién puede ofrecer coche o coger plaza: convocados de la PUBLICADA y capitanes
+  // (`puedeUsarCochesDeJornada`, la misma regla que comprueba la acción). Los demás socios
+  // ven los coches en SOLO LECTURA y solo si hay alguno (un "nadie ha ofrecido coche" a
+  // quien no puede ofrecerlo es ruido); quien va en un coche siempre puede bajarse.
+  const yo = sesion?.playerId ?? null;
+  const reglasJornada = {
+    esLocal: match.es_local as boolean,
+    estado: match.estado as string,
+    convocados: lineup ? boards.map((b) => b.player_id) : null,
+    capitanes: ((capitanes ?? []) as { player_id: string }[]).map((c) => c.player_id),
+  };
+  const puedoUsarCoches = puedeUsarCochesDeJornada(yo, reglasJornada).puede;
+  const listaCoches = (coches ?? []) as {
+    id: string;
+    conductor_id: string;
+    plazas: number;
+    hora_salida: string | null;
+    punto_salida: string | null;
+    notas: string | null;
+  }[];
+  const listaAsientos = ((asientos ?? []) as { car_id: string; player_id: string }[]).map((a) => ({
+    cocheId: a.car_id,
+    playerId: a.player_id,
+  }));
+  const idsEnCoches = [
+    ...new Set([...listaCoches.map((c) => c.conductor_id), ...listaAsientos.map((a) => a.playerId)]),
+  ];
+  const { data: gente } =
+    idsEnCoches.length > 0
+      ? await supabase.from("players").select("id, nombre, apodo").in("id", idsEnCoches)
+      : { data: [] };
+  const nombrePorFicha = new Map(
+    ((gente ?? []) as { id: string; nombre: string; apodo: string | null }[]).map((j) => [
+      j.id,
+      nombreVisible(j),
+    ])
+  );
+  const miAsiento = listaAsientos.find((a) => a.playerId === yo);
+  const conduzco = listaCoches.some((c) => c.conductor_id === yo);
+  const vistaCoches: CocheVista[] = listaCoches.map((c) => ({
+    id: c.id,
+    conductorNombre: nombrePorFicha.get(c.conductor_id) ?? "Socio",
+    esMiCoche: c.conductor_id === yo,
+    plazas: c.plazas,
+    libres: plazasLibres({ id: c.id, conductorId: c.conductor_id, plazas: c.plazas }, listaAsientos),
+    horaSalida: c.hora_salida,
+    puntoSalida: c.punto_salida,
+    notas: c.notas,
+    pasajeros: listaAsientos
+      .filter((a) => a.cocheId === c.id)
+      .map((a) => nombrePorFicha.get(a.playerId) ?? "Socio"),
+    voyEnEste: miAsiento?.cocheId === c.id,
+  }));
+  const mostrarCoches = hayCoches && (puedoUsarCoches || vistaCoches.length > 0);
+  const participantes = participantesDeJornada(reglasJornada).length;
+
   const boardsParaEditor: BoardParaEditar[] = boards.map((b) => ({
     lineupBoardId: b.id,
     tablero: b.tablero,
@@ -295,12 +382,28 @@ export default async function JornadaPage({
           </div>
           <p className="mt-2 text-center text-sm text-tinta-suave">
             {match.es_local ? "En casa" : "Fuera"}
-            {match.sede ? ` · ${match.sede}` : ""}
             {marcador?.parcial
               ? ` · Parcial, ${marcadorDeLaFuente.completos} de ${marcadorDeLaFuente.total} tableros`
               : ""}
           </p>
+          {/* La sede, con enlace a Google Maps (búsqueda): en el móvil abre la app de
+              mapas. Puede escribirla a mano el capitán o un admin (`EditorSede`). */}
+          {match.sede && (
+            <p className="mt-1 text-center text-sm">
+              <a
+                href={enlaceMapa(match.sede)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-acento-texto underline underline-offset-2"
+              >
+                📍 {match.sede}
+                <span className="sr-only"> (abre el mapa en otra pestaña)</span>
+              </a>
+            </p>
+          )}
         </Tarjeta>
+
+        {puedeGestionar && <EditorSede matchId={match.id} sede={match.sede} />}
 
         {match.estado === "jugado" && !marcador && (
           <Banner tipo="ok">Jornada jugada.</Banner>
@@ -354,6 +457,26 @@ export default async function JornadaPage({
               );
             })}
           </section>
+        )}
+
+        {mostrarCoches && (
+          <BloqueCoches
+            evento={{ tipo: "jornada", id: match.id }}
+            coches={vistaCoches}
+            nota={
+              puedoUsarCoches
+                ? `Para los convocados y el capitán (${participantes} ${
+                    participantes === 1 ? "persona" : "personas"
+                  }). Al ofrecer coche, se avisa a los convocados.`
+                : "Pueden ofrecer coche y apuntarse los convocados y el capitán."
+            }
+            // Mismas condiciones que la acción `ofrecerCoche`: participante, y sin
+            // conducir ni viajar ya en otro coche.
+            puedoOfrecer={puedoUsarCoches && !conduzco && !miAsiento}
+            puedoApuntarme={puedoUsarCoches}
+            voyDePasajero={!!miAsiento}
+            conduzco={conduzco}
+          />
         )}
 
         {boards.length > 0 && puedeGestionar && (

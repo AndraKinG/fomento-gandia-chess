@@ -6,6 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin } from "@/lib/auth/es-admin";
 import { esCapitanDeMatch } from "@/lib/auth/es-capitan";
 import { calcularMarcador, type Marcador } from "@/lib/marcador";
+import { sesionVerificada } from "@/lib/auth/sesion";
+import { leerSede } from "@/lib/jornadas/sede";
 
 // SOLO SERVIDOR: action de resultados (Task 7, Fase 1C). Re-verifica el
 // permiso ANTES de tocar BD (capitán del equipo de la jornada o admin), igual
@@ -138,4 +140,44 @@ export async function guardarResultado(
   revalidatePath("/");
 
   return { ok: true, marcador, jugado: completo, guardado: true };
+}
+
+/**
+ * Escribe (o quita, con texto vacío) la SEDE de una jornada: dónde se juega, para cuando
+ * la FACV no la trae (Interclubs 2027, punto 17). La pantalla la pinta con un enlace a
+ * Google Maps.
+ *
+ * Quién: el capitán del equipo de la jornada o un admin, comprobado aquí con la sesión
+ * VERIFICADA (`sesionVerificada()`: esto escribe) antes de tocar nada.
+ *
+ * Con el cliente de USUARIO, no con el admin: la RLS de la 0004 ya deja al capitán
+ * ("matches edita capitan") y al admin actualizar la jornada, y el blindaje de la 0027
+ * (`blindar_matches`) deja cambiar `sede` (bloquea marcador, estado jugado→pendiente y
+ * la identidad: equipo, ronda, rival, local). No hace falta saltárselo, así que no se
+ * salta. La sincronización del calendario FACV no escribe `sede`: lo puesto a mano se queda.
+ */
+export async function guardarSede(matchId: string, texto: string): Promise<{ error?: string }> {
+  const leida = leerSede(texto);
+  if ("error" in leida) return { error: leida.error };
+
+  const sesion = await sesionVerificada();
+  if (!sesion) return { error: "No autorizado" };
+  if (!sesion.esAdmin && !(await esCapitanDeMatch(matchId))) {
+    return { error: "Solo el capitán del equipo o un admin pueden cambiar la sede." };
+  }
+
+  const supabase = await createServerSupabase();
+  const { data, error } = await supabase
+    .from("matches")
+    .update({ sede: leida.sede })
+    .eq("id", matchId)
+    .select("id, team_id");
+  if (error) return { error: error.message };
+  // 0 filas: la jornada no existe o la RLS no ha dejado (no debería, tras la comprobación).
+  if (!data || data.length === 0) return { error: "No se pudo guardar la sede. Recarga la página." };
+
+  revalidatePath(`/club/jornadas/${matchId}`);
+  revalidatePath(`/club/equipos/${data[0].team_id as string}`);
+  revalidatePath("/club");
+  return {};
 }

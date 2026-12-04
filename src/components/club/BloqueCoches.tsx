@@ -12,7 +12,7 @@ import {
   bajarseDeCoche,
   borrarCoche,
   ofrecerCoche,
-} from "./actions";
+} from "@/app/club/(vinculado)/coches/actions";
 
 export type CocheVista = {
   id: string;
@@ -29,13 +29,18 @@ export type CocheVista = {
 };
 
 /**
- * Coches de un evento: hoy un torneo de fuera; el `evento` deja la puerta abierta a las
- * jornadas de Interclubs fuera de casa (las acciones aún las rechazan).
+ * Coches de un evento: un torneo de fuera o una jornada de Interclubs fuera de casa.
+ *
+ * Vive en `components` y no junto a una pantalla porque lo usan las dos (la del torneo y
+ * la de la jornada). Lo que se puede hacer lo decide el servidor (props); la acción lo
+ * vuelve a comprobar.
  */
 export function BloqueCoches({
   evento,
   coches,
   puedoOfrecer,
+  puedoApuntarme = true,
+  nota,
   voyDePasajero,
   conduzco,
 }: {
@@ -43,6 +48,10 @@ export function BloqueCoches({
   coches: CocheVista[];
   /** El servidor ya ha decidido si puede: va al evento y no conduce ni viaja. */
   puedoOfrecer: boolean;
+  /** false = lo ve en solo lectura (jornada: ni convocado ni capitán). Bajarse, siempre. */
+  puedoApuntarme?: boolean;
+  /** Una línea bajo el título: quién puede usar estos coches. */
+  nota?: string;
   /** Viaja como pasajero en algún coche de este evento. */
   voyDePasajero: boolean;
   /** Lleva su propio coche a este evento. */
@@ -72,6 +81,8 @@ export function BloqueCoches({
         Coches
       </h2>
 
+      {nota && <p className="px-1 text-sm text-tinta-suave">{nota}</p>}
+
       {error && <Banner tipo="error">{error}</Banner>}
 
       {coches.length === 0 && (
@@ -83,7 +94,11 @@ export function BloqueCoches({
       )}
 
       {coches.map((c) => {
-        const botones = botonesDeCoche(c, { voyDePasajero, conduzco });
+        const botones = botonesDeCoche(c, {
+          voyDePasajero,
+          conduzco,
+          puedeApuntarse: puedoApuntarme,
+        });
         return (
           <Tarjeta key={c.id} destacada={c.esMiCoche || c.voyEnEste}>
             <div className="flex items-start justify-between gap-3">

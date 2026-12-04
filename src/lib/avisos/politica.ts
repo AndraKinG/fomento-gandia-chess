@@ -20,6 +20,7 @@ export type TipoAviso =
   | "mote_resuelto"
   | "coche_plaza_libre"
   | "coche_sin_plaza"
+  | "coche_jornada"
   | "reto_aceptado"
   | "alta_socio"
   | "vinculacion"
@@ -52,6 +53,10 @@ export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
   mote_resuelto: "gestion",
   coche_plaza_libre: "torneos",
   coche_sin_plaza: "torneos",
+  // Coches de las jornadas de Interclubs fuera de casa (Interclubs 2027): "X lleva coche
+  // a <jornada>" y los cambios de plaza de esos coches. En Interclubs y no en Torneos
+  // (decisión de la spec): es de la jornada que juegas, no de un torneo.
+  coche_jornada: "interclubs",
   reto_aceptado: "partidas",
   alta_socio: "gestion",
   vinculacion: "gestion",

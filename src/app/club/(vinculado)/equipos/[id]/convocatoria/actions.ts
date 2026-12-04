@@ -17,6 +17,7 @@ import { colorDeTablero } from "@/lib/validador/colores";
 import { avisar } from "@/lib/avisos/enviar";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import { registrarError } from "@/lib/errores/registrar";
+import { liberarCochesTrasPublicar } from "@/lib/coches/servidor";
 
 // SOLO SERVIDOR: server actions de convocatoria (Task 5, Fase 1C). Cada
 // action re-verifica el permiso ANTES de tocar BD (capitán del equipo de la
@@ -414,6 +415,13 @@ export async function publicarConvocatoria(
     match,
     matchId
   );
+
+  // 5. Coches de la jornada (Interclubs 2027): quien ya no es convocado ni capitán pierde
+  // su plaza y se avisa al conductor (`limpiezaTrasPublicar`). Con el cliente admin DENTRO
+  // de esa función, porque la RLS de la 0010 no deja al capitán borrar el asiento de otro;
+  // se llega aquí solo tras `puedeGestionar` (capitán de esta jornada o admin) y con la
+  // publicación ya confirmada. Nunca hace fallar la publicación.
+  await liberarCochesTrasPublicar(matchId);
 
   revalidarJornada(match.teamId, matchId);
   return { ok: true, notificados };

@@ -7,7 +7,7 @@ import { Banner } from "@/components/ui/Banner";
 import { estaEnCurso, formatearRangoFechas, haTerminado } from "@/lib/torneos/fechas";
 import { plazasLibres, resumenTransporte, type Estado } from "@/lib/torneos/coches";
 import { SelectorAsistencia } from "../SelectorAsistencia";
-import { BloqueCoches, type CocheVista } from "../BloqueCoches";
+import { BloqueCoches, type CocheVista } from "@/components/club/BloqueCoches";
 import { BorrarTorneo } from "../BorrarTorneo";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { nombreVisible } from "@/lib/club/nombre-socio";

@@ -373,4 +373,17 @@ describe("botonesDeCoche (qué ve cada uno en la tarjeta de un coche)", () => {
       botonesDeCoche({ ...ajeno, esMiCoche: true }, { voyDePasajero: false, conduzco: true })
     ).toEqual({ bajarme: false, meApunto: false, quitar: true });
   });
+
+  it("quien no puede apuntarse (jornada: ni convocado ni capitán) no ve 'Me apunto', pero sí puede bajarse", () => {
+    expect(
+      botonesDeCoche(ajeno, { voyDePasajero: false, conduzco: false, puedeApuntarse: false })
+        .meApunto
+    ).toBe(false);
+    expect(
+      botonesDeCoche(
+        { ...ajeno, voyEnEste: true },
+        { voyDePasajero: true, conduzco: false, puedeApuntarse: false }
+      ).bajarme
+    ).toBe(true);
+  });
 });

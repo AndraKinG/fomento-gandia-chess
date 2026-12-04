@@ -48,15 +48,26 @@ export type Cambio =
   | { tipo: "borrar_coche"; cocheId: string };
 
 export type Aviso =
-  // `motivo` distingue los dos textos: quien se BAJA del coche sigue yendo al
+  // `motivo` distingue los textos: quien se BAJA del coche sigue yendo al
   // torneo ("ya no va en tu coche a..."); quien dice que no va, no ("ya no va a...").
+  // `no_convocado` solo sale en las jornadas de Interclubs: el capitán lo ha quitado de
+  // la convocatoria y su plaza se libera sola (`limpiezaTrasPublicar`).
   | {
       tipo: "plaza_liberada";
       destinatarioId: string;
       pasajeroId: string;
-      motivo: "se_baja" | "no_va";
+      motivo: "se_baja" | "no_va" | "no_convocado";
     }
-  | { tipo: "te_quedas_sin_coche"; destinatarioId: string; cocheId: string };
+  | { tipo: "te_quedas_sin_coche"; destinatarioId: string; cocheId: string }
+  // Solo jornadas: el CONDUCTOR ha salido de la convocatoria. `cocheQuitado` dice si su
+  // coche se ha quitado (iba vacío) o sigue en pie con `pasajeros` dentro.
+  | {
+      tipo: "conductor_fuera";
+      destinatarioId: string;
+      cocheId: string;
+      pasajeros: number;
+      cocheQuitado: boolean;
+    };
 
 export type Efectos = { cambios: Cambio[]; avisos: Aviso[] };
 
@@ -116,15 +127,23 @@ export function puedeApuntarse(
  *
  * "Me apunto" solo para quien no va en ningún coche NI conduce uno: un conductor no
  * puede ser pasajero de otro (`es_conductor_de_otro`), así que enseñárselo era
- * ofrecerle un botón que siempre falla.
+ * ofrecerle un botón que siempre falla. Tampoco para quien no puede apuntarse a ese
+ * evento (`puedeApuntarse: false`); "Bajarme" y "Quitar" se ven SIEMPRE que toquen:
+ * salir de un coche se puede siempre.
  */
 export function botonesDeCoche(
   coche: { esMiCoche: boolean; voyEnEste: boolean; libres: number },
-  yo: { voyDePasajero: boolean; conduzco: boolean }
+  yo: {
+    voyDePasajero: boolean;
+    conduzco: boolean;
+    /** false = lo ve en solo lectura (jornadas: ni convocado ni capitán). Por defecto, sí. */
+    puedeApuntarse?: boolean;
+  }
 ): { bajarme: boolean; meApunto: boolean; quitar: boolean } {
   return {
     bajarme: coche.voyEnEste,
     meApunto:
+      yo.puedeApuntarse !== false &&
       !coche.voyEnEste &&
       !coche.esMiCoche &&
       !yo.voyDePasajero &&

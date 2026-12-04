@@ -60,6 +60,8 @@ describe("la guía cubre la app", () => {
   const DONDE_SALE: Record<string, string | null> = {
     admin: "admin",
     avisos: "avisos",
+    // Solo las acciones de coches, comunes a torneos y jornadas: no es una pantalla.
+    coches: null,
     disponibilidad: "interclubs",
     equipos: "interclubs",
     jornadas: "interclubs",

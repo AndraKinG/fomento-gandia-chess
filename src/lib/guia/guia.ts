@@ -57,10 +57,11 @@ export const GUIA: readonly SeccionGuia[] = [
       // oficial es el FIDE— y la ordenación por ELO se fue con la lista de socios.
       "El orden de fuerza que manda en las convocatorias",
       "Compartir una jornada por WhatsApp con la fecha y la sede",
+      "Cuadrar los coches para las jornadas fuera, entre los convocados y el capitán",
       "Temporadas pasadas, con el desplegable de arriba",
       // El rango de capitán no tiene sección propia (la escala de rangos es
       // jugador/junta/admin): se cuenta aquí, que es donde lo usa (2026-12-01).
-      "Si eres capitán: la convocatoria, con aviso si incumple el reglamento, y el acta tablero a tablero",
+      "Si eres capitán: la convocatoria, con aviso si incumple el reglamento, el acta tablero a tablero y la sede de la jornada",
     ],
   },
   {

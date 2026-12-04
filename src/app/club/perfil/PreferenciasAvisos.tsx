@@ -10,7 +10,7 @@ const ETIQUETAS: Record<GrupoAviso, { titulo: string; detalle: string }> = {
   interclubs: {
     titulo: "Interclubs",
     detalle:
-      "Disponibilidad y sus recordatorios. La convocatoria avisa siempre, aunque apagues esto: si el capitán te alinea, te enteras.",
+      "Disponibilidad, sus recordatorios y los coches para las jornadas fuera de casa. La convocatoria avisa siempre, aunque apagues esto: si el capitán te alinea, te enteras.",
   },
   torneos: {
     titulo: "Torneos",
