@@ -30,7 +30,7 @@ import { avisosBajasEnOrden } from "@/lib/import/bajas-en-orden";
  * sincroniza con `force_order` de la temporada activa.
  * Acción de servidor gateada por sesión admin.
  */
-export async function sincronizarOrdenFuerzaFACV(): Promise<{
+export async function sincronizarOrdenFuerzaFACV(importarAunqueParezcaViejo = false): Promise<{
   creados: number;
   actualizados: number;
   avisos?: string[];
@@ -40,7 +40,12 @@ export async function sincronizarOrdenFuerzaFACV(): Promise<{
   if (!(await esAdmin())) {
     return { creados: 0, actualizados: 0, error: "Solo el admin puede hacer esto" };
   }
-  const resultado = await sincronizarOrdenFuerzaFACVCore();
+  // La casilla "Importar aunque se parezca…": solo un booleano de verdad cuenta (a una
+  // acción se la puede llamar a mano con cualquier cosa), y solo vale aquí, con el admin
+  // ya comprobado arriba. El cron no pasa por esta acción.
+  const resultado = await sincronizarOrdenFuerzaFACVCore({
+    importarAunqueParezcaViejo: importarAunqueParezcaViejo === true,
+  });
   if (!resultado.error) revalidatePath("/club/admin/orden-fuerza");
   return resultado;
 }

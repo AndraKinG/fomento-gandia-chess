@@ -91,9 +91,10 @@ export default async function OrdenFuerzaPage({
     redirect(`/club/admin/orden-fuerza?${params.toString()}`);
   }
 
-  async function accionSincronizar() {
+  async function accionSincronizar(formData: FormData) {
     "use server";
-    const resultado = await sincronizarOrdenFuerzaFACV();
+    // Desmarcada por defecto; la acción vuelve a comprobar que es el admin.
+    const resultado = await sincronizarOrdenFuerzaFACV(formData.get("importar_aunque_viejo") === "on");
     const params = new URLSearchParams({
       msg: resultado.error
         ?? (resultado.ordenDeOtraTemporada
@@ -155,12 +156,21 @@ export default async function OrdenFuerzaPage({
             a diferencia de fide.com sí se puede descargar desde Vercel). El cron del
             domingo y el del lunes hacen las dos; los botones son para no esperar. */}
         <div className="grid gap-2 sm:grid-cols-2">
-          <form action={accionSincronizar}>
+          <form action={accionSincronizar} className="space-y-2">
             {/* Esto descarga y parsea una página de la FACV: los segundos que tarda
                 tienen que verse, o parece que el botón no ha hecho nada. */}
             <BotonAccion trabajando="Consultando la web de la FACV…" className="w-full">
               Sincronizar con la FACV
             </BotonAccion>
+            {/* La salida para un orden nuevo que se parezca mucho al viejo: solo para esta
+                pulsación; el cron nunca se salta la comprobación. */}
+            <label className="flex items-start gap-2 text-xs text-tinta-suave">
+              <input type="checkbox" name="importar_aunque_viejo" className="mt-0.5" />
+              <span>
+                Importar aunque se parezca al de la temporada pasada (solo si la FACV ya ha
+                publicado el orden nuevo)
+              </span>
+            </label>
           </form>
           <form action={accionEloActual}>
             <BotonAccion

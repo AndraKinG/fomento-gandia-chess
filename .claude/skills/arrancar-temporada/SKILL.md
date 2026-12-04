@@ -100,6 +100,12 @@ activa con el orden vacío**:
   **"Sincronizar con la FACV"** en la misma página (ELO de los socios). Si vuelve a decir
   "La FACV aún enseña el orden de la temporada pasada; no se ha importado nada", la FACV
   todavía no lo ha publicado: probar más tarde.
+- **Si la FACV YA ha publicado el orden nuevo** (se ve en su web) y la app sigue diciendo
+  que es el de la temporada pasada: es que se parece mucho (90 % o más de la gente en el
+  mismo número). Marcar la casilla **"Importar aunque se parezca al de la temporada
+  pasada"** debajo de "Sincronizar con la FACV" y pulsar el botón. Solo vale para esa
+  pulsación; el cron nunca se salta la comprobación. No marcarla "por si acaso": si la
+  FACV aún enseña el viejo, lo metería en la temporada nueva.
 
 No hay que deshacer nada ni borrar filas a mano.
 

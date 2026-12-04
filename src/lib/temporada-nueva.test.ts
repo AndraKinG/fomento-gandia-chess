@@ -4,11 +4,14 @@ import {
   AVISO_TEMPORADA_SIN_ORDEN,
   esOrdenDeOtraTemporada,
   filasDeVerdad,
+  MIN_FILAS_ORDEN_VIEJO,
+  PARECIDO_ORDEN_VIEJO,
   mismoOrden,
   nombreConfirmado,
   peticionRepetida,
   validarTemporadaNueva,
 } from "./temporada-nueva";
+import { BIS_MANUAL_DESDE } from "@/lib/elo/colocar-ficha";
 
 describe("validarTemporadaNueva", () => {
   it("acepta nombre, id y fecha, y limpia los espacios del nombre", () => {
@@ -128,39 +131,64 @@ describe("filasDeVerdad", () => {
 });
 
 describe("esOrdenDeOtraTemporada", () => {
-  const ordenDe2026 = [
-    { player_id: "a", numero: 1, bis_index: 0 },
-    { player_id: "b", numero: 2, bis_index: 0 },
-  ];
-  const ordenDe2025 = [
-    { player_id: "x", numero: 1, bis_index: 0 },
-    { player_id: "a", numero: 2, bis_index: 0 },
-  ];
+  /** Un orden de `n` filas: p1 en el 1, p2 en el 2... */
+  const orden = (n: number, prefijo = "p") =>
+    Array.from({ length: n }, (_, i) => ({ player_id: `${prefijo}${i + 1}`, numero: i + 1, bis_index: 0 }));
+  const de2026 = orden(40);
 
-  it("la FACV enseña el de la temporada pasada: sí", () => {
-    expect(esOrdenDeOtraTemporada([...ordenDe2026].reverse(), [ordenDe2026, ordenDe2025])).toBe(true);
+  it("la FACV enseña el de la temporada pasada, igual y en otro orden de filas: viejo", () => {
+    expect(esOrdenDeOtraTemporada([...de2026].reverse(), [de2026])).toBe(true);
   });
 
   it("vale con cualquiera de las anteriores, no solo la última", () => {
-    expect(esOrdenDeOtraTemporada(ordenDe2025, [ordenDe2026, ordenDe2025])).toBe(true);
+    expect(esOrdenDeOtraTemporada(de2026, [orden(12, "x"), de2026])).toBe(true);
   });
 
-  it("un orden nuevo (alguien cambia de número): no", () => {
-    expect(
-      esOrdenDeOtraTemporada(
-        [
-          { player_id: "b", numero: 1, bis_index: 0 },
-          { player_id: "a", numero: 2, bis_index: 0 },
-        ],
-        [ordenDe2026, ordenDe2025]
-      )
-    ).toBe(false);
+  it("la temporada vieja tiene además una ficha manual (bis de la franja manual): sigue siendo viejo", () => {
+    const conManual = [...de2026, { player_id: "manual", numero: 7, bis_index: BIS_MANUAL_DESDE }];
+    expect(esOrdenDeOtraTemporada(de2026, [conManual])).toBe(true);
+  });
+
+  it("la FACV quitó luego una fila de la temporada vieja (la página tiene una menos): viejo", () => {
+    expect(esOrdenDeOtraTemporada(de2026.slice(1), [de2026])).toBe(true);
+  });
+
+  it("una fila de la página cayó en una ficha recién creada: sigue siendo viejo", () => {
+    const conNueva = [...de2026.slice(0, 39), { player_id: "recien-creada", numero: 40, bis_index: 0 }];
+    expect(esOrdenDeOtraTemporada(conNueva, [de2026])).toBe(true);
+  });
+
+  it("un orden nuevo de verdad (la FACV renumera: casi todos cambian de número) NO es viejo", () => {
+    // Un puesto arriba para todos y dos altas: ninguna fila coincide en (número, bis, ficha).
+    const nuevo = [
+      { player_id: "alta1", numero: 1, bis_index: 0 },
+      ...de2026.slice(0, 38).map((f) => ({ ...f, numero: f.numero + 1 })),
+      { player_id: "alta2", numero: 40, bis_index: 0 },
+    ];
+    expect(esOrdenDeOtraTemporada(nuevo, [de2026])).toBe(false);
+  });
+
+  it("por debajo del 90 % de coincidencias no es viejo", () => {
+    // 34 de 40 iguales (85 %): las 6 últimas se dan la vuelta (ninguna se queda en su sitio).
+    const mezclado = de2026.map((f, i) =>
+      i < 34 ? f : { ...f, player_id: de2026[39 - (i - 34)].player_id }
+    );
+    expect(esOrdenDeOtraTemporada(mezclado, [de2026])).toBe(false);
+  });
+
+  it(`con menos de ${MIN_FILAS_ORDEN_VIEJO} filas en la página no se decide nada: no es viejo`, () => {
+    const corto = orden(MIN_FILAS_ORDEN_VIEJO - 1);
+    expect(esOrdenDeOtraTemporada(corto, [corto])).toBe(false);
   });
 
   it("sin temporadas anteriores, o con órdenes vacíos: no", () => {
-    expect(esOrdenDeOtraTemporada(ordenDe2026, [])).toBe(false);
-    expect(esOrdenDeOtraTemporada(ordenDe2026, [[]])).toBe(false);
+    expect(esOrdenDeOtraTemporada(de2026, [])).toBe(false);
+    expect(esOrdenDeOtraTemporada(de2026, [[]])).toBe(false);
     expect(esOrdenDeOtraTemporada([], [[]])).toBe(false);
+  });
+
+  it(`el umbral es el ${PARECIDO_ORDEN_VIEJO * 100} %`, () => {
+    expect(PARECIDO_ORDEN_VIEJO).toBe(0.9);
   });
 });
 

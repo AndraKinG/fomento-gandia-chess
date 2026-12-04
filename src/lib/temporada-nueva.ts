@@ -7,6 +7,8 @@
  * el botón).
  */
 
+import { BIS_MANUAL_DESDE } from "@/lib/elo/colocar-ficha";
+
 const LARGO_MINIMO = 3;
 const LARGO_MAXIMO = 80;
 const FECHA_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -121,8 +123,16 @@ export function filasDeVerdad(
 }
 
 /**
- * ¿Es lo que enseña la FACV el orden de alguna temporada anterior? (`mismoOrden` contra
- * cada una.)
+ * Con menos filas que esto en la página de la FACV no se decide que sea un orden viejo:
+ * con muy pocas, el 90 % sale por casualidad (y el orden real tiene unas 45).
+ */
+export const MIN_FILAS_ORDEN_VIEJO = 10;
+
+/** Proporción de filas de la página que tienen que coincidir con una temporada vieja. */
+export const PARECIDO_ORDEN_VIEJO = 0.9;
+
+/**
+ * ¿Es lo que enseña la FACV el orden de alguna temporada anterior?
  *
  * LA REGLA (revisión final del Interclubs 2027): si lo es, NO SE IMPORTA NADA. La FACV
  * publica el calendario el 4 de enero y los órdenes el 5; abriendo la temporada el 4 se
@@ -130,19 +140,43 @@ export function filasDeVerdad(
  * quedaba con su número para siempre y el que llegaba a ese número chocaba (23505) cada
  * semana. Se mira contra TODAS las anteriores que se pasen, no solo la última: una
  * temporada de pruebas vacía en medio no debe tapar la de verdad.
+ *
+ * TOLERANTE, NO IGUALDAD EXACTA (segunda revisión): con `mismoOrden` bastaba una fila de
+ * más o de menos para no reconocerlo —una ficha manual metida en la temporada vieja, una
+ * fila que la FACV quitó luego, una línea de la página que cayó en una ficha recién
+ * creada— y el orden del año pasado volvía a entrar sin avisar. Ahora:
+ * - de la temporada vieja no cuentan las filas de la franja manual
+ *   (`bis_index >= BIS_MANUAL_DESDE`); las de prueba ya llegan quitadas (`filasDeVerdad`);
+ * - se compara por (número, bis, ficha);
+ * - es viejo si al menos el 90 % de las filas de la PÁGINA están igual en esa temporada
+ *   y la página tiene al menos `MIN_FILAS_ORDEN_VIEJO` filas.
+ * Es seguro porque un orden nuevo de verdad renumera: con altas, bajas y cambios de ELO
+ * casi nadie se queda en el mismo número. Si alguna vez la FACV publica uno nuevo que se
+ * parezca tanto, el admin tiene la casilla "Importar aunque se parezca…" junto al botón
+ * de sincronizar (el cron nunca se la salta).
  */
 export function esOrdenDeOtraTemporada(
   nuevo: readonly FilaOrdenFuerza[],
   anteriores: readonly (readonly FilaOrdenFuerza[])[]
 ): boolean {
-  return anteriores.some((anterior) => mismoOrden(nuevo, anterior));
+  if (nuevo.length < MIN_FILAS_ORDEN_VIEJO) return false;
+  const clave = (f: FilaOrdenFuerza) => `${f.numero}/${f.bis_index}/${f.player_id}`;
+  return anteriores.some((anterior) => {
+    const claves = new Set(
+      anterior.filter((f) => f.bis_index < BIS_MANUAL_DESDE).map(clave)
+    );
+    if (claves.size === 0) return false;
+    const iguales = nuevo.filter((f) => claves.has(clave(f))).length;
+    return iguales / nuevo.length >= PARECIDO_ORDEN_VIEJO;
+  });
 }
 
 /** Lo que dice la sincronización (botón y cron) cuando la FACV enseña un orden viejo. */
 export const AVISO_FACV_ORDEN_VIEJO =
   "La FACV aún enseña el orden de la temporada pasada; no se ha importado nada. " +
   "Cuando publique el nuevo, entrará solo con la sincronización semanal (o pulsando " +
-  "Sincronizar con la FACV).";
+  "Sincronizar con la FACV). Si ya lo ha publicado y se parece mucho al anterior, marca " +
+  "\"Importar aunque se parezca al de la temporada pasada\" junto al botón.";
 
 /** Lo que dice "Abrir temporada nueva" cuando la FACV enseña aún el orden viejo. */
 export const AVISO_TEMPORADA_SIN_ORDEN =

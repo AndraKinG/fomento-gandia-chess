@@ -27,7 +27,16 @@ import { AVISO_FACV_ORDEN_VIEJO, esOrdenDeOtraTemporada } from "@/lib/temporada-
  * NO exportar directamente desde una acción de servidor sin comprobar antes
  * que quien invoca es admin (ver `src/app/admin/orden-fuerza/actions.ts`).
  */
-export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
+export async function sincronizarOrdenFuerzaFACVCore(
+  opciones: {
+    /**
+     * Saltarse la comprobación de "orden de la temporada pasada". SOLO para el botón del
+     * admin con la casilla marcada (la FACV ya publicó y se parece mucho al anterior). El
+     * cron y "Abrir temporada" nunca lo pasan.
+     */
+    importarAunqueParezcaViejo?: boolean;
+  } = {}
+): Promise<{
   creados: number;
   actualizados: number;
   avisos?: string[];
@@ -221,7 +230,7 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
       numero: r.fila.numero,
       bis_index: r.fila.bisIndex,
     }));
-    if (esOrdenDeOtraTemporada(deLaPagina, anteriores.ordenes)) {
+    if (!opciones.importarAunqueParezcaViejo && esOrdenDeOtraTemporada(deLaPagina, anteriores.ordenes)) {
       return { creados: 0, actualizados: 0, avisos: [AVISO_FACV_ORDEN_VIEJO], ordenDeOtraTemporada: true };
     }
 
