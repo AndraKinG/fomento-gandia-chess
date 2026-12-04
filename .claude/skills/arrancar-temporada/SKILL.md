@@ -50,7 +50,7 @@ Tienen que salir las dos filas.
    pegar la URL entera**: la app saca el número sola.
 
 Ojo: la temporada 2026 era el **1428**. Si el número que encuentras es ese, es el del
-año pasado. (Si se cuela, la app lo nota: ver el paso 5.)
+año pasado. (Si se cuela, la app lo nota: ver el paso 6.)
 
 ## 2. Abrir la temporada nueva
 
