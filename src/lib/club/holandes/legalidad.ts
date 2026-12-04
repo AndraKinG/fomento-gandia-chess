@@ -46,15 +46,52 @@ export function puedeDescansar(j: JugadorHolandes): boolean {
 }
 
 /**
+ * C2 y, si se da `topeBye`, también C5 tal como lo aplica la FIDE (ver
+ * `puntosDelDescanso`): el descanso solo puede ir a quien no lo tuvo y no
+ * pasa de esa puntuación.
+ */
+export function puedeRecibirBye(j: JugadorHolandes, topeBye?: number): boolean {
+  return puedeDescansar(j) && (topeBye === undefined || j.puntos <= topeBye);
+}
+
+/**
+ * C5 (Art. 2.3.1) junto con C4 (Art. 2.2.1): la puntuación MÁS BAJA con la
+ * que alguien puede recibir el descanso dejando una ronda completa legal.
+ * Con número par no hay descanso (undefined); si nadie puede, null (no hay
+ * ronda legal).
+ *
+ * Por qué se calcula ANTES de emparejar: en el reglamento de 2026 el C5 manda
+ * en todos los grupos, no solo en el último. Cada grupo tiene que elegir sus
+ * descendentes de forma que el descanso pueda acabar en alguien de esta
+ * puntuación; si no, el candidato incumple C5 aunque cumpla C6–C21. Es como lo
+ * resuelve el ejemplo de la Comisión Técnica de la FIDE "Mastering the Dutch"
+ * (M. Held, versión 2026: "PAB-candidates pool", rondas 6, 8 y 9), y la ronda
+ * 8 de ese ejemplo solo sale así (caso fijado en holandes.test.ts). Antes se
+ * aplicaba solo en el último grupo y salían las parejas del reglamento viejo.
+ */
+export function puntosDelDescanso(
+  jugadores: JugadorHolandes[],
+  e: EntradaHolandes,
+  relajarC3: boolean
+): number | null | undefined {
+  if (jugadores.length % 2 === 0) return undefined;
+  const posibles = [...new Set(jugadores.filter(puedeDescansar).map((j) => j.puntos))].sort((a, b) => a - b);
+  for (const p of posibles) if (hayEmparejamientoCompleto(jugadores, e, relajarC3, p)) return p;
+  return null;
+}
+
+/**
  * C4 (Art. 2.2): ¿hay una forma legal de emparejar a todos? Con número impar
  * se añade un vértice "descanso" unido a quien puede descansar; así el bye es
  * una arista más y basta pedir un emparejamiento perfecto. Con número par no
- * hay descanso y todos deben tener pareja.
+ * hay descanso y todos deben tener pareja. Con `topeBye`, el descanso solo
+ * puede ir a quien no pasa de esa puntuación (`puntosDelDescanso`).
  */
 export function hayEmparejamientoCompleto(
   jugadores: JugadorHolandes[],
   e: EntradaHolandes,
-  relajarC3: boolean
+  relajarC3: boolean,
+  topeBye?: number
 ): boolean {
   const n = jugadores.length;
   const aristas: [number, number][] = [];
@@ -67,7 +104,7 @@ export function hayEmparejamientoCompleto(
   if (n % 2 === 1) {
     total = n + 1;
     for (let i = 0; i < n; i++) {
-      if (puedeDescansar(jugadores[i])) aristas.push([i, n]);
+      if (puedeRecibirBye(jugadores[i], topeBye)) aristas.push([i, n]);
     }
   }
   const pareja = emparejamientoMaximo(total, aristas);

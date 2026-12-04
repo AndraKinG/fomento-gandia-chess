@@ -383,3 +383,211 @@ describe("emparejarHolandes: C3 relajado", () => {
     ]);
   });
 });
+
+describe("caso FIDE: el torneo de «Mastering the Dutch» (versión 2026)", () => {
+  // Fuente: Mario Held (IA), "Mastering the Dutch — A tournament example
+  // developed with C.04.3 FIDE (Dutch) Swiss Rules, version 2026", ver.
+  // 2606191500, revisado por IA Roberto Ricca, publicado por la Comisión
+  // Técnica de la FIDE (TEC):
+  // https://tec.fide.com/wp-content/uploads/2026/07/Mastering_the_Dutch_2026.pdf
+  //
+  // 15 jugadores (aquí "p1".."p15" = su TPN), 9 rondas, color inicial
+  // BLANCAS (sorteado en el documento). Las parejas y los resultados son los
+  // de sus tablas "Board / Players / Result", blancas primero y en orden de
+  // mesa. El torneo trae lo que nuestra app aún no produce, y el estado se
+  // monta a mano con las reglas que el propio documento aplica:
+  //  - HPB (descanso de medio punto pedido): no se empareja esa ronda, suma
+  //    0,5, no es color y es flotación hacia abajo ("HPB↓" en su tabla, 1.4.3).
+  //  - Incomparecencia ("0F-1F"): no es color ni rival (se puede repetir); el
+  //    que gana suma 1, flota hacia abajo (1.4.3) y ya no puede recibir el
+  //    descanso (C2); el que pierde no flota.
+  //  - PAB: 1 punto, flotación hacia abajo y C2.
+  type Partida = [blancas: number, negras: number, resultado: "1" | "0.5" | "0" | "1F" | "0F"];
+  type RondaHeld = { partidas: Partida[]; pab: number | null; hpb: number[] };
+  const RONDAS: RondaHeld[] = [
+    // R1
+    { partidas: [[1, 8, "1"], [9, 2, "0.5"], [3, 10, "1"], [11, 4, "0"], [5, 12, "0.5"], [13, 6, "1"], [7, 14, "0"]], pab: 15, hpb: [] },
+    // R2
+    { partidas: [[14, 1, "0"], [15, 3, "0"], [4, 13, "1"], [2, 5, "1"], [12, 9, "0.5"], [10, 7, "0"], [8, 11, "1"]], pab: null, hpb: [6] },
+    // R3: el 13 no se presenta.
+    { partidas: [[1, 4, "0.5"], [3, 2, "0.5"], [13, 8, "0F"], [9, 14, "1"], [12, 15, "1"], [6, 5, "0.5"], [11, 10, "1"]], pab: null, hpb: [7] },
+    // R4: el 4 no se presenta.
+    { partidas: [[4, 3, "0F"], [2, 1, "0"], [8, 9, "0"], [7, 12, "1"], [5, 13, "1"], [14, 6, "0"], [15, 11, "0"]], pab: 10, hpb: [] },
+    // R5
+    { partidas: [[1, 3, "0.5"], [9, 7, "0"], [4, 5, "1"], [12, 2, "0.5"], [6, 8, "0"], [13, 11, "1"], [10, 15, "1"]], pab: 14, hpb: [] },
+    // R6: el 5 no se presenta.
+    { partidas: [[7, 1, "0"], [3, 4, "1"], [8, 12, "1"], [11, 9, "0.5"], [2, 10, "1"], [5, 14, "0F"], [15, 6, "0"]], pab: 13, hpb: [] },
+    // R7
+    { partidas: [[3, 8, "1"], [1, 9, "0.5"], [4, 2, "1"], [6, 7, "0"], [13, 14, "1"], [12, 11, "1"], [5, 10, "0"]], pab: null, hpb: [15] },
+    // R8
+    { partidas: [[7, 3, "0.5"], [1, 13, "1"], [9, 4, "0"], [2, 8, "1"], [10, 12, "1"], [11, 6, "1"], [14, 15, "0"]], pab: 5, hpb: [] },
+    // R9 (su resultado no hace falta: es la última).
+    { partidas: [[10, 1, "0"], [9, 3, "0.5"], [4, 7, "1"], [13, 2, "0F"], [8, 15, "1"], [5, 11, "1"], [12, 14, "0"]], pab: 6, hpb: [] },
+  ];
+  const f = (tpn: number) => `p${tpn}`;
+
+  /** Estado al empezar la ronda `ronda` (desde 1), sin los que tienen HPB en ella. */
+  function estadoHeld(ronda: number): JugadorHolandes[] {
+    const js = new Map(
+      Array.from({ length: 15 }, (_, i) => [f(i + 1), jug(f(i + 1), i + 1, 0, { flotantes: Array(ronda - 1).fill(null) })])
+    );
+    for (let r = 0; r < ronda - 1; r++) {
+      const { partidas, pab, hpb } = RONDAS[r];
+      const antes = new Map([...js].map(([k, j]) => [k, j.puntos]));
+      for (const [tb, tn, res] of partidas) {
+        const b = js.get(f(tb))!;
+        const n = js.get(f(tn))!;
+        if (res === "1F" || res === "0F") {
+          const gana = res === "1F" ? b : n;
+          gana.puntos += 1;
+          gana.haTenidoBye = true;
+          gana.flotantes[r] = "abajo";
+          continue;
+        }
+        const pb = res === "1" ? 1 : res === "0.5" ? 0.5 : 0;
+        b.puntos += pb;
+        n.puntos += 1 - pb;
+        b.rivales.push(n.ficha);
+        n.rivales.push(b.ficha);
+        b.colores.push("blancas");
+        n.colores.push("negras");
+        const ab = antes.get(b.ficha)!;
+        const an = antes.get(n.ficha)!;
+        if (ab !== an) {
+          b.flotantes[r] = ab > an ? "abajo" : "arriba";
+          n.flotantes[r] = ab > an ? "arriba" : "abajo";
+        }
+      }
+      if (pab !== null) {
+        const j = js.get(f(pab))!;
+        j.puntos += 1;
+        j.haTenidoBye = true;
+        j.flotantes[r] = "abajo";
+      }
+      for (const t of hpb) {
+        const j = js.get(f(t))!;
+        j.puntos += 0.5;
+        j.flotantes[r] = "abajo";
+      }
+    }
+    const fuera = new Set(RONDAS[ronda - 1].hpb.map(f));
+    return [...js.values()].filter((j) => !fuera.has(j.ficha));
+  }
+
+  it("el estado montado cuadra con los puntos que publica el documento antes de la ronda 9", () => {
+    // Su tabla de la ronda 9: 10 (4.0) - 1 (6.5), 9 (4.0) - 3 (6.5), 4 (5.5) - 7 (5.0),
+    // 13 (4.0) - 2 (4.5), 8 (4.0) - 15 (2.5), 5 (3.0) - 11 (3.5), 12 (3.5) - 14 (3.0), 6 (3.0) - PAB.
+    const puntos = Object.fromEntries(estadoHeld(9).map((j) => [j.ficha, j.puntos]));
+    expect(puntos).toEqual({
+      p1: 6.5, p2: 4.5, p3: 6.5, p4: 5.5, p5: 3, p6: 3, p7: 5, p8: 4,
+      p9: 4, p10: 4, p11: 3.5, p12: 3.5, p13: 4, p14: 3, p15: 2.5,
+    });
+  });
+
+  for (let ronda = 1; ronda <= RONDAS.length; ronda++) {
+    it(`ronda ${ronda}: las mismas parejas, colores, mesas y PAB que el documento`, () => {
+      const e: EntradaHolandes = {
+        jugadores: estadoHeld(ronda),
+        ronda,
+        rondasTotales: 9,
+        colorInicial: "blancas",
+        puntosBye: 1,
+      };
+      const s = exito(emparejarHolandes(e));
+      const { partidas, pab } = RONDAS[ronda - 1];
+      expect(texto(s.pares)).toEqual(partidas.map(([b, n]) => `${f(b)}-${f(n)}`));
+      expect(s.descansa).toBe(pab === null ? null : f(pab));
+    });
+  }
+});
+
+describe("discrepancias con @echecs/swiss, resueltas con el reglamento (diferencial.test.ts)", () => {
+  it("C5 manda en todos los grupos: el descanso va al de menos puntos que pueda (Art. 2.3.1)", () => {
+    // Caso mínimo del diferencial (N=5, semilla 5001, ronda 2). Tras la R1
+    // (j1-j3 tablas, j4 gana a j2, j5 descansa con 1 punto): j4 y j5 con 1,
+    // j1 y j3 con 0,5 (ya jugaron entre ellos) y j2 con 0. El de menos puntos
+    // que puede descansar es j2, y el resto se puede emparejar (j1-j4/j3-j5 o
+    // j1-j5/j3-j4). Antes el motor aplicaba C5 solo en el último grupo:
+    // emparejaba j4-j5 arriba, j1 y j3 bajaban al final y descansaba j3 con
+    // 0,5 (lo del reglamento anterior). Con C5 + C4 como lo aplica la FIDE
+    // ("Mastering the Dutch" 2026, rondas 8 y 9, fijadas más arriba) el grupo
+    // de 1 punto baja entero para que el descanso pueda ser de j2.
+    const r1: RondaJugada = {
+      numero: 1,
+      descansa: "j5",
+      emparejamientos: [
+        { blancas: "j1", negras: "j3", resultado: "0.5" },
+        { blancas: "j4", negras: "j2", resultado: "1" },
+      ],
+    };
+    const e: EntradaHolandes = {
+      jugadores: derivarEstado([r1], inscritosDe(5), 1),
+      ronda: 2,
+      rondasTotales: 3,
+      colorInicial: "blancas",
+      puntosBye: 1,
+    };
+    const s = exito(emparejarHolandes(e));
+    expect(s.descansa).toBe("j2");
+    // Mesas (C.04.2 3.6): j4 y j5 tienen 1 punto; j4, menor TPN, va primero.
+    expect(texto(s.pares)).toEqual(["j3-j4", "j5-j1"]);
+  });
+
+  it("C14 cuenta solo a los RESIDENTES que vuelven a bajar, no a los MDP del Limbo (Art. 2.4.9)", () => {
+    // Caso mínimo del diferencial (N=10, semilla 5708, ronda 5 de 5). Antes de
+    // la R5: j1, j2 y j7 con 3 puntos (ya jugaron los tres entre sí), j8 con
+    // 2,5, j10 con 2. j1 y j2 bajaron en la R4; j7 subió. Los tres bajan al
+    // grupo de j8, que solo puede jugar contra j2 o j7, y los otros dos bajan
+    // otra vez (Limbo).
+    //  - 2026, Art. 2.4.9 [C14]: "Minimise the number of RESIDENT downfloaters
+    //    who received a downfloat the previous round". j1, j2 y j7 son MDP: C14
+    //    vale 0 en los dos candidatos. Decide C18 ("score differences of MDPs
+    //    who received a downfloat the previous round"): con j7-j8, el MDP que
+    //    juega hacia abajo no bajó en la R4 (0); con j2-j8, sí (0,5). Sale j7-j8.
+    //  - @echecs/swiss saca j2-j8: cuenta también a los MDP que vuelven a bajar
+    //    (con j7-j8 bajan j1 y j2, que ya bajaron; con j2-j8, solo j1), como el
+    //    C.14 de 2017 ("players who receive the same downfloat"). Contándolos
+    //    así, el diferencial pasa de 92 a 1 discrepancia en 300 torneos.
+    const historia: RondaJugada[] = [
+      ["j1-j6 1", "j7-j2 0", "j3-j8 0.5", "j9-j4 0", "j5-j10 0.5"],
+      ["j2-j1 0", "j4-j3 0", "j8-j5 1", "j10-j7 0", "j6-j9 0"],
+      ["j1-j8 1", "j3-j2 0", "j7-j4 1", "j9-j10 0.5", "j5-j6 1"],
+      ["j7-j1 1", "j2-j5 1", "j8-j9 1", "j10-j3 1", "j4-j6 0"],
+    ].map((partidas, i) => ({
+      numero: i + 1,
+      descansa: null,
+      emparejamientos: partidas.map((t) => {
+        const [par, resultado] = t.split(" ");
+        const [blancas, negras] = par.split("-");
+        return { blancas, negras, resultado: resultado as "1" | "0.5" | "0" };
+      }),
+    }));
+    const e: EntradaHolandes = {
+      jugadores: derivarEstado(historia, inscritosDe(10), 1),
+      ronda: 5,
+      rondasTotales: 5,
+      colorInicial: "blancas",
+      puntosBye: 1,
+    };
+    const s = exito(emparejarHolandes(e));
+    // j7 (absoluta por negras) lleva negras; j1 cae a j10 y j2 a j9.
+    expect(texto(s.pares)).toEqual(["j8-j7", "j1-j10", "j9-j2", "j6-j3", "j5-j4"]);
+  });
+
+  it("5.2.3 compara los colores alineados por el final, sin las rondas no jugadas (C.04.2 3.4)", () => {
+    // Caso mínimo del diferencial (N=7, semilla 5219, ronda 4). j4: negras,
+    // blancas y descanso; j7: descanso, negras y blancas. Los dos piden negras
+    // (suave) y j7 es el mejor clasificado. C.04.2 3.4 manda llevar las rondas
+    // no jugadas al principio: las dos historias quedan N B, iguales, y 5.2.4
+    // da su color al mejor clasificado: j7 negras. @echecs/swiss compara ronda
+    // a ronda (R2: j4 blancas, j7 negras) y daría negras a j4. El ejemplo de la
+    // FIDE hace lo mismo que aquí ("Mastering the Dutch" 2026, ronda 7, pareja
+    // 3-8: "we skipped the unplayed rounds ... by moving them at the beginning").
+    const W: Color = "blancas";
+    const K: Color = "negras";
+    const j4 = jug("j4", 4, 1.5, { rivales: ["x1", "x2"], colores: [K, W], haTenidoBye: true });
+    const j7 = jug("j7", 7, 2, { rivales: ["x3", "x4"], colores: [K, W], haTenidoBye: true });
+    const s = exito(emparejarHolandes(entrada([j4, j7], 4, 4)));
+    expect(texto(s.pares)).toEqual(["j4-j7"]);
+  });
+});

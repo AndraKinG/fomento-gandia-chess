@@ -58,7 +58,9 @@ export function c3MismaPreferenciaAbsoluta(
 /**
  * C5 (Art. 2.3.1): minimizar los puntos de quien recibe el descanso. Solo
  * se sabe quién es en el ÚLTIMO grupo, donde baja como mucho uno (1.9.1);
- * en los demás grupos vale 0 y el efecto sobre el siguiente lo recoge C8.
+ * en los demás grupos vale 0. Lo que obliga a los grupos de arriba es el tope
+ * que fija `puntosDelDescanso` (legalidad.ts) antes de emparejar: su C4 solo
+ * acepta descendentes que dejan el descanso a esa puntuación.
  */
 export function c5PuntosDelBye(bajan: JugadorHolandes[], esUltimo: boolean): number {
   return esUltimo && bajan.length === 1 ? bajan[0].puntos : 0;

@@ -7,7 +7,9 @@
  *  1. Ordena a los jugadores (Art. 1.2) y los agrupa por puntos (1.3.1).
  *  2. Empareja grupo a grupo, del de más puntos al de menos (1.9.2), con
  *     `emparejarGrupo`; los que bajan de un grupo son los MDP del siguiente.
- *  3. Del último grupo baja como mucho uno: ese descansa (1.9.1).
+ *  3. Del último grupo baja como mucho uno: ese descansa (1.9.1). Con número
+ *     impar, antes de empezar se calcula la puntuación más baja con la que
+ *     alguien puede descansar (C5) y todos los grupos la respetan.
  *  4. Colores pareja a pareja (Art. 5.2) y mesas por C.04.2 3.6.
  *  5. Si en algún grupo no hay candidato legal, se repite la ronda ENTERA
  *     relajando C3 (decisión del propietario, la que 1.9.3 deja al árbitro):
@@ -17,6 +19,7 @@
 
 import { asignarColores } from "./colores";
 import { emparejarGrupo, PresupuestoAgotado } from "./grupo";
+import { puntosDelDescanso } from "./legalidad";
 import type {
   Color,
   EntradaHolandes,
@@ -85,6 +88,11 @@ function pasada(e: EntradaHolandes, relajarC3: boolean): Pasada | null {
     else grupos.push([j]);
   }
 
+  // C5 con C4: con número impar, quién puede acabar descansando se sabe ya
+  // aquí, y todos los grupos lo respetan al elegir descendentes.
+  const topeBye = puntosDelDescanso(e.jugadores, e, relajarC3);
+  if (topeBye === null) return null;
+
   const pares: Par[] = [];
   let mdps: JugadorHolandes[] = [];
   let aproximado = false;
@@ -96,6 +104,7 @@ function pasada(e: EntradaHolandes, relajarC3: boolean): Pasada | null {
       resto: grupos.slice(i + 1).flat(),
       esUltimo: i === grupos.length - 1,
       relajarC3,
+      topeBye,
     });
     if (!r) return null;
     if (r.aproximado) aproximado = true;

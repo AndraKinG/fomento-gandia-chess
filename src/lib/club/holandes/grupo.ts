@@ -32,7 +32,7 @@ import { asignacionMinima, cero, comparar, sumar, type Vec } from "./asignacion"
 import { conjuntosMdp, intercambios } from "./candidatos";
 import { asignarColores } from "./colores";
 import * as K from "./criterios";
-import { emparejamientoMaximo, puedeDescansar, puedenJugar } from "./legalidad";
+import { emparejamientoMaximo, puedeRecibirBye, puedenJugar } from "./legalidad";
 import type { EntradaHolandes, JugadorHolandes } from "./tipos";
 
 export type ContextoGrupo = {
@@ -46,6 +46,11 @@ export type ContextoGrupo = {
   /** El último grupo: puede salir el bye. */
   esUltimo: boolean;
   relajarC3: boolean;
+  /**
+   * Ronda impar: la puntuación de quien tiene que acabar descansando (C5 con
+   * C4, ver `puntosDelDescanso` en legalidad.ts). Sin él, solo C2.
+   */
+  topeBye?: number;
 };
 
 export type ResultadoGrupo = {
@@ -183,6 +188,7 @@ class Motor {
   private readonly relajar: boolean;
   private readonly completo: boolean;
   private readonly esUltimo: boolean;
+  private readonly topeBye: number | undefined;
   private readonly mdps: J[];
   private readonly residentes: J[];
   private readonly todos: J[];
@@ -222,6 +228,7 @@ class Motor {
     this.relajar = ctx.relajarC3;
     this.completo = modo === "completo";
     this.esUltimo = ctx.esUltimo;
+    this.topeBye = ctx.topeBye;
     this.mdps = [...ctx.mdps].sort(porClasificacion);
     this.residentes = [...ctx.residentes].sort(porClasificacion);
     this.todos = [...this.mdps, ...this.residentes];
@@ -342,6 +349,7 @@ class Motor {
         resto: sig.resto,
         esUltimo: sig.resto.length === 0,
         relajarC3: this.relajar,
+        topeBye: this.topeBye,
       },
       "hastaC7",
       this.presupuesto
@@ -409,7 +417,7 @@ class Motor {
     let v = this.cacheC4.get(k);
     if (v === undefined) {
       this.presupuesto.gastar((bajan.length + 1) * (bajan.length + this.resto.length) ** 2);
-      v = sePuedeCompletar(bajan, this.resto, this.e, this.relajar);
+      v = sePuedeCompletar(bajan, this.resto, this.e, this.relajar, this.topeBye);
       this.cacheC4.set(k, v);
     }
     return v;
@@ -456,7 +464,7 @@ class Motor {
     if (this.esUltimo) {
       // 1.9.1: del último grupo baja como mucho uno, que descansa (C2).
       if (bajan.length > 1) return false;
-      if (bajan.length === 1 && !puedeDescansar(bajan[0])) return false;
+      if (bajan.length === 1 && !puedeRecibirBye(bajan[0], this.topeBye)) return false;
     } else if (!this.c4(bajan)) {
       return false;
     }
@@ -809,13 +817,14 @@ class Motor {
  * pudiera completar: cualquier emparejamiento completo de la ronda lo puede
  * producir el proceso (cada pareja se forma en el grupo del de menos puntos).
  * Con número impar, el descanso es un vértice más, unido a quien puede
- * descansar (C2).
+ * descansar (C2) y, si se da `topeBye`, no pasa de esa puntuación (C5).
  */
 export function sePuedeCompletar(
   bajan: JugadorHolandes[],
   resto: JugadorHolandes[],
   e: EntradaHolandes,
-  relajarC3: boolean
+  relajarC3: boolean,
+  topeBye?: number
 ): boolean {
   // Índices: primero el resto, luego los que bajan, y el descanso al final.
   const base = baseDelResto(resto, e, relajarC3);
@@ -827,8 +836,8 @@ export function sePuedeCompletar(
   let total = n;
   if (n % 2 === 1) {
     total = n + 1;
-    for (let i = 0; i < m; i++) if (puedeDescansar(resto[i])) aristas.push([i, n]);
-    for (let i = 0; i < bajan.length; i++) if (puedeDescansar(bajan[i])) aristas.push([m + i, n]);
+    for (let i = 0; i < m; i++) if (puedeRecibirBye(resto[i], topeBye)) aristas.push([i, n]);
+    for (let i = 0; i < bajan.length; i++) if (puedeRecibirBye(bajan[i], topeBye)) aristas.push([m + i, n]);
   }
   const inicial = [...base.pareja, ...new Array<number>(total - m).fill(-1)];
   return emparejamientoMaximo(total, aristas, inicial).every((p) => p !== -1);

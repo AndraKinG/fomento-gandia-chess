@@ -5,6 +5,7 @@ import {
   hayEmparejamientoCompleto,
   puedeDescansar,
   puedenJugar,
+  puntosDelDescanso,
 } from "./legalidad";
 import type { Color, EntradaHolandes, JugadorHolandes } from "./tipos";
 
@@ -170,5 +171,30 @@ describe("hayEmparejamientoCompleto (C4)", () => {
     const js = [a, b];
     expect(hayEmparejamientoCompleto(js, entrada(js, 3, 5), false)).toBe(false);
     expect(hayEmparejamientoCompleto(js, entrada(js, 3, 5), true)).toBe(true);
+  });
+});
+
+describe("puntosDelDescanso (C5 con C4)", () => {
+  it("con número par no hay descanso", () => {
+    expect(puntosDelDescanso([jug("a"), jug("b")], entrada([]), false)).toBeUndefined();
+  });
+
+  it("la puntuación más baja con la que alguien puede descansar y el resto se empareja", () => {
+    // c (0 puntos) ya descansó. d (0,5) no puede descansar sin dejar a c sin
+    // rival: c ya jugó contra a, b y e. Así que descansa alguien de 1 punto.
+    const a = jug("a", { puntos: 1, rivales: ["c"] });
+    const b = jug("b", { puntos: 1, rivales: ["c"] });
+    const d = jug("d", { puntos: 0.5 });
+    const e = jug("e", { puntos: 1, rivales: ["c"] });
+    const c = jug("c", { puntos: 0, rivales: ["a", "b", "e"], haTenidoBye: true });
+    expect(puntosDelDescanso([a, b, c, d, e], entrada([]), false)).toBe(1);
+    // Si c todavía puede jugar contra e, ya puede descansar d.
+    const cLibre = jug("c", { puntos: 0, rivales: ["a", "b"], haTenidoBye: true });
+    expect(puntosDelDescanso([a, b, cLibre, d, jug("e", { puntos: 1 })], entrada([]), false)).toBe(0.5);
+  });
+
+  it("null si nadie puede descansar dejando la ronda completa", () => {
+    const todos = ["a", "b", "c"].map((f) => jug(f, { haTenidoBye: true }));
+    expect(puntosDelDescanso(todos, entrada([]), false)).toBeNull();
   });
 });
