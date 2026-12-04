@@ -121,3 +121,40 @@ export function buscarFicha(nombre: string, indice: IndiceFichas): string | null
   const candidatas = indice.fichas.filter((f) => casan(palabras, f.palabras));
   return candidatas.length === 1 ? candidatas[0].id : null;
 }
+
+/**
+ * ¿Puede ser la misma persona una ficha con `fideFicha` y una línea con `fideLinea`?
+ * Solo NO cuando las dos traen un FIDE y son distintos: eso prueba que son dos personas,
+ * por mucho que se llamen igual.
+ */
+export function fideCompatible(fideLinea: string | null, fideFicha: string | null): boolean {
+  return !fideLinea || !fideFicha || fideLinea === fideFicha;
+}
+
+/**
+ * Ficha para una línea del ORDEN DE FUERZA que no se encontró por id (sincronización con
+ * la FACV e importación manual de respaldo).
+ *
+ * MÁS ESTRICTO QUE `buscarFicha` cuando la línea trae ID FIDE (revisión de la tarea 4a de
+ * Interclubs 2027): quien llama le estampa luego ese FIDE a la ficha, así que un cruce
+ * equivocado no solo enlazaba la fila a otra persona, sino que dejaba a esa persona con
+ * un FIDE ajeno para siempre. Por eso, con FIDE en la línea:
+ *   - solo vale la clave EXACTA del nombre (no la pasada tolerante, que acepta nombres
+ *     truncados y de pila que faltan);
+ *   - y nunca una ficha que ya tenga OTRO FIDE.
+ * Si no cuadra, se devuelve null y quien llama crea una ficha nueva: un duplicado se
+ * funde a mano, un socio con la ficha de otro no se ve.
+ *
+ * Sin FIDE en la línea, lo de siempre: `buscarFicha` con su pasada tolerante.
+ */
+export function buscarFichaDelOrden(
+  nombre: string,
+  fideId: string | null,
+  indice: IndiceFichas,
+  fidePorFicha: ReadonlyMap<string, string | null>
+): string | null {
+  if (!fideId) return buscarFicha(nombre, indice);
+  const exacta = indice.exacto.get(claveNombre(nombre));
+  if (!exacta) return null;
+  return fideCompatible(fideId, fidePorFicha.get(exacta) ?? null) ? exacta : null;
+}

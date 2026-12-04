@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buscarFicha, claveNombre, indicePorNombre } from "./cruzar-nombres";
+import {
+  buscarFicha,
+  buscarFichaDelOrden,
+  claveNombre,
+  fideCompatible,
+  indicePorNombre,
+} from "./cruzar-nombres";
 
 describe("claveNombre", () => {
   it("da la misma clave con los dos formatos reales de la base", () => {
@@ -140,5 +146,53 @@ describe("indicePorNombre y buscarFicha", () => {
       // Un apellido suelto casaría con media plantilla en cuanto crezca la lista.
       expect(buscarFicha("Delord", club)).toBeNull();
     });
+  });
+});
+
+describe("fideCompatible", () => {
+  it("sin FIDE en la línea o en la ficha, no hay nada que contradiga", () => {
+    expect(fideCompatible(null, null)).toBe(true);
+    expect(fideCompatible(null, "111")).toBe(true);
+    expect(fideCompatible("111", null)).toBe(true);
+  });
+
+  it("el mismo FIDE es compatible; uno distinto prueba que son dos personas", () => {
+    expect(fideCompatible("111", "111")).toBe(true);
+    expect(fideCompatible("111", "222")).toBe(false);
+  });
+});
+
+describe("buscarFichaDelOrden", () => {
+  const fichas = [
+    { id: "manual", nombre: "Borja Gregori Olivares", fide_id: null },
+    { id: "otro", nombre: "Pedro Aalbersberg Kroon", fide_id: "999" },
+    { id: "jairo", nombre: "Jairo Manuel Hernández González", fide_id: null },
+  ];
+  const indice = indicePorNombre(fichas);
+  const fides = new Map(fichas.map((f) => [f.id, f.fide_id]));
+
+  it("sin FIDE en la línea, cruza también con la pasada tolerante", () => {
+    expect(buscarFichaDelOrden("Hernandez Gonzalez, Jairo", null, indice, fides)).toBe("jairo");
+  });
+
+  it("con FIDE en la línea y la ficha sin FIDE, acepta la clave EXACTA", () => {
+    expect(buscarFichaDelOrden("Gregori Olivares, Borja", "123", indice, fides)).toBe("manual");
+  });
+
+  it("con FIDE en la línea, NO acepta la pasada tolerante", () => {
+    expect(buscarFichaDelOrden("Hernandez Gonzalez, Jairo", "123", indice, fides)).toBeNull();
+  });
+
+  it("con FIDE en la línea, NO acepta una ficha que tiene OTRO FIDE (aunque el nombre sea exacto)", () => {
+    expect(buscarFichaDelOrden("Aalbersberg Kroon, Pedro", "123", indice, fides)).toBeNull();
+  });
+
+  it("sin FIDE en la línea, una ficha con FIDE se sigue aceptando por nombre", () => {
+    expect(buscarFichaDelOrden("Aalbersberg Kroon, Pedro", null, indice, fides)).toBe("otro");
+  });
+
+  it("nadie con ese nombre: null", () => {
+    expect(buscarFichaDelOrden("Nadie Ninguno, Fulano", "123", indice, fides)).toBeNull();
+    expect(buscarFichaDelOrden("Nadie Ninguno, Fulano", null, indice, fides)).toBeNull();
   });
 });

@@ -45,8 +45,14 @@ export async function sincronizarCalendarioFACVCore(): Promise<{
   try {
     const admin = createAdminClient();
 
-    const { data: season } = await admin
+    const { data: season, error: seasonErr } = await admin
       .from("seasons").select("id, calendario_id_facv").eq("activa", true).maybeSingle();
+    if (seasonErr) {
+      return {
+        creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0,
+        error: `No se pudo leer la temporada activa: ${seasonErr.message}`,
+      };
+    }
     if (!season) {
       return { creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0, error: "No hay ninguna temporada activa" };
     }

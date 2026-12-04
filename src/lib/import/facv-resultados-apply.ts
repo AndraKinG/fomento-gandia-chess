@@ -151,8 +151,11 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
   try {
     const admin = createAdminClient();
 
-    const { data: season } = await admin
+    const { data: season, error: seasonErr } = await admin
       .from("seasons").select("id, calendario_id_facv").eq("activa", true).maybeSingle();
+    if (seasonErr) {
+      return { ...vacio, error: `No se pudo leer la temporada activa: ${seasonErr.message}` };
+    }
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
 
     const { data: equipos } = await admin

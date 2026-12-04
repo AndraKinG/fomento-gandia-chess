@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseOrdenFuerzaFACV, URL_OF_CLUB } from "@/lib/import/facv-orden-fuerza";
 import { fetchConLimite, motivoHttp } from "@/lib/import/red";
-import { buscarFicha, indicePorNombre } from "@/lib/import/cruzar-nombres";
+import { buscarFichaDelOrden, fideCompatible, indicePorNombre } from "@/lib/import/cruzar-nombres";
 
 /**
  * Lógica interna (sin gate de autorización) que descarga la página pública
@@ -42,13 +42,21 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
 
     const admin = createAdminClient();
 
-    const { data: season } = await admin
+    const { data: season, error: seasonErr } = await admin
       .from("seasons").select("id").eq("activa", true).maybeSingle();
+    if (seasonErr) {
+      return {
+        creados: 0,
+        actualizados: 0,
+        error: `No se pudo leer la temporada activa: ${seasonErr.message}`,
+      };
+    }
     if (!season) {
       return {
         creados: 0,
         actualizados: 0,
-        error: "No hay ninguna temporada activa; créala primero (importación manual)",
+        error:
+          'No hay ninguna temporada activa: ábrela con "Abrir temporada nueva" (Admin → ELO de los socios)',
       };
     }
 
@@ -73,9 +81,14 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
     // reconocer en cuanto la FACV lo publicaba: el importador creaba una SEGUNDA ficha
     // y ese socio acababa con dos, una con su cuenta vinculada y sus partidas y otra en
     // el orden de fuerza. Con el índice se funden solas.
-    const { data: todasLasFichas } = await admin.from("players").select("id, nombre");
+    const { data: todasLasFichas } = await admin.from("players").select("id, nombre, fide_id");
     const indicePorPalabras = indicePorNombre(
       (todasLasFichas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string }))
+    );
+    // El FIDE de cada ficha, para no cruzar por nombre con una que ya tiene OTRO FIDE
+    // (ver `buscarFichaDelOrden`).
+    const fidePorFicha = new Map(
+      (todasLasFichas ?? []).map((p) => [p.id as string, (p.fide_id as string | null) ?? null])
     );
 
     let creados = 0;
@@ -102,7 +115,7 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
       }
       if (!playerId) {
         const { data, error: lookupErr } = await admin
-          .from("players").select("id").eq("nombre", fila.nombre).maybeSingle();
+          .from("players").select("id, fide_id").eq("nombre", fila.nombre).maybeSingle();
         if (lookupErr) {
           // maybeSingle() sólo devuelve error cuando hay más de una fila:
           // nombre duplicado en la BD. No decidimos automáticamente cuál es
@@ -114,12 +127,18 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
             error: `Nombre duplicado en la base de datos: ${fila.nombre} — resuélvelo manualmente`,
           };
         }
-        playerId = data?.id ?? null;
+        // Mismo nombre pero OTRO FIDE: son dos personas, no se cruza (se crea abajo).
+        playerId =
+          data && fideCompatible(fila.fideId, (data.fide_id as string | null) ?? null)
+            ? (data.id as string)
+            : null;
       }
       // c. Por conjunto de palabras del nombre, que reconoce el otro formato. El
-      // índice ya descarta las claves ambiguas, así que esto nunca elige entre dos.
+      // índice ya descarta las claves ambiguas, así que esto nunca elige entre dos. Con
+      // FIDE en la fila solo vale la clave exacta y nunca una ficha con otro FIDE
+      // (`buscarFichaDelOrden`): justo debajo se le estampa ese FIDE a la ficha.
       if (!playerId) {
-        playerId = buscarFicha(fila.nombre, indicePorPalabras);
+        playerId = buscarFichaDelOrden(fila.nombre, fila.fideId, indicePorPalabras, fidePorFicha);
       }
       if (!playerId) {
         const { data: creado, error: createErr } = await admin
