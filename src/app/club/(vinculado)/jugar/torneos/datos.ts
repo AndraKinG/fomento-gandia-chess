@@ -24,7 +24,17 @@ export type TorneoInterno = {
   organizadoEn: "app" | "chesspairings";
   /** Su página pública en ChessPairings, si se organiza allí. */
   urlPublica: string | null;
-  inscritos: { ficha: string; nombre: string; eloInicial: number }[];
+  /** Sorteo de color de la ronda 1 (migración 0058). null = aún no sorteado. */
+  colorInicial: "blancas" | "negras" | null;
+  inscritos: {
+    ficha: string;
+    nombre: string;
+    eloInicial: number;
+    /** Número de emparejamiento (0058). null = aún sin orden inicial. */
+    tpn: number | null;
+    /** ELO con el que se ordenó (0058). null = no tenía. */
+    eloSiembra: number | null;
+  }[];
   rondas: (RondaJugada & {
     id: string;
     /** Cuándo se juega la ronda (migración 0037). null = sin hora puesta. */
@@ -59,7 +69,7 @@ export async function leerTorneo(
   const { data: t } = await supabase
     .from("club_tournaments")
     .select(
-      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica"
+      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial"
     )
     .eq("id", id)
     .maybeSingle();
@@ -68,7 +78,7 @@ export async function leerTorneo(
   const [{ data: inscritos }, { data: rondas }] = await Promise.all([
     supabase
       .from("club_tournament_players")
-      .select("player_id, elo_inicial, players(nombre, apodo)")
+      .select("player_id, elo_inicial, tpn, elo_siembra, players(nombre, apodo)")
       .eq("tournament_id", id)
       .order("elo_inicial", { ascending: false }),
     supabase
@@ -101,10 +111,14 @@ export async function leerTorneo(
     creadoPor: t.creado_por ?? null,
     organizadoEn: t.organizado_en === "chesspairings" ? "chesspairings" : "app",
     urlPublica: (t.url_publica as string | null) ?? null,
+    colorInicial:
+      t.color_inicial === "blancas" || t.color_inicial === "negras" ? t.color_inicial : null,
     inscritos: (inscritos ?? []).map((i) => ({
       ficha: i.player_id,
       nombre: nombreDeFila(i.players),
       eloInicial: i.elo_inicial,
+      tpn: i.tpn ?? null,
+      eloSiembra: i.elo_siembra ?? null,
     })),
     rondas: (rondas ?? []).map((r) => {
       const suyos = (pares ?? []).filter((p) => p.round_id === r.id);
