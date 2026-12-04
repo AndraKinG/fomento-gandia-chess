@@ -2,7 +2,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { equiposDelMismoMundo } from "@/lib/club/equipos-de-prueba";
 import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 import { normalizaNombre, urlCalendarioFACV } from "@/lib/import/facv-calendario";
-import { idCalendarioFACV } from "@/lib/import/facv-config";
+import { AVISO_SIN_CALENDARIO, idCalendarioFACV } from "@/lib/import/facv-config";
+import { avisoRivalDistinto, mismoRival, type FilaRivalDistinto } from "@/lib/import/mismo-rival";
 import {
   parseClasificacionFACV,
   parseEnlacesClasificacionFACV,
@@ -231,6 +232,10 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
       return { ...vacio, error: `No se pudo leer la temporada activa: ${seasonErr.message}` };
     }
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
+    // Sin el id del calendario de ESTA temporada no se pide nada (ver `idCalendarioFACV`):
+    // la página de otro año casaría sus marcadores con nuestras jornadas por la ronda.
+    const idCalendario = idCalendarioFACV(season);
+    if (idCalendario === null) return { ...vacio, avisos: [AVISO_SIN_CALENDARIO] };
 
     const [{ data: todosLosEquipos }, equiposDePrueba] = await Promise.all([
       admin.from("teams").select("id, nombre, num_tableros").eq("season_id", season.id),
@@ -258,7 +263,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     const equipoA = equipos.find((e) => sufijoEquipo(e.nombre) === "A");
     const nombreBase = equipoA?.nombre ?? equipos[0].nombre.replace(/ [BC]$/i, "");
 
-    const pagina = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
+    const pagina = await fetchConLimite(urlCalendarioFACV(idCalendario), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
     if (!pagina.ok) {
       return { ...vacio, error: `No se pudo descargar el calendario (${motivoHttp(pagina.status)})` };
     }
@@ -274,7 +279,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     const idsEquipos = equipos.map((e) => e.id);
     const { data: existentes } = await admin
       .from("matches")
-      .select("id, team_id, ronda, estado, es_local, fecha_hora, marcador_propio, marcador_rival")
+      .select("id, team_id, ronda, estado, es_local, fecha_hora, rival, marcador_propio, marcador_rival")
       .in("team_id", idsEquipos);
     const existentePorClave = new Map(
       (existentes ?? []).map((m) => [`${m.team_id}/${m.ronda}`, m])
@@ -318,6 +323,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     // escribir el marcador (boards incompletos, ver `decidirEncuentro`).
     const avisos: string[] = [];
     const ahora = new Date();
+    const rivalDistinto: FilaRivalDistinto[] = [];
 
     for (const r of resultados) {
       if (r.marcadorLocal === null || r.marcadorVisitante === null) continue; // sin jugar todavía
@@ -337,6 +343,20 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
       }
 
       const rival = nombreEquipoFila === r.local ? r.visitante : r.local;
+
+      // DEFENSA EN PROFUNDIDAD: la fila tiene que ser contra el MISMO rival que la jornada
+      // guardada. Si no, es de otra temporada (o de otro calendario): no se toca nada y
+      // se cuenta en el resumen (ver `mismoRival`).
+      if (!mismoRival(existente.rival as string | null, rival)) {
+        rivalDistinto.push({
+          equipo: equipo.nombre,
+          ronda: r.ronda,
+          rivalFACV: rival,
+          rivalApp: (existente.rival as string | null) ?? "—",
+        });
+        omitidos++;
+        continue;
+      }
 
       // Punto 12: el marcador de una jornada que no ha llegado, o que no suma los
       // tableros del equipo, NO cuenta: ni se guarda ni pasa la jornada a "jugado".
@@ -447,6 +467,8 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
       }
       actualizados++;
     }
+    const avisoRival = avisoRivalDistinto(rivalDistinto);
+    if (avisoRival) avisos.push(avisoRival);
 
     // --- 2. Clasificación ---
 

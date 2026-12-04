@@ -2,7 +2,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { equiposDelMismoMundo } from "@/lib/club/equipos-de-prueba";
 import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 import { normalizaNombre, urlCalendarioFACV } from "@/lib/import/facv-calendario";
-import { idCalendarioFACV } from "@/lib/import/facv-config";
+import { AVISO_SIN_CALENDARIO, idCalendarioFACV } from "@/lib/import/facv-config";
+import { avisoRivalDistinto, mismoRival, type FilaRivalDistinto } from "@/lib/import/mismo-rival";
 import { parseEnlacesAlineacionFACV } from "@/lib/import/facv-resultados";
 import {
   parseAlineacionesChessResults,
@@ -37,7 +38,8 @@ export type ResumenSyncActas = {
   tableros: number;
   /** Tableros cuyo nombre se ha podido cruzar con una ficha del club. */
   vinculados: number;
-  /** Encuentros del acta que no tienen jornada en la app todavía. */
+  /** Encuentros del acta que no tienen jornada en la app todavía, o cuyo rival no es el
+   *  de la jornada guardada (estos además se nombran en `avisos`). */
   omitidos: number;
   /**
    * Nombres del acta que no han cruzado con ninguna ficha del club, sin repetir.
@@ -94,6 +96,10 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
       return { ...vacio, error: `No se pudo leer la temporada activa: ${seasonErr.message}` };
     }
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
+    // Sin el id del calendario de ESTA temporada no se pide nada (ver `idCalendarioFACV`):
+    // las actas de otro año se colgarían de nuestras jornadas por la ronda.
+    const idCalendario = idCalendarioFACV(season);
+    if (idCalendario === null) return { ...vacio, avisos: [AVISO_SIN_CALENDARIO] };
 
     const [{ data: todosLosEquipos }, equiposDePrueba] = await Promise.all([
       admin.from("teams").select("id, nombre").eq("season_id", season.id),
@@ -111,6 +117,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
 
     const equipoPorSufijo = new Map<Sufijo, string>();
     for (const eq of equipos) equipoPorSufijo.set(sufijoEquipo(eq.nombre), eq.id);
+    const nombrePorEquipo = new Map(equipos.map((e) => [e.id, e.nombre as string]));
     const equipoA = equipos.find((e) => sufijoEquipo(e.nombre) === "A");
     const nombreBase = equipoA?.nombre ?? equipos[0].nombre.replace(/ [BC]$/i, "");
     const baseNorm = normalizaNombre(nombreBase);
@@ -118,7 +125,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
     // Jornadas ya creadas, para saber a qué encuentro del acta corresponde cada una.
     const { data: jornadas } = await admin
       .from("matches")
-      .select("id, team_id, ronda, es_local")
+      .select("id, team_id, ronda, es_local, rival")
       .in(
         "team_id",
         equipos.map((e) => e.id)
@@ -146,7 +153,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
       }))
     );
 
-    const calendario = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), {
+    const calendario = await fetchConLimite(urlCalendarioFACV(idCalendario), {
       limiteMs: LIMITE_PAGINA_GRANDE_MS,
     });
     if (!calendario.ok) {
@@ -197,6 +204,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
     let vinculados = 0;
     let omitidos = 0;
     const sinFicha = new Set<string>();
+    const rivalDistinto: FilaRivalDistinto[] = [];
 
     for (const encuentro of paginas.flat()) {
       const localEsNuestro = normalizaNombre(encuentro.local).includes(baseNorm);
@@ -220,6 +228,20 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
 
       const conResultado = encuentro.tableros.filter((t) => t.resultadoLocal !== null);
       if (conResultado.length === 0) continue; // ronda sin jugar
+
+      // DEFENSA EN PROFUNDIDAD: el acta tiene que ser contra el MISMO rival que la jornada
+      // guardada; si no, es de otra temporada y no se cuelga de ella (ver `mismoRival`).
+      const rivalDelActa = localEsNuestro ? encuentro.visitante : encuentro.local;
+      if (!mismoRival(jornada.rival as string | null, rivalDelActa)) {
+        rivalDistinto.push({
+          equipo: nombrePorEquipo.get(equipoId) ?? nuestroNombreEquipo,
+          ronda: encuentro.ronda,
+          rivalFACV: rivalDelActa,
+          rivalApp: (jornada.rival as string | null) ?? "—",
+        });
+        omitidos++;
+        continue;
+      }
 
       const filas = encuentro.tableros.map((t) => {
         const nuestroNombre = localEsNuestro ? t.localNombre : t.visitanteNombre;
@@ -264,6 +286,9 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
       jornadasEscritas++;
       tableros += filas.length;
     }
+
+    const avisoRival = avisoRivalDistinto(rivalDistinto);
+    if (avisoRival) avisos.push(avisoRival);
 
     return {
       jornadas: jornadasEscritas,

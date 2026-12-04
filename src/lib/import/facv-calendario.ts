@@ -1,5 +1,3 @@
-import { TEMPORADA_ID_FACV } from "./facv-config";
-
 export type JornadaFACV = {
   grupo: string;
   ronda: number;
@@ -11,7 +9,7 @@ export type JornadaFACV = {
 /**
  * Página pública del calendario de Interclubs para un id de calendario FACV. El id
  * sale de la temporada activa (`seasons.calendario_id_facv`, ver `idCalendarioFACV`
- * en facv-config.ts); `URL_CALENDARIO` es la del id de código, el respaldo.
+ * en facv-config.ts). Sin id no hay respaldo: no se pide nada.
  *
  * Investigado con curl (-A "Mozilla/5.0"): `r` selecciona la ronda a mostrar
  * (`r=1`..`r=11`, un fetch por ronda) salvo `r=0`, que devuelve TODAS las
@@ -25,9 +23,6 @@ export type JornadaFACV = {
 export function urlCalendarioFACV(idCalendario: number): string {
   return `https://www.facv.org/appwebfacv/public/staff/interclubs/calendario_publico.php?id=${idCalendario}&modo=completo&sede_id=0&club_id=0&r=0`;
 }
-
-/** La del id de código (`TEMPORADA_ID_FACV`): el respaldo si la temporada no trae id. */
-export const URL_CALENDARIO = urlCalendarioFACV(TEMPORADA_ID_FACV);
 
 // Marca el inicio de la sección de un grupo: "<div class="grupo-title">NOMBRE</div>".
 const GRUPO_RE = /<div class="grupo-title">([^<]+)<\/div>/g;

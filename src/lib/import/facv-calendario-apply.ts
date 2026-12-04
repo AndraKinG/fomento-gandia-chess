@@ -8,7 +8,7 @@ import {
   parseCalendarioFACV,
   urlCalendarioFACV,
 } from "@/lib/import/facv-calendario";
-import { idCalendarioFACV } from "@/lib/import/facv-config";
+import { AVISO_SIN_CALENDARIO, idCalendarioFACV } from "@/lib/import/facv-config";
 import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS, motivoHttp } from "@/lib/import/red";
 
 type Sufijo = "A" | "B" | "C";
@@ -78,6 +78,10 @@ export async function sincronizarCalendarioFACVCore(): Promise<ResultadoSyncCale
     if (!season) {
       return { ...SIN_CAMBIOS, error: "No hay ninguna temporada activa" };
     }
+    // Sin el id del calendario de ESTA temporada no se pide nada: no hay id de respaldo
+    // (ver `idCalendarioFACV`). Es un aviso y no un error: el admin aún no lo ha puesto.
+    const idCalendario = idCalendarioFACV(season);
+    if (idCalendario === null) return { ...SIN_CAMBIOS, aviso: AVISO_SIN_CALENDARIO };
 
     // Sin los equipos de prueba (0055): no están en la FACV, y uno llamado "ENSAYO" no
     // tiene sufijo B/C, así que pasaría por el equipo A y le quitaría sus jornadas.
@@ -101,7 +105,7 @@ export async function sincronizarCalendarioFACVCore(): Promise<ResultadoSyncCale
     const equipoA = equipos.find((e) => sufijoEquipo(e.nombre) === "A");
     const nombreBase = equipoA?.nombre ?? equipos[0].nombre.replace(/ [BC]$/i, "");
 
-    const pagina = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
+    const pagina = await fetchConLimite(urlCalendarioFACV(idCalendario), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
     if (!pagina.ok) {
       return {
         ...SIN_CAMBIOS,

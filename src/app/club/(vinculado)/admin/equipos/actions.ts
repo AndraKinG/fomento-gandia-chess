@@ -11,7 +11,7 @@ import { sincronizarResultadosFACVCore, type ResultadoSyncResultados } from "@/l
 import { sincronizarActasCore, type ResumenSyncActas } from "@/lib/import/chessresults-apply";
 import { offsetMadrid } from "@/lib/import/facv-calendario";
 import { pedirDisponibilidadSemana } from "@/lib/push/disponibilidad";
-import { parsearIdCalendario, TEMPORADA_ID_FACV } from "@/lib/import/facv-config";
+import { parsearIdCalendario } from "@/lib/import/facv-config";
 import { motivoNoCambiarTableros, validarEdicionEquipo } from "@/lib/equipos/editar-equipo";
 
 type Resultado = { ok?: string; error?: string };
@@ -319,7 +319,8 @@ export async function pedirDisponibilidadAhora(): Promise<Resultado> {
 /**
  * Guarda el id del calendario FACV de la temporada ACTIVA (`seasons.calendario_id_facv`,
  * migración 0055). Es lo que usan el calendario, los resultados y las actas para saber
- * qué página de la FACV pedir; vacío = sin dato, y entonces se usa `TEMPORADA_ID_FACV`.
+ * qué página de la FACV pedir; vacío = sin dato, y entonces NO se sincroniza nada de eso
+ * (no hay id de respaldo: ver `idCalendarioFACV`).
  *
  * SOLO LA ACTIVA y no la de `temporadaDeAdmin`: fuera de temporada esta pantalla enseña
  * la última terminada, y cambiarle el id a una temporada cerrada no sirve para nada (los
@@ -351,7 +352,7 @@ export async function guardarIdCalendario(formData: FormData): Promise<Resultado
   return {
     ok:
       id === null
-        ? `Id del calendario borrado de "${season.nombre}": se usará el de código (${TEMPORADA_ID_FACV}).`
+        ? `Id del calendario borrado de "${season.nombre}": hasta que lo vuelvas a poner no se sincronizan ni el calendario, ni los resultados, ni las actas.`
         : `Id del calendario de "${season.nombre}" guardado: ${id}. Ya puedes importar el calendario.`,
   };
 }

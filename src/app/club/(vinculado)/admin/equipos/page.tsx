@@ -21,7 +21,6 @@ import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { BotonAccion } from "@/components/ui/BotonAccion";
 import { Pestana, Pestanas } from "@/components/ui/Pestanas";
-import { TEMPORADA_ID_FACV } from "@/lib/import/facv-config";
 
 const CAMPO =
   "rounded-xl border border-borde bg-tarjeta p-3 text-tinta placeholder:text-tinta-suave";
@@ -293,13 +292,14 @@ export default async function EquiposPage({
                 inputMode="numeric"
                 autoComplete="off"
                 defaultValue={idCalendarioGuardado ?? ""}
-                placeholder={`Sin poner: se usa ${TEMPORADA_ID_FACV}`}
+                placeholder="Sin poner: no se sincroniza el calendario"
                 aria-describedby="ayuda-id-calendario"
                 className={CAMPO}
               />
               <span id="ayuda-id-calendario" className="text-xs">
                 El número que va tras <code>id=</code> en la página del calendario de la
-                FACV. También vale pegar la URL entera.
+                FACV. También vale pegar la URL entera. Sin él no se sincronizan ni el
+                calendario, ni los resultados, ni las actas.
               </span>
             </label>
             <BotonAccion variante="secundario" trabajando="Guardando…" className="shrink-0 text-sm">
