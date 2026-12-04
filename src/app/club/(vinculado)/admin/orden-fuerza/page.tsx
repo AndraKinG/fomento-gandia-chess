@@ -11,6 +11,7 @@ import { Contenedor } from "@/components/ui/Contenedor";
 import { BotonAccion } from "@/components/ui/BotonAccion";
 import { FormularioFichaManual } from "@/components/club/FormularioFichaManual";
 import { partirEnDos } from "@/lib/ui/columnas";
+import { AbrirTemporada } from "./AbrirTemporada";
 
 const SEPARADOR_AVISOS = "||";
 
@@ -188,6 +189,11 @@ export default async function OrdenFuerzaPage({
           </div>
         </details>
 
+        {/* ABRIR LA TEMPORADA NUEVA, una vez al año (Interclubs 2027): crea la temporada
+            con su id del calendario y trae el orden de fuerza de la FACV en el mismo paso.
+            La importación manual de debajo queda como respaldo si la web de la FACV falla. */}
+        <AbrirTemporada />
+
         <details className="group rounded-xl border border-borde bg-tarjeta p-3">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-tinta">
             Importación manual del orden completo (respaldo)
@@ -202,7 +208,7 @@ export default async function OrdenFuerzaPage({
             <input name="season" required placeholder="Nombre temporada (ej. Interclubs 2027)"
               className="rounded-xl border border-borde bg-tarjeta p-3 text-tinta" />
             <textarea name="texto" required rows={12}
-              placeholder={"1; Apellidos, Nombre; fide_id; feda_id\n2; ..."}
+              placeholder={"1; Apellidos, Nombre; fide_id; feda_id; elo\n2; ..."}
               className="rounded-xl border border-borde bg-tarjeta p-3 font-mono text-xs text-tinta" />
             <BotonAccion variante="solido" trabajando="Importando…">
               Importar

@@ -4,11 +4,14 @@ export type FilaOrden = {
   nombre: string;
   fideId: string | null;
   fedaId: string | null;
+  /** ELO del orden de fuerza (quinta columna), si la línea lo trae. */
+  eloOficial: number | null;
 };
 export type ErrorLinea = { linea: number; motivo: string };
 
 const NUM_RE = /^(\d+)(bis)?$/i;
 const ID_RE = /^\d+$/;
+const ELO_MAXIMO = 3500;
 
 export function parseOrdenFuerza(texto: string): {
   filas: FilaOrden[];
@@ -48,6 +51,19 @@ export function parseOrdenFuerza(texto: string): {
       errores.push({ linea, motivo: "ID federativo no numérico" });
       return;
     }
+    // Quinta columna, opcional: el ELO con el que la FACV publica a cada uno en el orden
+    // de fuerza (`force_order.elo_oficial`). Sin él, la importación de respaldo dejaba
+    // el orden sin ELO y la convocatoria no tenía con qué comprobar los márgenes.
+    const eloTexto = cols[4] ?? "";
+    let eloOficial: number | null = null;
+    if (eloTexto) {
+      const elo = ID_RE.test(eloTexto) ? Number(eloTexto) : NaN;
+      if (!(elo >= 0 && elo <= ELO_MAXIMO)) {
+        errores.push({ linea, motivo: `ELO no válido (entero entre 0 y ${ELO_MAXIMO})` });
+        return;
+      }
+      eloOficial = elo;
+    }
     vistos.add(clave);
     filas.push({
       numero,
@@ -55,6 +71,7 @@ export function parseOrdenFuerza(texto: string): {
       nombre,
       fideId,
       fedaId,
+      eloOficial,
     });
   });
   return { filas, errores };

@@ -10,6 +10,7 @@ import { buscarFicha, indicePorNombre } from "@/lib/import/cruzar-nombres";
 import { colocarFichaManual, eloOficialDe } from "@/lib/elo/colocar-ficha";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
+import { validarTemporadaNueva } from "@/lib/temporada-nueva";
 
 /**
  * Descarga la página pública del orden de fuerza oficial FACV del club y la
@@ -30,6 +31,110 @@ export async function sincronizarOrdenFuerzaFACV(): Promise<{
   return resultado;
 }
 
+export type ResultadoAbrirTemporada = {
+  creados: number;
+  actualizados: number;
+  avisos?: string[];
+  error?: string;
+};
+
+/**
+ * Abre la temporada nueva del Interclubs: desactiva las activas, crea la nueva ya activa
+ * (con el id del calendario FACV y la fecha de inicio, migración 0055) y trae su orden de
+ * fuerza de la FACV con `sincronizarOrdenFuerzaFACVCore` — el cruce tolerante de nombres
+ * y el ELO del orden de fuerza van incluidos. Devuelve el resumen de esa sincronización.
+ *
+ * TODO O NADA: si no se puede crear la temporada o la sincronización falla (la FACV no
+ * contesta, todavía no ha publicado el orden...), se borra la temporada a medio crear y se
+ * vuelven a activar las que lo estaban antes (puede que ninguna: el Interclubs va de enero
+ * a marzo). Una temporada nueva activa y vacía dejaría a los importadores y a
+ * `/club/vincular` mirando una lista sin nadie. Lo que no se deshace: las fichas que la
+ * sincronización llegara a crear antes de fallar. Son personas del orden de fuerza de la
+ * FACV, así que no sobran; la siguiente sincronización las reconoce y no las duplica.
+ *
+ * La confirmación escribiendo el nombre la pide la pantalla; aquí se exige ser admin y se
+ * valida todo lo que llega, que a una acción se la puede llamar sin pasar por la pantalla.
+ */
+export async function abrirTemporada(
+  nombre: string,
+  calendarioIdFacv: number | null,
+  inicio: string
+): Promise<ResultadoAbrirTemporada> {
+  const vacio = { creados: 0, actualizados: 0 };
+  if (!(await esAdmin())) return { ...vacio, error: "Solo el admin puede hacer esto" };
+
+  const validacion = validarTemporadaNueva(nombre, calendarioIdFacv, inicio);
+  if ("error" in validacion) return { ...vacio, error: validacion.error };
+  const datos = validacion.datos;
+
+  const admin = createAdminClient();
+
+  // Dos temporadas con el mismo nombre se confunden en el selector de las pantallas de
+  // consulta: se para antes de tocar nada. Se compara aquí y no con `ilike`, que tomaría
+  // un "%" o un "_" del nombre como comodín (y las temporadas son una al año).
+  const { data: temporadas, error: nombresErr } = await admin.from("seasons").select("nombre");
+  if (nombresErr) return { ...vacio, error: nombresErr.message };
+  const repetida = (temporadas ?? []).some(
+    (t) => String(t.nombre).trim().toLowerCase() === datos.nombre.toLowerCase()
+  );
+  if (repetida) {
+    return { ...vacio, error: `Ya hay una temporada que se llama "${datos.nombre}".` };
+  }
+
+  const { data: previamenteActivas, error: lecturaErr } = await admin
+    .from("seasons").select("id").eq("activa", true);
+  if (lecturaErr) return { ...vacio, error: lecturaErr.message };
+  const idsPrevios = (previamenteActivas ?? []).map((s) => s.id as string);
+
+  /** Deja las temporadas como estaban: borra la nueva (si llegó a crearse) y reactiva. */
+  async function dejarComoEstaba(idNueva: string | null) {
+    if (idNueva) await admin.from("seasons").delete().eq("id", idNueva);
+    if (idsPrevios.length > 0) {
+      await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
+    }
+  }
+
+  const { error: desactivarErr } = await admin
+    .from("seasons").update({ activa: false }).eq("activa", true);
+  if (desactivarErr) {
+    await dejarComoEstaba(null);
+    return { ...vacio, error: desactivarErr.message };
+  }
+
+  const { data: nueva, error: crearErr } = await admin
+    .from("seasons")
+    .insert({
+      nombre: datos.nombre,
+      activa: true,
+      calendario_id_facv: datos.calendarioIdFacv,
+      inicio: datos.inicio,
+    })
+    .select("id")
+    .single();
+  if (crearErr || !nueva) {
+    await dejarComoEstaba(null);
+    return {
+      ...vacio,
+      error: `No se pudo crear la temporada: ${crearErr?.message ?? "sin respuesta"}. No se ha cambiado nada.`,
+    };
+  }
+
+  const resultado = await sincronizarOrdenFuerzaFACVCore();
+  if (resultado.error) {
+    await dejarComoEstaba(nueva.id as string);
+    return {
+      ...vacio,
+      error: `No se ha abierto la temporada: ${resultado.error}. Todo sigue como estaba.`,
+    };
+  }
+
+  revalidatePath("/club/admin/orden-fuerza");
+  revalidatePath("/club/admin/equipos");
+  revalidatePath("/club/orden-fuerza");
+  revalidatePath("/club/vincular");
+  return resultado;
+}
+
 export async function importarOrdenFuerza(
   seasonNombre: string,
   texto: string
@@ -46,7 +151,21 @@ export async function importarOrdenFuerza(
 
   // b. Resolver/crear todos los jugadores ANTES de tocar seasons/force_order.
   // Si algo falla aquí, no se ha modificado ninguna temporada.
-  const resueltos: { playerId: string; numero: number; bisIndex: number }[] = [];
+  //
+  // El nombre se cruza con `buscarFicha` (conjunto de palabras + pasada tolerante), igual
+  // que la sincronización con la FACV: en `players` conviven "Apellidos, Nombre" y
+  // "Nombre Apellidos", y con nombre exacto una ficha hecha a mano se quedaba sin
+  // reconocer y el respaldo creaba una SEGUNDA ficha de la misma persona.
+  const { data: todasLasFichas } = await admin.from("players").select("id, nombre");
+  const indice = indicePorNombre(
+    (todasLasFichas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string }))
+  );
+  const resueltos: {
+    playerId: string;
+    numero: number;
+    bisIndex: number;
+    eloOficial: number | null;
+  }[] = [];
   for (const fila of filas) {
     let playerId: string | null = null;
     if (fila.fideId || fila.fedaId) {
@@ -60,12 +179,21 @@ export async function importarOrdenFuerza(
       const { data: existing } = await admin
         .from("players").select("id").or(or).maybeSingle();
       playerId = existing?.id ?? null;
-    } else {
-      // Sin fide_id/feda_id: buscar por nombre exacto para no duplicar el
-      // jugador si esta importación es un reintento tras un fallo previo.
-      const { data: existing } = await admin
-        .from("players").select("id").eq("nombre", fila.nombre).maybeSingle();
-      playerId = existing?.id ?? null;
+    }
+    // Sin id, o con un id que ninguna ficha tiene todavía (la hecha a mano antes de
+    // federarse): por nombre. El índice descarta las claves ambiguas, así que esto
+    // nunca elige entre dos fichas.
+    if (!playerId) {
+      playerId = buscarFicha(fila.nombre, indice);
+      // Reconocida por nombre y con un ID FIDE que la ficha no tenía: se le guarda, como
+      // hace la sincronización, para que la próxima vez se cruce por id.
+      if (playerId && fila.fideId) {
+        await admin
+          .from("players")
+          .update({ fide_id: fila.fideId })
+          .eq("id", playerId)
+          .is("fide_id", null);
+      }
     }
     if (!playerId) {
       const { data: created, error: createErr } = await admin
@@ -79,6 +207,7 @@ export async function importarOrdenFuerza(
       playerId: playerId as string,
       numero: fila.numero,
       bisIndex: fila.bisIndex,
+      eloOficial: fila.eloOficial,
     });
   }
 
@@ -105,6 +234,7 @@ export async function importarOrdenFuerza(
       player_id: r.playerId,
       numero: r.numero,
       bis_index: r.bisIndex,
+      elo_oficial: r.eloOficial,
     }))
   );
   if (orderErr) {

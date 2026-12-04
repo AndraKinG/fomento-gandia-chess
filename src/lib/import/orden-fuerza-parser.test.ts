@@ -8,8 +8,8 @@ describe("parseOrdenFuerza", () => {
     );
     expect(r.errores).toEqual([]);
     expect(r.filas).toEqual([
-      { numero: 1, bisIndex: 0, nombre: "Perez Lopez, Ana", fideId: "11111111", fedaId: "22222222" },
-      { numero: 2, bisIndex: 0, nombre: "Garcia Ruiz, Luis", fideId: "33333333", fedaId: "44444444" },
+      { numero: 1, bisIndex: 0, nombre: "Perez Lopez, Ana", fideId: "11111111", fedaId: "22222222", eloOficial: null },
+      { numero: 2, bisIndex: 0, nombre: "Garcia Ruiz, Luis", fideId: "33333333", fedaId: "44444444", eloOficial: null },
     ]);
   });
   it("soporta numeros bis, incluido 0bis (RGC art. 50.2)", () => {
@@ -40,5 +40,24 @@ describe("parseOrdenFuerza", () => {
     const r = parseOrdenFuerza("1; Nombre, X; 12345; 55ab");
     expect(r.filas).toHaveLength(0);
     expect(r.errores).toEqual([{ linea: 1, motivo: "ID federativo no numérico" }]);
+  });
+  it("lee el ELO del orden de fuerza en la quinta columna, si la línea lo trae", () => {
+    const r = parseOrdenFuerza(
+      "1; Perez Lopez, Ana; 11111111; ; 2105\n2; Garcia Ruiz, Luis; ; ; \n3\tSoler, Pau\t\t\t1850"
+    );
+    expect(r.errores).toEqual([]);
+    expect(r.filas.map((f) => f.eloOficial)).toEqual([2105, null, 1850]);
+    expect(r.filas[0]).toMatchObject({ fideId: "11111111", fedaId: null });
+  });
+  it("rechaza un ELO que no es un entero entre 0 y 3500", () => {
+    const r = parseOrdenFuerza(
+      "1; Nombre, X; ; ; 21a5\n2; Nombre, Y; ; ; 4000\n3; Nombre, Z; ; ; 1800.5"
+    );
+    expect(r.filas).toHaveLength(0);
+    expect(r.errores).toEqual([
+      { linea: 1, motivo: "ELO no válido (entero entre 0 y 3500)" },
+      { linea: 2, motivo: "ELO no válido (entero entre 0 y 3500)" },
+      { linea: 3, motivo: "ELO no válido (entero entre 0 y 3500)" },
+    ]);
   });
 });
