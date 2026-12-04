@@ -599,7 +599,7 @@ export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta>
   const db = createAdminClient();
   const { data: par } = await db
     .from("club_pairings")
-    .select("id, blancas_id, negras_id, resultado, round_id")
+    .select("id, blancas_id, negras_id, resultado, resultado_propuesto, round_id")
     .eq("id", pairingId)
     .maybeSingle();
   if (!par) return { error: "Ese emparejamiento no existe." };
@@ -607,6 +607,11 @@ export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta>
     return { error: "Esa partida no es tuya." };
   }
   if (par.resultado !== null) return { error: "Esa partida ya tiene resultado." };
+  // Con un resultado apuntado a la espera de respuesta no se abre mesa: si se jugara,
+  // al cerrar el torneo pisaría lo que el rival aún tiene que confirmar o rechazar.
+  if (par.resultado_propuesto !== null) {
+    return { error: "Ya hay un resultado apuntado: confírmalo o recházalo." };
+  }
 
   // Si ya está abierta, se entra a la que hay. El índice único de la 0023 lo
   // garantiza también en la base, por si llegan dos toques a la vez.

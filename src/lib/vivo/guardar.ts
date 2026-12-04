@@ -114,9 +114,16 @@ export async function cerrarEnElTorneo(
   // veces el PGN en el repositorio. Así solo uno consigue la fila; el otro sale sin
   // hacer nada. Y si ya tenía resultado (el organizador lo corrigió a mano), tampoco se
   // pisa: su palabra vale más que esto.
+  // La firma 'app' dice que lo apuntó la propia partida en vivo (nadie lo firmó a mano).
+  // El trigger de la 0057 borra la propuesta pendiente al quedar `resultado` con valor.
   const { data: par, error: errorReclamar } = await db
     .from("club_pairings")
-    .update({ resultado: desdeBlancas })
+    .update({
+      resultado: desdeBlancas,
+      firma: "app",
+      firmado_por: null,
+      firmado_en: new Date().toISOString(),
+    })
     .eq("id", fila.club_pairing_id)
     .is("resultado", null)
     .select("id, round_id")
