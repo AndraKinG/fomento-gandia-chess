@@ -32,19 +32,19 @@ function entrada(
 const dosBlancas: Color[] = ["blancas", "blancas"]; // preferencia absoluta por negras
 const dosNegras: Color[] = ["negras", "negras"]; // preferencia absoluta por blancas
 
-function pares(n: number, m: number[]): number {
+function pares(m: number[]): number {
   return m.filter((x, i) => x > i).length;
 }
 
 describe("emparejamientoMaximo (Edmonds)", () => {
   it("un triángulo da 1 par", () => {
     const m = emparejamientoMaximo(3, [[0, 1], [1, 2], [0, 2]]);
-    expect(pares(3, m)).toBe(1);
+    expect(pares(m)).toBe(1);
   });
 
   it("un ciclo de 5 con una cuerda da 2 pares", () => {
     const m = emparejamientoMaximo(5, [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 2]]);
-    expect(pares(5, m)).toBe(2);
+    expect(pares(m)).toBe(2);
   });
 
   it("Petersen da 5 pares (rompe a los codiciosos)", () => {
@@ -55,7 +55,7 @@ describe("emparejamientoMaximo (Edmonds)", () => {
       aristas.push([5 + i, 5 + ((i + 2) % 5)]); // estrella interior
     }
     const m = emparejamientoMaximo(10, aristas);
-    expect(pares(10, m)).toBe(5);
+    expect(pares(m)).toBe(5);
     // coherencia: la pareja de mi pareja soy yo
     m.forEach((p, i) => expect(m[p]).toBe(i));
   });
@@ -64,18 +64,26 @@ describe("emparejamientoMaximo (Edmonds)", () => {
     expect(emparejamientoMaximo(4, [])).toEqual([-1, -1, -1, -1]);
   });
 
-  it("es determinista", () => {
-    const a: [number, number][] = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2]];
-    expect(emparejamientoMaximo(4, a)).toEqual(emparejamientoMaximo(4, a));
+  it("es determinista: misma entrada, misma salida; aristas barajadas, mismo tamaño", () => {
+    const a: [number, number][] = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [3, 4], [4, 5]];
+    expect(emparejamientoMaximo(6, a)).toEqual(emparejamientoMaximo(6, a));
+    const barajadas: [number, number][] = [a[5], a[2], a[6], a[0], a[4], a[1], a[3]];
+    expect(pares(emparejamientoMaximo(6, barajadas))).toBe(pares(emparejamientoMaximo(6, a)));
   });
 });
 
 describe("esTopscorer (Art. 1.8)", () => {
-  it("solo en la última ronda y con más de la mitad", () => {
+  it("solo en la última ronda y con más de la mitad de lo jugado hasta entonces", () => {
     const j = jug("a", { puntos: 2 });
-    expect(esTopscorer(j, entrada([j], 3, 3))).toBe(true);
-    expect(esTopscorer(j, entrada([j], 2, 3))).toBe(false);
-    expect(esTopscorer(jug("b", { puntos: 1.5 }), entrada([], 3, 3))).toBe(false);
+    expect(esTopscorer(j, entrada([j], 3, 3))).toBe(true); // 2 > 1
+    expect(esTopscorer(j, entrada([j], 2, 3))).toBe(false); // no es la última
+    expect(esTopscorer(jug("b", { puntos: 1 }), entrada([], 3, 3))).toBe(false); // 1 = 1
+  });
+
+  it("el máximo posible son las rondas ya jugadas, no las totales", () => {
+    // Ronda 5 de 5: máximo posible 4; la mitad es 2.
+    expect(esTopscorer(jug("a", { puntos: 2.5 }), entrada([], 5, 5))).toBe(true);
+    expect(esTopscorer(jug("b", { puntos: 2 }), entrada([], 5, 5))).toBe(false);
   });
 });
 

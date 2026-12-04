@@ -17,7 +17,10 @@ export type JugadorHolandes = {
   rivales: string[];
   /** Solo partidas JUGADAS, en orden (C.04.2 3.4): un bye no es color. */
   colores: Color[];
-  /** C2: ya tuvo un descanso. */
+  /**
+   * C2: ya tuvo un descanso. C2 también veta a quien sumó una victoria sin
+   * jugar (incomparecencia del rival); la app hoy no lo modela.
+   */
   haTenidoBye: boolean;
   /** Índice = ronda − 1, una entrada por ronda anterior. */
   flotantes: Flotante[];

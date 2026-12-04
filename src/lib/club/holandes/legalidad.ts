@@ -8,11 +8,14 @@ import { preferencia } from "./colores";
 import type { EntradaHolandes, JugadorHolandes } from "./tipos";
 
 /**
- * Art. 1.8: topscorer = más de la mitad de la puntuación máxima posible, y
- * solo cuenta al emparejar la última ronda. Antes de ella nadie lo es.
+ * Art. 1.8: topscorer = más del 50 % de la puntuación máxima posible al
+ * emparejar la última ronda; antes de ella nadie lo es. La máxima posible EN
+ * ESE MOMENTO son las rondas ya jugadas (ronda - 1, un punto por victoria), no
+ * rondasTotales: en 5 rondas, 2,5 de 4 ya es topscorer. Es la lectura habitual
+ * de bbpPairings y JaVaFo.
  */
 export function esTopscorer(j: JugadorHolandes, e: EntradaHolandes): boolean {
-  return e.ronda === e.rondasTotales && j.puntos > e.rondasTotales / 2;
+  return e.ronda === e.rondasTotales && j.puntos > (e.ronda - 1) / 2;
 }
 
 /**
