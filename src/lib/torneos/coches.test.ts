@@ -11,6 +11,7 @@ import {
   puedeApuntarse,
   puedeCambiarAsistencia,
   puedeCambiarPlazas,
+  botonesDeCoche,
   resumenTransporte,
   type Estado,
 } from "./coches";
@@ -157,7 +158,7 @@ describe("efectosDeCambiarAsistencia", () => {
       { tipo: "liberar_plaza", cocheId: "coche-ana", playerId: "carlos" },
     ]);
     expect(avisos).toEqual([
-      { tipo: "plaza_liberada", destinatarioId: "ana", pasajeroId: "carlos" },
+      { tipo: "plaza_liberada", destinatarioId: "ana", pasajeroId: "carlos", motivo: "no_va" },
     ]);
   });
 
@@ -217,7 +218,10 @@ describe("efectosDeBajarse", () => {
       { tipo: "liberar_plaza", cocheId: "coche-ana", playerId: "carlos" },
     ]);
     expect(cambios.some((c) => c.tipo === "asistencia")).toBe(false);
-    expect(avisos).toHaveLength(1);
+    // "se_baja" y no "no_va": sigue yendo al torneo, solo deja ESTE coche.
+    expect(avisos).toEqual([
+      { tipo: "plaza_liberada", destinatarioId: "ana", pasajeroId: "carlos", motivo: "se_baja" },
+    ]);
   });
 
   it("quien no va en ningún coche no genera efectos", () => {
@@ -328,5 +332,45 @@ describe("resumenTransporte", () => {
   it("sin nadie apuntado no falta nada", () => {
     const r = resumenTransporte({ coches: [], asientos: [], asistencias: {} });
     expect(r).toEqual({ sinPlaza: [], plazasLibres: 0, faltanPlazas: false });
+  });
+});
+
+describe("botonesDeCoche (qué ve cada uno en la tarjeta de un coche)", () => {
+  const ajeno = { esMiCoche: false, voyEnEste: false, libres: 2 };
+
+  it("quien no conduce ni viaja ve 'Me apunto' si queda sitio", () => {
+    expect(botonesDeCoche(ajeno, { voyDePasajero: false, conduzco: false })).toEqual({
+      bajarme: false,
+      meApunto: true,
+      quitar: false,
+    });
+  });
+
+  it("un conductor NO ve 'Me apunto' en coches ajenos", () => {
+    expect(botonesDeCoche(ajeno, { voyDePasajero: false, conduzco: true }).meApunto).toBe(
+      false
+    );
+  });
+
+  it("quien ya viaja en otro coche tampoco", () => {
+    expect(botonesDeCoche(ajeno, { voyDePasajero: true, conduzco: false }).meApunto).toBe(
+      false
+    );
+  });
+
+  it("en un coche completo no hay 'Me apunto'", () => {
+    expect(
+      botonesDeCoche({ ...ajeno, libres: 0 }, { voyDePasajero: false, conduzco: false })
+        .meApunto
+    ).toBe(false);
+  });
+
+  it("el pasajero de este coche ve 'Bajarme' y el conductor 'Quitar mi coche'", () => {
+    expect(
+      botonesDeCoche({ ...ajeno, voyEnEste: true }, { voyDePasajero: true, conduzco: false })
+    ).toEqual({ bajarme: true, meApunto: false, quitar: false });
+    expect(
+      botonesDeCoche({ ...ajeno, esMiCoche: true }, { voyDePasajero: false, conduzco: true })
+    ).toEqual({ bajarme: false, meApunto: false, quitar: true });
   });
 });

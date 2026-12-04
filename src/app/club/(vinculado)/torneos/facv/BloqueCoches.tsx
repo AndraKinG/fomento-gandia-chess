@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Boton } from "@/components/ui/Boton";
 import { Banner } from "@/components/ui/Banner";
+import { esteEvento, type Evento } from "@/lib/coches/evento";
+import { botonesDeCoche } from "@/lib/torneos/coches";
 import {
   apuntarseACoche,
   bajarseDeCoche,
@@ -26,17 +28,25 @@ export type CocheVista = {
   voyEnEste: boolean;
 };
 
+/**
+ * Coches de un evento: hoy un torneo de fuera; el `evento` deja la puerta abierta a las
+ * jornadas de Interclubs fuera de casa (las acciones aún las rechazan).
+ */
 export function BloqueCoches({
-  tournamentId,
+  evento,
   coches,
   puedoOfrecer,
-  voyEnAlgunCoche,
+  voyDePasajero,
+  conduzco,
 }: {
-  tournamentId: string;
+  evento: Evento;
   coches: CocheVista[];
-  /** El servidor ya ha decidido si puede: va al torneo y no conduce ni viaja. */
+  /** El servidor ya ha decidido si puede: va al evento y no conduce ni viaja. */
   puedoOfrecer: boolean;
-  voyEnAlgunCoche: boolean;
+  /** Viaja como pasajero en algún coche de este evento. */
+  voyDePasajero: boolean;
+  /** Lleva su propio coche a este evento. */
+  conduzco: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [formAbierto, setFormAbierto] = useState(false);
@@ -67,80 +77,83 @@ export function BloqueCoches({
       {coches.length === 0 && (
         <Tarjeta compacta>
           <p className="text-sm text-tinta-suave">
-            Todavía nadie ha ofrecido coche para este torneo.
+            Todavía nadie ha ofrecido coche para {esteEvento(evento.tipo)}.
           </p>
         </Tarjeta>
       )}
 
-      {coches.map((c) => (
-        <Tarjeta key={c.id} destacada={c.esMiCoche || c.voyEnEste}>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-semibold text-tinta">
-                {c.conductorNombre}
-                {c.esMiCoche && (
-                  <span className="ml-2 text-xs font-normal text-tinta-suave">(tu coche)</span>
-                )}
-              </p>
-              <p className="mt-0.5 text-sm text-tinta-suave">
-                {c.horaSalida ? `Sale a las ${c.horaSalida}` : "Hora por confirmar"}
-                {c.puntoSalida ? ` · ${c.puntoSalida}` : ""}
-              </p>
+      {coches.map((c) => {
+        const botones = botonesDeCoche(c, { voyDePasajero, conduzco });
+        return (
+          <Tarjeta key={c.id} destacada={c.esMiCoche || c.voyEnEste}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-semibold text-tinta">
+                  {c.conductorNombre}
+                  {c.esMiCoche && (
+                    <span className="ml-2 text-xs font-normal text-tinta-suave">(tu coche)</span>
+                  )}
+                </p>
+                <p className="mt-0.5 text-sm text-tinta-suave">
+                  {c.horaSalida ? `Sale a las ${c.horaSalida}` : "Hora por confirmar"}
+                  {c.puntoSalida ? ` · ${c.puntoSalida}` : ""}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
+                  c.libres > 0
+                    ? "bg-tarjeta-suave text-acento-texto ring-borde-acento"
+                    : "bg-tarjeta text-tinta-suave ring-borde"
+                }`}
+              >
+                {c.libres > 0 ? `${c.libres} de ${c.plazas} libres` : "Completo"}
+              </span>
             </div>
-            <span
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
-                c.libres > 0
-                  ? "bg-tarjeta-suave text-acento-texto ring-borde-acento"
-                  : "bg-tarjeta text-tinta-suave ring-borde"
-              }`}
-            >
-              {c.libres > 0 ? `${c.libres} de ${c.plazas} libres` : "Completo"}
-            </span>
-          </div>
 
-          {c.pasajeros.length > 0 && (
-            <p className="mt-2 text-sm text-tinta">
-              <span className="text-tinta-suave">Van: </span>
-              {c.pasajeros.join(", ")}
-            </p>
-          )}
+            {c.pasajeros.length > 0 && (
+              <p className="mt-2 text-sm text-tinta">
+                <span className="text-tinta-suave">Van: </span>
+                {c.pasajeros.join(", ")}
+              </p>
+            )}
 
-          {c.notas && <p className="mt-2 text-sm text-tinta-suave">{c.notas}</p>}
+            {c.notas && <p className="mt-2 text-sm text-tinta-suave">{c.notas}</p>}
 
-          <div className="mt-3 flex flex-wrap gap-2">
-            {c.voyEnEste && (
-              <Boton
-                variante="secundario"
-                className="px-3 py-1.5 text-sm"
-                disabled={pendiente}
-                onClick={() => ejecutar(() => bajarseDeCoche(tournamentId))}
-              >
-                Bajarme
-              </Boton>
-            )}
-            {!c.voyEnEste && !c.esMiCoche && !voyEnAlgunCoche && c.libres > 0 && (
-              <Boton
-                variante="solido"
-                className="px-3 py-1.5 text-sm"
-                disabled={pendiente}
-                onClick={() => ejecutar(() => apuntarseACoche(tournamentId, c.id))}
-              >
-                Me apunto
-              </Boton>
-            )}
-            {c.esMiCoche && (
-              <Boton
-                variante="secundario"
-                className="px-3 py-1.5 text-sm"
-                disabled={pendiente}
-                onClick={() => ejecutar(() => borrarCoche(tournamentId, c.id))}
-              >
-                Quitar mi coche
-              </Boton>
-            )}
-          </div>
-        </Tarjeta>
-      ))}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {botones.bajarme && (
+                <Boton
+                  variante="secundario"
+                  className="px-3 py-1.5 text-sm"
+                  disabled={pendiente}
+                  onClick={() => ejecutar(() => bajarseDeCoche(evento))}
+                >
+                  Bajarme
+                </Boton>
+              )}
+              {botones.meApunto && (
+                <Boton
+                  variante="solido"
+                  className="px-3 py-1.5 text-sm"
+                  disabled={pendiente}
+                  onClick={() => ejecutar(() => apuntarseACoche(evento, c.id))}
+                >
+                  Me apunto
+                </Boton>
+              )}
+              {botones.quitar && (
+                <Boton
+                  variante="secundario"
+                  className="px-3 py-1.5 text-sm"
+                  disabled={pendiente}
+                  onClick={() => ejecutar(() => borrarCoche(evento, c.id))}
+                >
+                  Quitar mi coche
+                </Boton>
+              )}
+            </div>
+          </Tarjeta>
+        );
+      })}
 
       {puedoOfrecer && !formAbierto && (
         <Boton
@@ -158,7 +171,7 @@ export function BloqueCoches({
             className="flex flex-col gap-3"
             action={(formData) => {
               ejecutar(() =>
-                ofrecerCoche(tournamentId, {
+                ofrecerCoche(evento, {
                   plazas: Number(formData.get("plazas")),
                   horaSalida: String(formData.get("horaSalida") ?? ""),
                   puntoSalida: String(formData.get("puntoSalida") ?? ""),

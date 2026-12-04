@@ -48,7 +48,14 @@ export type Cambio =
   | { tipo: "borrar_coche"; cocheId: string };
 
 export type Aviso =
-  | { tipo: "plaza_liberada"; destinatarioId: string; pasajeroId: string }
+  // `motivo` distingue los dos textos: quien se BAJA del coche sigue yendo al
+  // torneo ("ya no va en tu coche a..."); quien dice que no va, no ("ya no va a...").
+  | {
+      tipo: "plaza_liberada";
+      destinatarioId: string;
+      pasajeroId: string;
+      motivo: "se_baja" | "no_va";
+    }
   | { tipo: "te_quedas_sin_coche"; destinatarioId: string; cocheId: string };
 
 export type Efectos = { cambios: Cambio[]; avisos: Aviso[] };
@@ -103,6 +110,30 @@ export function puedeApuntarse(
   return { puede: true };
 }
 
+/**
+ * Qué botones ve el socio en la tarjeta de UN coche. La pantalla no decide nada por
+ * su cuenta: así lo que se enseña y lo que acepta `puedeApuntarse` no se separan.
+ *
+ * "Me apunto" solo para quien no va en ningún coche NI conduce uno: un conductor no
+ * puede ser pasajero de otro (`es_conductor_de_otro`), así que enseñárselo era
+ * ofrecerle un botón que siempre falla.
+ */
+export function botonesDeCoche(
+  coche: { esMiCoche: boolean; voyEnEste: boolean; libres: number },
+  yo: { voyDePasajero: boolean; conduzco: boolean }
+): { bajarme: boolean; meApunto: boolean; quitar: boolean } {
+  return {
+    bajarme: coche.voyEnEste,
+    meApunto:
+      !coche.voyEnEste &&
+      !coche.esMiCoche &&
+      !yo.voyDePasajero &&
+      !yo.conduzco &&
+      coche.libres > 0,
+    quitar: coche.esMiCoche,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Efectos
 // ---------------------------------------------------------------------------
@@ -137,7 +168,12 @@ export function efectosDeBajarse(playerId: string, estado: Estado): Efectos {
   return {
     cambios: [{ tipo: "liberar_plaza", cocheId: coche.id, playerId }],
     avisos: [
-      { tipo: "plaza_liberada", destinatarioId: coche.conductorId, pasajeroId: playerId },
+      {
+        tipo: "plaza_liberada",
+        destinatarioId: coche.conductorId,
+        pasajeroId: playerId,
+        motivo: "se_baja",
+      },
     ],
   };
 }
@@ -197,6 +233,7 @@ export function efectosDeCambiarAsistencia(
         tipo: "plaza_liberada",
         destinatarioId: coche.conductorId,
         pasajeroId: playerId,
+        motivo: "no_va",
       });
     }
 

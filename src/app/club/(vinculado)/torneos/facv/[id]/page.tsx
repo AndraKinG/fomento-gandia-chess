@@ -326,7 +326,7 @@ export default async function TorneoPage({
 
         {!terminado && (
           <BloqueCoches
-            tournamentId={torneo.id}
+            evento={{ tipo: "torneo", id: torneo.id }}
             coches={vista}
             // Ofrecer coche exige ir al torneo y no estar ya conduciendo ni
             // viajando. La condición se calcula aquí y no en el cliente para que
@@ -337,7 +337,8 @@ export default async function TorneoPage({
               !conduzco &&
               !miAsiento
             }
-            voyEnAlgunCoche={!!miAsiento || conduzco}
+            voyDePasajero={!!miAsiento}
+            conduzco={conduzco}
           />
         )}
         </div>

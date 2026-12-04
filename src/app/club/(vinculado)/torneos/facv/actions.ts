@@ -7,6 +7,16 @@ import { avisar } from "@/lib/avisos/enviar";
 import { esJunta } from "@/lib/auth/es-admin";
 import { sesionVerificada } from "@/lib/auth/sesion";
 import { formatearRangoFechas } from "@/lib/torneos/fechas";
+import { nombreVisible } from "@/lib/club/nombre-socio";
+import { avisoDeCoche } from "@/lib/coches/avisos";
+import {
+  columnaDeEvento,
+  esteEvento,
+  filaDeEvento,
+  leerEvento,
+  yaTienesCoche,
+  type Evento,
+} from "@/lib/coches/evento";
 import {
   efectosDeApuntarse,
   efectosDeBajarse,
@@ -30,27 +40,47 @@ const ASISTENCIAS: Asistencia[] = ["voy", "no_voy", "duda"];
  * Mensajes de los rechazos del módulo de reglas. Viven aquí y no en el módulo
  * puro porque el módulo no debe saber nada de cómo se le habla al usuario.
  */
-const MENSAJE_RECHAZO: Record<MotivoRechazo, string> = {
-  coche_lleno: "Ese coche ya está completo.",
-  ya_va_en_otro_coche: "Ya tienes plaza en otro coche de este torneo.",
-  es_el_conductor_de_este: "Es tu coche: el conductor no ocupa plaza de pasajero.",
-  es_conductor_de_otro: "Ya llevas coche a este torneo.",
-  coche_inexistente: "Ese coche ya no existe.",
-};
+function mensajeRechazo(motivo: MotivoRechazo, evento: Evento): string {
+  const este = esteEvento(evento.tipo);
+  const MENSAJES: Record<MotivoRechazo, string> = {
+    coche_lleno: "Ese coche ya está completo.",
+    ya_va_en_otro_coche: `Ya tienes plaza en otro coche de ${este}.`,
+    es_el_conductor_de_este: "Es tu coche: el conductor no ocupa plaza de pasajero.",
+    es_conductor_de_otro: `Ya llevas coche a ${este}.`,
+    coche_inexistente: "Ese coche ya no existe.",
+  };
+  return MENSAJES[motivo];
+}
 
-/** Ficha del usuario de la sesión, o null si no tiene ninguna vinculada. */
-async function miFicha(): Promise<{ playerId: string } | null> {
-  const supabase = await createServerSupabase();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("player_id")
-    .eq("id", user.id)
-    .single();
-  return profile?.player_id ? { playerId: profile.player_id } : null;
+/**
+ * Ficha del usuario de la sesión, o null si no tiene ninguna vinculada. Con
+ * `sesionVerificada()` (pregunta a Supabase si la sesión sigue viva) porque las
+ * acciones que la usan escriben.
+ */
+async function miFicha(): Promise<{ playerId: string; esAdmin: boolean } | null> {
+  const sesion = await sesionVerificada();
+  return sesion?.playerId ? { playerId: sesion.playerId, esAdmin: sesion.esAdmin } : null;
+}
+
+/** Evento de coches que ya ha pasado la puerta: hoy, solo torneos. */
+type EventoTorneo = Evento & { tipo: "torneo" };
+
+/**
+ * PUERTA DE LAS ACCIONES DE COCHES. El evento llega del navegador, así que se valida
+ * la forma aquí (`leerEvento`).
+ *
+ * LAS JORNADAS SE RECHAZAN A PROPÓSITO (2026-12-04): el modelo y la pantalla ya
+ * aceptan `{ tipo: "jornada" }` para que los coches de Interclubs lo reutilicen, pero
+ * quién puede ofrecer o coger plaza en una jornada (convocados y capitán) todavía no
+ * está escrito. Hasta entonces el navegador no puede colarse por una rama sin reglas.
+ */
+function soloTorneos(valor: unknown): { evento: EventoTorneo } | { error: string } {
+  const evento = leerEvento(valor);
+  if (!evento) return { error: "Ese torneo no existe." };
+  if (evento.tipo !== "torneo") {
+    return { error: "Los coches para las jornadas de Interclubs todavía no están disponibles." };
+  }
+  return { evento: { tipo: "torneo", id: evento.id } };
 }
 
 /**
@@ -58,18 +88,19 @@ async function miFicha(): Promise<{ playerId: string } | null> {
  * módulo de reglas. Se lee con el cliente de usuario: la RLS ya deja que
  * cualquier socio vinculado lo vea (es un viaje en grupo).
  */
-async function leerEstado(tournamentId: string): Promise<Estado> {
+async function leerEstado(evento: EventoTorneo): Promise<Estado> {
   const supabase = await createServerSupabase();
+  const columna = columnaDeEvento(evento);
   const [{ data: coches }, { data: asientos }, { data: asistencias }] = await Promise.all([
     supabase
       .from("cars")
       .select("id, conductor_id, plazas, hora_salida, punto_salida")
-      .eq("tournament_id", tournamentId),
-    supabase.from("car_seats").select("car_id, player_id").eq("tournament_id", tournamentId),
+      .eq(columna, evento.id),
+    supabase.from("car_seats").select("car_id, player_id").eq(columna, evento.id),
     supabase
       .from("tournament_attendance")
       .select("player_id, estado")
-      .eq("tournament_id", tournamentId),
+      .eq("tournament_id", evento.id),
   ]);
 
   return {
@@ -95,14 +126,14 @@ async function leerEstado(tournamentId: string): Promise<Estado> {
  * el conductor puede borrar su coche. Si una acción intentara algo que no le
  * toca, la base de datos lo rechaza aunque la lógica de aquí se equivoque.
  */
-async function aplicar(cambios: Cambio[], tournamentId: string): Promise<string | null> {
+async function aplicar(cambios: Cambio[], evento: EventoTorneo): Promise<string | null> {
   const supabase = await createServerSupabase();
   const ahora = new Date().toISOString();
 
   for (const c of cambios) {
     if (c.tipo === "asistencia") {
       const { error } = await supabase.from("tournament_attendance").upsert(
-        { tournament_id: tournamentId, player_id: c.playerId, estado: c.estado, updated_at: ahora },
+        { tournament_id: evento.id, player_id: c.playerId, estado: c.estado, updated_at: ahora },
         { onConflict: "tournament_id,player_id" }
       );
       if (error) return error.message;
@@ -141,41 +172,43 @@ async function aplicar(cambios: Cambio[], tournamentId: string): Promise<string 
  * **Nunca puede hacer fallar la operación que lo dispara**: la plaza ya está
  * liberada aunque el push no salga, igual que en el aviso de vinculación.
  */
-async function avisarDeCoches(avisos: Aviso[], nombreTorneo: string): Promise<void> {
+async function avisarDeCoches(
+  avisos: Aviso[],
+  evento: Evento,
+  nombreEvento: string
+): Promise<void> {
   if (avisos.length === 0) return;
   try {
     const admin = createAdminClient();
     const fichas = [...new Set(avisos.map((a) => a.destinatarioId))];
-    const [{ data: perfiles }, { data: jugadores }] = await Promise.all([
-      admin.from("profiles").select("id, player_id").in("player_id", fichas),
-      admin.from("players").select("id, nombre"),
-    ]);
+    const pasajeros = [
+      ...new Set(avisos.flatMap((a) => (a.tipo === "plaza_liberada" ? [a.pasajeroId] : []))),
+    ];
+    const { data: perfiles } = await admin
+      .from("profiles")
+      .select("id, player_id")
+      .in("player_id", fichas);
+    // Solo hacen falta nombres para "X ya no va...": los avisos de "te quedas sin
+    // coche" no nombran a nadie (y así no se lanza un `.in()` vacío).
+    const { data: jugadores } =
+      pasajeros.length > 0
+        ? await admin.from("players").select("id, nombre, apodo").in("id", pasajeros)
+        : { data: [] };
     const cuentaPorFicha = new Map((perfiles ?? []).map((p) => [p.player_id, p.id]));
-    const nombrePorFicha = new Map((jugadores ?? []).map((j) => [j.id, j.nombre]));
+    // El MOTE si lo tiene: es como le conoce el conductor en el club.
+    const nombrePorFicha = new Map(
+      (jugadores ?? []).map((j) => [j.id as string, nombreVisible(j)])
+    );
 
     for (const aviso of avisos) {
       const cuenta = cuentaPorFicha.get(aviso.destinatarioId);
       // Sin cuenta vinculada no hay a quién avisar: hay socios que no usan la app.
       if (!cuenta) continue;
 
-      // El tipo va SIEMPRE en la misma rama que el texto: así no pueden
-      // desparejarse (un cuerpo de "sin coche" guardado con el tipo de
-      // "plaza liberada", por ejemplo).
-      const payload =
-        aviso.tipo === "plaza_liberada"
-          ? {
-              tipo: "coche_plaza_libre" as const,
-              titulo: "Se ha liberado una plaza",
-              cuerpo: `${nombrePorFicha.get(aviso.pasajeroId) ?? "Un socio"} ya no va a ${nombreTorneo}.`,
-              url: "/club/torneos/facv",
-            }
-          : {
-              tipo: "coche_sin_plaza" as const,
-              titulo: "Te has quedado sin coche",
-              cuerpo: `El coche al que ibas a ${nombreTorneo} ya no está disponible.`,
-              url: "/club/torneos/facv",
-            };
-      await avisar([cuenta], payload);
+      const nombrePasajero =
+        aviso.tipo === "plaza_liberada" ? (nombrePorFicha.get(aviso.pasajeroId) ?? null) : null;
+      // Texto, tipo y enlace (a la ficha del torneo) salen de `avisoDeCoche`.
+      await avisar([cuenta], avisoDeCoche(aviso, { evento, nombreEvento, nombrePasajero }));
     }
   } catch {
     // Silencio a propósito: ver comentario de arriba.
@@ -274,7 +307,11 @@ export async function marcarAsistencia(
   const yo = await miFicha();
   if (!yo) return { error: "No tienes una ficha vinculada" };
 
-  const estadoTorneo = await leerEstado(tournamentId);
+  const puerta = soloTorneos({ tipo: "torneo", id: tournamentId });
+  if ("error" in puerta) return puerta;
+  const { evento } = puerta;
+
+  const estadoTorneo = await leerEstado(evento);
 
   // Un conductor con pasajeros no puede escurrirse diciendo que no va: tiene que
   // borrar su coche a propósito, para que sus pasajeros se enteren.
@@ -287,10 +324,10 @@ export async function marcarAsistencia(
 
   const { cambios, avisos } = efectosDeCambiarAsistencia(yo.playerId, estado, estadoTorneo);
 
-  const error = await aplicar(cambios, tournamentId);
+  const error = await aplicar(cambios, evento);
   if (error) return { error };
 
-  await avisarDeCoches(avisos, await nombreTorneo(tournamentId));
+  await avisarDeCoches(avisos, evento, await nombreTorneo(tournamentId));
   // Si acaba de abrir plan donde no había nadie, se lo cuenta al club.
   if (estado === "voy" || estado === "duda") {
     await avisarPrimerApuntado(tournamentId, yo.playerId);
@@ -314,22 +351,29 @@ export async function marcarAsistencia(
  * al que no vas no tiene sentido, y es una decisión expresa del propietario.
  */
 export async function ofrecerCoche(
-  tournamentId: string,
+  eventoPedido: Evento,
   datos: { plazas: number; horaSalida?: string; puntoSalida?: string; notas?: string }
 ): Promise<Resultado> {
+  const puerta = soloTorneos(eventoPedido);
+  if ("error" in puerta) return puerta;
+  const { evento } = puerta;
+
   const yo = await miFicha();
   if (!yo) return { error: "No tienes una ficha vinculada" };
   if (!Number.isInteger(datos.plazas) || datos.plazas < 1) {
     return { error: "Di cuántas plazas ofreces (al menos 1)." };
   }
 
-  const estado = await leerEstado(tournamentId);
+  const estado = await leerEstado(evento);
   const miAsistencia = estado.asistencias[yo.playerId];
   if (miAsistencia !== "voy" && miAsistencia !== "duda") {
     return { error: "Primero di que vas al torneo y luego ofrece tu coche." };
   }
+  // Comprobación previa para el caso normal. El doble clic (dos peticiones a la vez)
+  // la pasa dos veces: lo para el índice único de la 0055 con un 23505, que abajo se
+  // traduce al MISMO mensaje. Hasta que la 0055 esté aplicada, solo queda esta.
   if (estado.coches.some((c) => c.conductorId === yo.playerId)) {
-    return { error: "Ya has ofrecido un coche para este torneo." };
+    return { error: yaTienesCoche(evento.tipo) };
   }
   // Un pasajero no puede además conducir: tendría que bajarse primero.
   if (estado.asientos.some((a) => a.playerId === yo.playerId)) {
@@ -338,53 +382,68 @@ export async function ofrecerCoche(
 
   const supabase = await createServerSupabase();
   const { error } = await supabase.from("cars").insert({
-    tournament_id: tournamentId,
+    ...filaDeEvento(evento),
     conductor_id: yo.playerId,
     plazas: datos.plazas,
     hora_salida: datos.horaSalida?.trim() || null,
     punto_salida: datos.puntoSalida?.trim() || null,
     notas: datos.notas?.trim() || null,
   });
-  if (error) return { error: error.message };
+  if (error) {
+    // 23505 = unique_violation: `cars_un_coche_por_torneo` (0055).
+    if (error.code === "23505") return { error: yaTienesCoche(evento.tipo) };
+    return { error: error.message };
+  }
 
-  refrescar(tournamentId);
+  refrescar(evento.id);
   return {};
 }
 
 /** Coger plaza en un coche. Implica decir que vas al torneo (regla 2). */
 export async function apuntarseACoche(
-  tournamentId: string,
+  eventoPedido: Evento,
   cocheId: string
 ): Promise<Resultado> {
+  const puerta = soloTorneos(eventoPedido);
+  if ("error" in puerta) return puerta;
+  const { evento } = puerta;
+
   const yo = await miFicha();
   if (!yo) return { error: "No tienes una ficha vinculada" };
 
-  const estado = await leerEstado(tournamentId);
+  const estado = await leerEstado(evento);
   const permiso = puedeApuntarse(yo.playerId, cocheId, estado);
-  if (!permiso.puede) return { error: MENSAJE_RECHAZO[permiso.motivo] };
+  if (!permiso.puede) return { error: mensajeRechazo(permiso.motivo, evento) };
 
   const { cambios } = efectosDeApuntarse(yo.playerId, cocheId, estado);
-  const error = await aplicar(cambios, tournamentId);
+  const error = await aplicar(cambios, evento);
   if (error) return { error };
 
-  refrescar(tournamentId);
+  refrescar(evento.id);
   return {};
 }
 
 /** Bajarse de un coche sin cambiar la asistencia al torneo. */
-export async function bajarseDeCoche(tournamentId: string): Promise<Resultado> {
+export async function bajarseDeCoche(eventoPedido: Evento): Promise<Resultado> {
+  const puerta = soloTorneos(eventoPedido);
+  if ("error" in puerta) return puerta;
+  const { evento } = puerta;
+
   const yo = await miFicha();
   if (!yo) return { error: "No tienes una ficha vinculada" };
 
-  const estado = await leerEstado(tournamentId);
+  const estado = await leerEstado(evento);
   const { cambios, avisos } = efectosDeBajarse(yo.playerId, estado);
-  if (cambios.length === 0) return { error: "No vas en ningún coche de este torneo." };
+  if (cambios.length === 0) {
+    return { error: `No vas en ningún coche de ${esteEvento(evento.tipo)}.` };
+  }
 
-  const error = await aplicar(cambios, tournamentId);
+  const error = await aplicar(cambios, evento);
   if (error) return { error };
 
-  await avisarDeCoches(avisos, await nombreTorneo(tournamentId));
-  refrescar(tournamentId);
+  // "<Nombre> ya no va en tu coche a <torneo>": sigue yendo, solo deja este coche.
+  await avisarDeCoches(avisos, evento, await nombreTorneo(evento.id));
+  refrescar(evento.id);
   return {};
 }
 
@@ -392,28 +451,48 @@ export async function bajarseDeCoche(tournamentId: string): Promise<Resultado> {
  * Borrar un coche. Sus pasajeros pierden la plaza y reciben aviso, pero **su
  * asistencia al torneo no se toca** (regla 5).
  *
- * Quién puede borrarlo lo decide la RLS (`conductor_id = mi_ficha()` o admin);
- * aquí se comprueba antes solo para dar un mensaje decente.
+ * ORDEN: permiso → borrar → avisar (2026-12-04). Antes se avisaba ANTES de borrar
+ * y sin comprobar de quién era el coche: si la RLS paraba el borrado (no eras el
+ * conductor), el borrado no tocaba ninguna fila sin dar error y los pasajeros ya
+ * habían recibido "te has quedado sin coche" de un coche que seguía en pie.
+ *
+ * Quién puede: el conductor o un admin, lo mismo que la RLS de la 0010 (que sigue
+ * siendo la barrera). A quién avisar se lee ANTES (los asientos caen en cascada con
+ * el coche), pero SI se avisa lo decide lo que devuelve el propio borrado.
  */
-export async function borrarCoche(
-  tournamentId: string,
-  cocheId: string
-): Promise<Resultado> {
+export async function borrarCoche(eventoPedido: Evento, cocheId: string): Promise<Resultado> {
+  const puerta = soloTorneos(eventoPedido);
+  if ("error" in puerta) return puerta;
+  const { evento } = puerta;
+
   const yo = await miFicha();
   if (!yo) return { error: "No tienes una ficha vinculada" };
 
-  const estado = await leerEstado(tournamentId);
+  const estado = await leerEstado(evento);
   const coche = estado.coches.find((c) => c.id === cocheId);
   if (!coche) return { error: "Ese coche ya no existe." };
+  if (coche.conductorId !== yo.playerId && !yo.esAdmin) {
+    return { error: "Solo quien lleva el coche puede quitarlo." };
+  }
 
-  const { cambios, avisos } = efectosDeBorrarCoche(cocheId, estado);
-  // Los avisos se mandan ANTES de borrar: después ya no se sabría a quién.
-  await avisarDeCoches(avisos, await nombreTorneo(tournamentId));
+  const { avisos } = efectosDeBorrarCoche(cocheId, estado);
 
-  const error = await aplicar(cambios, tournamentId);
-  if (error) return { error };
+  // Basta borrar el coche: sus asientos caen en cascada (FK de la 0010).
+  const supabase = await createServerSupabase();
+  const { data: borrados, error } = await supabase
+    .from("cars")
+    .delete()
+    .eq("id", cocheId)
+    .eq(columnaDeEvento(evento), evento.id)
+    .select("id");
+  if (error) return { error: error.message };
+  if (!borrados || borrados.length === 0) {
+    // Otro lo borró antes, o la RLS no dejó: en los dos casos no hay nada que avisar.
+    return { error: "Ese coche ya no existe." };
+  }
 
-  refrescar(tournamentId);
+  await avisarDeCoches(avisos, evento, await nombreTorneo(evento.id));
+  refrescar(evento.id);
   return {};
 }
 
@@ -526,14 +605,18 @@ export async function borrarTorneoManual(tournamentId: string): Promise<Resultad
 
 /** Editar el coche propio. No permite dejar menos plazas que pasajeros. */
 export async function editarCoche(
-  tournamentId: string,
+  eventoPedido: Evento,
   cocheId: string,
   datos: { plazas: number; horaSalida?: string; puntoSalida?: string; notas?: string }
 ): Promise<Resultado> {
+  const puerta = soloTorneos(eventoPedido);
+  if ("error" in puerta) return puerta;
+  const { evento } = puerta;
+
   const yo = await miFicha();
   if (!yo) return { error: "No tienes una ficha vinculada" };
 
-  const estado = await leerEstado(tournamentId);
+  const estado = await leerEstado(evento);
   const permiso = puedeCambiarPlazas(cocheId, datos.plazas, estado);
   if (!permiso.puede) {
     return {
@@ -553,9 +636,10 @@ export async function editarCoche(
       punto_salida: datos.puntoSalida?.trim() || null,
       notas: datos.notas?.trim() || null,
     })
-    .eq("id", cocheId);
+    .eq("id", cocheId)
+    .eq(columnaDeEvento(evento), evento.id);
   if (error) return { error: error.message };
 
-  refrescar(tournamentId);
+  refrescar(evento.id);
   return {};
 }
