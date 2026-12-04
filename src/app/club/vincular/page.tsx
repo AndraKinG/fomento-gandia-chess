@@ -105,7 +105,7 @@ export default async function VincularPage({
   const { data: censo } = temporada
     ? await admin
         .from("force_order")
-        .select("numero, bis_index, elo_oficial, players(id, nombre, activo)")
+        .select("numero, bis_index, elo_oficial, players(id, nombre, activo, de_prueba)")
         .eq("season_id", temporada.id)
         .order("numero")
         .order("bis_index")
@@ -122,13 +122,22 @@ export default async function VincularPage({
 
   const libres = (censo ?? [])
     .map((fila) => ({
-      ...(fila.players as unknown as { id: string; nombre: string; activo: boolean | null }),
+      ...(fila.players as unknown as {
+        id: string;
+        nombre: string;
+        activo: boolean | null;
+        de_prueba: boolean | null;
+      }),
       elo: fila.elo_oficial as number | null,
     }))
     // NI LAS BAJAS: su fila sigue en el documento de la FACV —ese papel no se
     // reescribe—, pero ofrecerla aquí es ofrecer la identidad de alguien que ya no
     // es del club. Si vuelve, la junta lo reactiva y entonces aparece.
-    .filter((p) => p?.id && p.activo !== false && !ocupados.has(p.id));
+    //
+    // NI LAS FICHAS DE PRUEBA (0040 y las del ensayo, en el orden con números 901-910):
+    // no son de nadie, y quien llega aquí no tiene ficha, así que nunca es una de prueba.
+    // Fuera para todo el mundo, también para un admin: su cuenta ya tiene ficha.
+    .filter((p) => p?.id && p.activo !== false && p.de_prueba !== true && !ocupados.has(p.id));
 
   return (
     <main className="min-h-dvh bg-fondo pb-10">

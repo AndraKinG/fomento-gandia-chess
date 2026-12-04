@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
 import { esCapitanDeMatch } from "@/lib/auth/es-capitan";
@@ -20,6 +20,8 @@ import { participantesDeJornada, puedeUsarCochesDeJornada } from "@/lib/coches/j
 import { plazasLibres } from "@/lib/torneos/coches";
 import { enlaceMapa } from "@/lib/jornadas/sede";
 import { EditorSede } from "./EditorSede";
+import { equipoVisiblePorId, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equiposDePruebaPara } from "@/lib/club/equipos-de-prueba-bd";
 
 type BoardFila = {
   id: string;
@@ -161,14 +163,21 @@ export default async function JornadaPage({
   const { matchId } = await params;
   const supabase = await createServerSupabase();
 
-  const { data: match } = await supabase
-    .from("matches")
-    .select(
-      "id, team_id, ronda, fecha_hora, rival, es_local, sede, estado, marcador_propio, marcador_rival, teams(nombre)"
-    )
-    .eq("id", matchId)
-    .maybeSingle();
+  const veDePrueba = veEquiposDePrueba(await sesionActual());
+  const [{ data: match }, equiposDePrueba] = await Promise.all([
+    supabase
+      .from("matches")
+      .select(
+        "id, team_id, ronda, fecha_hora, rival, es_local, sede, estado, marcador_propio, marcador_rival, teams(nombre)"
+      )
+      .eq("id", matchId)
+      .maybeSingle(),
+    equiposDePruebaPara(supabase, veDePrueba),
+  ]);
   if (!match) redirect("/club");
+  // Una jornada del equipo del ensayo (0055), por URL directa (un enlace compartido, un
+  // aviso), no existe para un socio de verdad.
+  if (!equipoVisiblePorId(match.team_id as string, equiposDePrueba, veDePrueba)) notFound();
 
   const equipoNombre = (match.teams as unknown as { nombre: string } | null)?.nombre ?? "Equipo";
 

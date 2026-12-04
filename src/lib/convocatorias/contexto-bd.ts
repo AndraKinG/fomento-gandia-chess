@@ -4,6 +4,8 @@ import { normalizaNombre } from "@/lib/import/facv-calendario";
 import { bloqueDe, calcularIndices, calcularInicios } from "@/lib/validador/contexto";
 import type { ConfigEquipo, ContextoClub, JugadorOrden } from "@/lib/validador/tipos";
 import { ordenDesdeFilas, type FilaOrden } from "@/lib/convocatorias/orden";
+import { equiposDelMismoMundo, ordenDelMismoMundo } from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 
 // SOLO SERVIDOR: usa el cliente admin (service role), que salta la RLS. NUNCA
 // importar este módulo desde un Client Component ni desde código que se
@@ -85,15 +87,28 @@ export async function cargarContextoValidacion(matchId: string): Promise<Context
   // Ordenar alfabéticamente por nombre basta, porque el nombre base es
   // siempre PREFIJO (más corto, por tanto "menor") de los sufijados, y
   // dentro de los sufijados "B" < "C" en el mismo punto de comparación.
-  const { data: equiposTemporada, error: equiposError } = await admin
-    .from("teams")
-    .select("id, nombre, categoria, margen_elo, num_tableros")
-    .eq("season_id", equipoActual.season_id)
-    .order("nombre", { ascending: true });
+  const [{ data: equiposTemporada, error: equiposError }, equiposDePrueba] = await Promise.all([
+    admin
+      .from("teams")
+      .select("id, nombre, categoria, margen_elo, num_tableros")
+      .eq("season_id", equipoActual.season_id)
+      .order("nombre", { ascending: true }),
+    leerEquiposDePrueba(admin),
+  ]);
   if (equiposError || !equiposTemporada || equiposTemporada.length === 0) {
     throw new Error("No se pudieron cargar los equipos de la temporada");
   }
-  const equipos = equiposTemporada as EquipoFila[];
+  // EL ENSAYO VA APARTE (equipos de prueba, 0055). Un equipo de verdad se valida solo
+  // con los equipos y las fichas de verdad: "ENSAYO" iría por orden alfabético delante
+  // de "Fomento de Gandia" y movería los bloques de todos. Y el de prueba, solo con lo
+  // de prueba: su capitán no puede convocar (ni avisar) a un socio de verdad, porque
+  // fuera del orden de fuerza el validador lo rechaza. Si no se sabe qué equipos son
+  // de prueba, no se valida nada (sin la 0055 son ninguno, ver `leerEquiposDePrueba`).
+  if (equiposDePrueba === null) {
+    throw new Error("No se pudo saber qué equipos son de prueba");
+  }
+  const equipoEsDePrueba = equiposDePrueba.has(match.team_id as string);
+  const equipos = equiposDelMismoMundo(equiposTemporada as EquipoFila[], equiposDePrueba, equipoEsDePrueba);
 
   const equipoIndice = equipos.findIndex((e) => e.id === match.team_id);
   if (equipoIndice === -1) {
@@ -133,7 +148,7 @@ export async function cargarContextoValidacion(matchId: string): Promise<Context
   const { data: filasOrden, error: ordenError } = await admin
     .from("force_order")
     .select(
-      "player_id, numero, bis_index, elo_oficial, players(nombre, apodo, elo_fide, elo_feda, elo_otro, excepcion_tecnificacion, excepcion_veterano, activo)"
+      "player_id, numero, bis_index, elo_oficial, players(nombre, apodo, elo_fide, elo_feda, elo_otro, excepcion_tecnificacion, excepcion_veterano, activo, de_prueba)"
     )
     .eq("season_id", equipoActual.season_id);
   if (ordenError || !filasOrden) {
@@ -142,7 +157,10 @@ export async function cargarContextoValidacion(matchId: string): Promise<Context
 
   // Orden COMPLETO, bajas incluidas y marcadas (`deBaja`): los bloques A/B/C se cuentan
   // sobre el documento entero, y la baja solo deja de ser elegible. Ver `ordenDesdeFilas`.
-  const orden: JugadorOrden[] = ordenDesdeFilas(filasOrden as unknown as FilaOrden[]);
+  // Solo las fichas del mismo mundo que el equipo (ver arriba, "EL ENSAYO VA APARTE").
+  const orden: JugadorOrden[] = ordenDesdeFilas(
+    ordenDelMismoMundo(filasOrden as unknown as FilaOrden[], equipoEsDePrueba)
+  );
 
   const config: ConfigEquipo = {
     margenElo: equipoActual.margen_elo,

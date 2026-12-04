@@ -1,4 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { equiposDelMismoMundo } from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 import { normalizaNombre, urlCalendarioFACV } from "@/lib/import/facv-calendario";
 import { idCalendarioFACV } from "@/lib/import/facv-config";
 import { parseEnlacesAlineacionFACV } from "@/lib/import/facv-resultados";
@@ -93,11 +95,17 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
     }
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
 
-    const { data: equipos } = await admin
-      .from("teams")
-      .select("id, nombre")
-      .eq("season_id", season.id);
-    if (!equipos || equipos.length === 0) {
+    const [{ data: todosLosEquipos }, equiposDePrueba] = await Promise.all([
+      admin.from("teams").select("id, nombre").eq("season_id", season.id),
+      leerEquiposDePrueba(admin),
+    ]);
+    // Sin los equipos de prueba (0055): no tienen acta en la FACV, y "ENSAYO" (sin sufijo
+    // B/C) pasaría por el equipo A. Si no se sabe cuáles son, no se toca nada.
+    if (equiposDePrueba === null) {
+      return { ...vacio, error: "No se pudo saber qué equipos son de prueba; no se ha sincronizado nada" };
+    }
+    const equipos = equiposDelMismoMundo(todosLosEquipos ?? [], equiposDePrueba, false);
+    if (equipos.length === 0) {
       return { ...vacio, error: "No hay equipos dados de alta en la temporada activa" };
     }
 
@@ -125,7 +133,11 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
     // que comparar cadenas enlazaba CERO de 248 tableros sin dar ningún error.
     // El `alias` (migración 0035) entra en el cruce: hay socios cuya ficha va con
     // el nombre de uso ("Ximo") y el acta con el de pila ("Joaquim").
-    const { data: players } = await admin.from("players").select("id, nombre, alias");
+    // Sin las fichas de prueba (0040, y las del ensayo): nunca salen en un acta de verdad.
+    const { data: players } = await admin
+      .from("players")
+      .select("id, nombre, alias")
+      .eq("de_prueba", false);
     const indiceFichas = indicePorNombre(
       (players ?? []).map((p) => ({
         id: p.id as string,

@@ -56,6 +56,13 @@ export async function solicitarVinculo(playerId: string): Promise<{ error?: stri
     .from("profiles").select("player_id").eq("id", user.id).single();
   if (profile?.player_id) return { error: "Ya estás vinculado a una ficha" };
 
+  // Una ficha de prueba (0040, ensayo del Interclubs) no se puede pedir: la lista no las
+  // ofrece, pero la acción se puede llamar con cualquier id. Se lee con el cliente de
+  // servicio porque quien aún no tiene ficha no puede leer `players` (0009).
+  const { data: pedida } = await createAdminClient()
+    .from("players").select("de_prueba").eq("id", playerId).maybeSingle();
+  if (!pedida || pedida.de_prueba === true) return { error: "Esa ficha no se puede pedir" };
+
   const { error } = await supabase
     .from("link_requests")
     .insert({ user_id: user.id, player_id: playerId });

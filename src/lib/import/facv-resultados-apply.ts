@@ -1,4 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { equiposDelMismoMundo } from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 import { normalizaNombre, urlCalendarioFACV } from "@/lib/import/facv-calendario";
 import { idCalendarioFACV } from "@/lib/import/facv-config";
 import {
@@ -230,9 +232,18 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     }
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
 
-    const { data: equipos } = await admin
-      .from("teams").select("id, nombre, num_tableros").eq("season_id", season.id);
-    if (!equipos || equipos.length === 0) {
+    const [{ data: todosLosEquipos }, equiposDePrueba] = await Promise.all([
+      admin.from("teams").select("id, nombre, num_tableros").eq("season_id", season.id),
+      leerEquiposDePrueba(admin),
+    ]);
+    // Sin los equipos de prueba (0055): no están en la FACV, y uno llamado "ENSAYO" no
+    // lleva sufijo B/C, así que pasaría por el equipo A (y por su nombre base). Si no se
+    // sabe cuáles son, no se sincroniza: el lunes siguiente se vuelve a intentar.
+    if (equiposDePrueba === null) {
+      return { ...vacio, error: "No se pudo saber qué equipos son de prueba; no se ha sincronizado nada" };
+    }
+    const equipos = equiposDelMismoMundo(todosLosEquipos ?? [], equiposDePrueba, false);
+    if (equipos.length === 0) {
       return { ...vacio, error: "No hay equipos dados de alta en la temporada activa" };
     }
 

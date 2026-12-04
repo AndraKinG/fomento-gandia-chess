@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
@@ -7,6 +7,12 @@ import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { Boton } from "@/components/ui/Boton";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import {
+  equipoVisiblePorId,
+  ordenDelMismoMundo,
+  veEquiposDePrueba,
+} from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 
 type Estado = "disponible" | "no_disponible" | "duda";
 const ICONOS: Record<Estado, string> = { disponible: "✅", no_disponible: "❌", duda: "🤔" };
@@ -17,11 +23,19 @@ export default async function PlantillaPage({
   const { id } = await params;
   const supabase = await createServerSupabase();
 
-  const [{ data: esCapitan }, admin] = await Promise.all([
+  // Aquí hace falta saber qué equipos son de prueba también para quien los ve: la
+  // plantilla de un equipo de verdad no lleva fichas de prueba y la del ensayo solo
+  // lleva fichas de prueba (`ordenDelMismoMundo`).
+  const [{ data: esCapitan }, sesion, equiposDePrueba] = await Promise.all([
     supabase.rpc("es_capitan_de", { equipo: id }),
-    sesionActual().then((s) => s?.esAdmin ?? false),
+    sesionActual(),
+    leerEquiposDePrueba(supabase),
   ]);
+  const admin = sesion?.esAdmin ?? false;
   if (!esCapitan && !admin) redirect("/club/equipos");
+  if (!equipoVisiblePorId(id, equiposDePrueba, veEquiposDePrueba(sesion))) notFound();
+  // Sin saber cuáles son (fallo al leer), como de verdad: es una pantalla de capitán.
+  const equipoEsDePrueba = equiposDePrueba?.has(id) ?? false;
 
   const { data: equipo } = await supabase
     .from("teams").select("id, nombre, season_id").eq("id", id).maybeSingle();
@@ -37,10 +51,10 @@ export default async function PlantillaPage({
 
   const { data: orden } = await supabase
     .from("force_order")
-    .select("numero, bis_index, player_id, players(nombre, apodo, activo)")
+    .select("numero, bis_index, player_id, players(nombre, apodo, activo, de_prueba)")
     .eq("season_id", equipo.season_id)
     .order("numero").order("bis_index");
-  const propioOrden = (orden ?? []).filter((f) => {
+  const propioOrden = ordenDelMismoMundo(orden ?? [], equipoEsDePrueba).filter((f) => {
     // LAS BAJAS FUERA: quien se fue del club no se puede convocar, así que en la
     // plantilla solo sería una fila con la disponibilidad vacía para siempre.
     const p = f.players as unknown as { activo: boolean | null } | null;

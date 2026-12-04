@@ -1,5 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { equipoVisiblePorId } from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 import { fechaMadrid } from "@/lib/fecha-madrid";
 import { calcularMarcador, marcadorPreferido } from "@/lib/marcador";
 import {
@@ -46,14 +48,23 @@ export async function datosInterclubs(ahora: Date): Promise<DatosInterclubs[]> {
   const admin = createAdminClient();
   const desde = new Date(ahora.getTime() - DIAS_ATRAS * 24 * 3600 * 1000);
 
-  const { data: matches, error } = await admin
-    .from("matches")
-    .select("id, ronda, fecha_hora, rival, es_local, marcador_propio, marcador_rival, teams(nombre, categoria)")
-    .gte("fecha_hora", desde.toISOString())
-    .lte("fecha_hora", ahora.toISOString())
-    .order("fecha_hora");
+  const [{ data: todas, error }, equiposDePrueba] = await Promise.all([
+    admin
+      .from("matches")
+      .select("id, team_id, ronda, fecha_hora, rival, es_local, marcador_propio, marcador_rival, teams(nombre, categoria)")
+      .gte("fecha_hora", desde.toISOString())
+      .lte("fecha_hora", ahora.toISOString())
+      .order("fecha_hora"),
+    leerEquiposDePrueba(admin),
+  ]);
   if (error) throw new Error(`No se pudieron leer las jornadas: ${error.message}`);
-  if (!matches || matches.length === 0) return [];
+  // La jornada del ensayo (equipos de prueba, 0055) no sale en ninguna crónica. Si no se
+  // sabe qué equipos son de prueba, se lanza: el cron lo reintenta (ver más abajo).
+  if (equiposDePrueba === null) throw new Error("No se pudo saber qué equipos son de prueba");
+  const matches = (todas ?? []).filter((m) =>
+    equipoVisiblePorId(m.team_id as string, equiposDePrueba, false)
+  );
+  if (matches.length === 0) return [];
   const ids = matches.map((m) => m.id as string);
 
   const [{ data: lineups, error: errLineups }, { data: actas, error: errActas }] = await Promise.all([

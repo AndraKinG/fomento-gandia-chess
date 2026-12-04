@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
 import { Cabecera } from "@/components/ui/Cabecera";
@@ -43,9 +44,13 @@ export default async function TorneoInternoPage({
   // Todos los jugadores activos, para la lista de inscripción.
   const { data: jugadores } = await supabase
     .from("players")
-    .select("id, nombre, apodo")
+    .select("id, nombre, apodo, de_prueba")
     .eq("activo", true)
     .order("nombre");
+  // Las fichas de prueba (0040 y las del ensayo del Interclubs) solo se ofrecen a quien
+  // ve las pruebas (admins y fichas de prueba), igual que en la lista de retos. Si ya
+  // estaba inscrita, se queda: la lista dice quién está dentro.
+  const veDePrueba = veEquiposDePrueba(sesion);
 
   const nombrePorFicha = new Map<string, string>(
     (jugadores ?? []).map((j) => [j.id, nombreVisible(j)])
@@ -53,7 +58,9 @@ export default async function TorneoInternoPage({
   for (const i of torneo.inscritos) nombrePorFicha.set(i.ficha, i.nombre);
 
   const inscritoPorFicha = new Map(torneo.inscritos.map((i) => [i.ficha, i]));
-  const socios: SocioVista[] = (jugadores ?? []).map((j) => ({
+  const socios: SocioVista[] = (jugadores ?? [])
+    .filter((j) => veDePrueba || j.de_prueba !== true || inscritoPorFicha.has(j.id))
+    .map((j) => ({
     ficha: j.id,
     nombre: nombreVisible(j),
     inscrito: inscritoPorFicha.has(j.id),

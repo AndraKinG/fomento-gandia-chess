@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
-import { equipoVisible, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equipoVisiblePorId, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equiposDePruebaPara } from "@/lib/club/equipos-de-prueba-bd";
 import { fechaMadrid } from "@/lib/fecha-madrid";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
@@ -23,10 +24,11 @@ function formatearFechaGrupo(fecha: string): string {
 
 type Jornada = {
   id: string;
+  team_id: string;
   fecha_hora: string;
   rival: string;
   es_local: boolean;
-  teams: { nombre: string; de_prueba: boolean | null } | null;
+  teams: { nombre: string } | null;
 };
 
 export default async function DisponibilidadPage() {
@@ -57,15 +59,20 @@ export default async function DisponibilidadPage() {
   }
 
   const ahora = new Date().toISOString();
-  const { data: jornadas } = await supabase
-    .from("matches")
-    .select("id, fecha_hora, rival, es_local, teams(nombre, de_prueba)")
-    .eq("estado", "pendiente")
-    .gte("fecha_hora", ahora)
-    .order("fecha_hora");
+  // Qué equipos son de prueba se lee aparte (ver `EquiposDePrueba`): pedido dentro de
+  // esta consulta, sin la 0055 la pantalla se quedaba sin ninguna jornada.
+  const [{ data: jornadas }, equiposDePrueba] = await Promise.all([
+    supabase
+      .from("matches")
+      .select("id, team_id, fecha_hora, rival, es_local, teams(nombre)")
+      .eq("estado", "pendiente")
+      .gte("fecha_hora", ahora)
+      .order("fecha_hora"),
+    equiposDePruebaPara(supabase, veDePrueba),
+  ]);
 
   const propias = ((jornadas ?? []) as unknown as Jornada[]).filter((j) =>
-    equipoVisible(j.teams, veDePrueba)
+    equipoVisiblePorId(j.team_id, equiposDePrueba, veDePrueba)
   );
 
   if (propias.length === 0) {

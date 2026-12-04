@@ -11,6 +11,7 @@ import { estadisticasClub, etiquetaNumero } from "@/lib/elo/ranking-oficial";
 import { inicioDelTrozo, partirEnDos } from "@/lib/ui/columnas";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
 import { TablaSocios, type FilaSocio } from "@/components/club/TablaSocios";
+import { fichaEsDePrueba, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 
 function Estadistica({ valor, etiqueta }: { valor: string; etiqueta: string }) {
   return (
@@ -59,13 +60,21 @@ export default async function OrdenFuerzaPage({
   const { data: orden } = season
     ? await supabase
         .from("force_order")
-        .select("numero, bis_index, elo_oficial, player_id, players(nombre, apodo, elo_fide, elo_feda, elo_otro, activo)")
+        .select("numero, bis_index, elo_oficial, player_id, players(nombre, apodo, elo_fide, elo_feda, elo_otro, activo, de_prueba)")
         .eq("season_id", season.id)
         .order("numero")
         .order("bis_index")
     : { data: null };
 
+  // LAS FICHAS DE PRUEBA (0040 y las del ensayo, números 901-910) solo para quien ve
+  // las pruebas: admins y las propias fichas de prueba. Un socio ve el documento de
+  // verdad. Tampoco cuentan en la media ni en el máximo de arriba.
+  const veDePrueba = veEquiposDePrueba(sesion);
+  const dePrueba = new Set(
+    (orden ?? []).filter((f) => fichaEsDePrueba(f.players)).map((f) => f.player_id as string)
+  );
   const filas: FilaSocio[] = (orden ?? [])
+    .filter((f) => veDePrueba || !dePrueba.has(f.player_id as string))
     .filter((f) => {
       // LAS BAJAS NO LAS VE NADIE (decisión del propietario, 2026-08-26). Antes se
       // marcaban con una chapa; él lo cortó: quien se fue del club no tiene que salir
@@ -110,7 +119,7 @@ export default async function OrdenFuerzaPage({
 
   // Estadísticas del club: salen de la misma consulta, así que no cuestan nada, y
   // llenan de contenido útil el hueco de arriba en vez de dejar la tabla sola.
-  const { media, maximo } = estadisticasClub(filas);
+  const { media, maximo } = estadisticasClub(filas.filter((f) => !dePrueba.has(f.ficha)));
   const miFila = sesion?.playerId
     ? filas.find((f) => f.ficha === sesion.playerId)
     : undefined;

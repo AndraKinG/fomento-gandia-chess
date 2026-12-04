@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
@@ -11,6 +11,8 @@ import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { conTemporada, elegirTemporada, leerTemporadas } from "@/lib/temporadas";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import { equipoVisiblePorId, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equiposDePruebaPara } from "@/lib/club/equipos-de-prueba-bd";
 
 type Estado = "pendiente" | "jugado";
 const ESTILO_ESTADO: Record<Estado, string> = {
@@ -55,12 +57,19 @@ export default async function EquipoDetallePage({
   // El equipo YA lleva su temporada: esta pantalla no elige nada, solo necesita saber
   // a cuál volver. Si el equipo es de una temporada pasada, la flecha de volver tiene
   // que llevar a esa y no a la actual, o se pierde de dónde venías.
-  const { data: equipo } = await supabase
-    .from("teams")
-    .select("id, nombre, categoria, margen_elo, season_id, team_captains(player_id, players(nombre, apodo))")
-    .eq("id", id)
-    .maybeSingle();
+  const sesion = await sesionActual();
+  const veDePrueba = veEquiposDePrueba(sesion);
+  const [{ data: equipo }, equiposDePrueba] = await Promise.all([
+    supabase
+      .from("teams")
+      .select("id, nombre, categoria, margen_elo, season_id, team_captains(player_id, players(nombre, apodo))")
+      .eq("id", id)
+      .maybeSingle(),
+    equiposDePruebaPara(supabase, veDePrueba),
+  ]);
   if (!equipo) redirect("/club/equipos");
+  // El equipo del ensayo (0055), por URL directa, no existe para un socio de verdad.
+  if (!equipoVisiblePorId(equipo.id, equiposDePrueba, veDePrueba)) notFound();
 
   const temporadas = await leerTemporadas(supabase);
   const temporadaDelEquipo =
@@ -68,9 +77,9 @@ export default async function EquipoDetallePage({
     elegirTemporada(temporadas, temporadaPedida);
   const volverA = conTemporada("/club/equipos", temporadaDelEquipo);
 
-  const [{ data: esCapitan }, admin, { data: jornadas }, { data: standings }] = await Promise.all([
+  const admin = sesion?.esAdmin ?? false;
+  const [{ data: esCapitan }, { data: jornadas }, { data: standings }] = await Promise.all([
     supabase.rpc("es_capitan_de", { equipo: id }),
-    sesionActual().then((s) => s?.esAdmin ?? false),
     supabase
       .from("matches")
       .select("id, ronda, fecha_hora, rival, es_local, sede, estado, marcador_propio, marcador_rival")

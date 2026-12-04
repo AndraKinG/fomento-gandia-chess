@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sesionVerificada } from "@/lib/auth/sesion";
+import { veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 import { nombreDePila } from "@/lib/auth/nombre";
 import { instrucciones } from "@/lib/asistente/instrucciones";
 import { declaracionesPara, ejecutar } from "@/lib/asistente/herramientas";
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
       historial,
       herramientas: declaracionesPara(rango),
       ejecutor: (nombre, args) =>
-        ejecutar(nombre, args, supabase, sesion.playerId, rango),
+        ejecutar(nombre, args, supabase, sesion.playerId, rango, veEquiposDePrueba(sesion)),
     });
 
     if (!texto) {

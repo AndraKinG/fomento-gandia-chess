@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { limitesDiaMadrid } from "@/lib/fecha-madrid";
 import { sesionVerificada } from "@/lib/auth/sesion";
-import { equipoVisible, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equipoVisiblePorId, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equiposDePruebaPara } from "@/lib/club/equipos-de-prueba-bd";
 
 type Resultado = { error?: string };
 
@@ -30,19 +31,22 @@ export async function marcarDisponibilidad(
   if (!playerId) return { error: "No tienes una ficha vinculada" };
 
   const { desde, hasta } = limitesDiaMadrid(fecha);
-  const { data: filasJornadas, error: jornadasError } = await supabase
-    .from("matches")
-    .select("id, teams(de_prueba)")
-    .eq("estado", "pendiente")
-    .gte("fecha_hora", desde)
-    .lt("fecha_hora", hasta);
-  if (jornadasError) return { error: jornadasError.message };
   // Lo mismo que enseña la pantalla: un socio de verdad no marca (sin saberlo) la
   // jornada de un equipo de prueba (0055) que caiga el mismo día que una real.
   const veDePrueba = veEquiposDePrueba(sesion);
-  const jornadas = (
-    (filasJornadas ?? []) as unknown as { id: string; teams: { de_prueba: boolean | null } | null }[]
-  ).filter((j) => equipoVisible(j.teams, veDePrueba));
+  const [{ data: filasJornadas, error: jornadasError }, equiposDePrueba] = await Promise.all([
+    supabase
+      .from("matches")
+      .select("id, team_id")
+      .eq("estado", "pendiente")
+      .gte("fecha_hora", desde)
+      .lt("fecha_hora", hasta),
+    equiposDePruebaPara(supabase, veDePrueba),
+  ]);
+  if (jornadasError) return { error: jornadasError.message };
+  const jornadas = ((filasJornadas ?? []) as { id: string; team_id: string }[]).filter((j) =>
+    equipoVisiblePorId(j.team_id, equiposDePrueba, veDePrueba)
+  );
   if (jornadas.length === 0) {
     return { error: "No hay jornadas pendientes en esa fecha" };
   }

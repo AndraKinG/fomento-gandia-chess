@@ -8,6 +8,9 @@ import { Contenedor, Rejilla } from "@/components/ui/Contenedor";
 import { SelectorTemporada } from "@/components/ui/SelectorTemporada";
 import { conTemporada, elegirTemporada, leerTemporadas } from "@/lib/temporadas";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import { sesionActual } from "@/lib/auth/sesion";
+import { equipoVisiblePorId, veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { equiposDePruebaPara } from "@/lib/club/equipos-de-prueba-bd";
 
 type Jornada = {
   id: string;
@@ -105,11 +108,20 @@ export default async function EquiposPage({
     );
   }
 
-  const { data: equipos } = await supabase
-    .from("teams")
-    .select("id, nombre, categoria, margen_elo, team_captains(player_id, players(nombre, apodo))")
-    .eq("season_id", season.id)
-    .order("nombre");
+  // Los equipos de prueba (0055, el del ensayo) solo para las fichas de prueba y los
+  // admins. La sesión está memoizada (el layout ya la ha leído): no cuesta un viaje.
+  const veDePrueba = veEquiposDePrueba(await sesionActual());
+  const [{ data: todosLosEquipos }, equiposDePrueba] = await Promise.all([
+    supabase
+      .from("teams")
+      .select("id, nombre, categoria, margen_elo, team_captains(player_id, players(nombre, apodo))")
+      .eq("season_id", season.id)
+      .order("nombre"),
+    equiposDePruebaPara(supabase, veDePrueba),
+  ]);
+  const equipos = (todosLosEquipos ?? []).filter((eq) =>
+    equipoVisiblePorId(eq.id, equiposDePrueba, veDePrueba)
+  );
 
   const idsEquipos = (equipos ?? []).map((eq) => eq.id);
   const { data: jornadas } = idsEquipos.length > 0

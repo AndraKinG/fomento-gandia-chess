@@ -5,6 +5,8 @@ import { nombreDeFila } from "@/lib/club/nombre-socio";
 import { calcularMarcador, marcadorPreferido, type MarcadorPreferidoResultado } from "@/lib/marcador";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import { normalizaNombre } from "@/lib/import/facv-calendario";
+import { equipoVisiblePorId } from "@/lib/club/equipos-de-prueba";
+import { equiposDePruebaPara } from "@/lib/club/equipos-de-prueba-bd";
 
 /**
  * Lo que el asistente puede consultar de la base.
@@ -298,7 +300,10 @@ export async function ejecutar(
   args: Record<string, unknown>,
   supabase: Cliente,
   playerId: string | null,
-  rango: Rango
+  rango: Rango,
+  /** Si quien pregunta ve los equipos y las fichas de prueba (`veEquiposDePrueba`):
+   *  admins y fichas de prueba. Al resto, el asistente no le cuenta nada del ensayo. */
+  veDePrueba = false
 ): Promise<unknown> {
   // SE VUELVE A COMPROBAR AQUÍ, aunque las herramientas ya se filtren antes de
   // enseñárselas al modelo: una lista que se filtra en un sitio y se obedece en
@@ -332,12 +337,14 @@ export async function ejecutar(
         .from("force_order")
         // `!inner` PARA PODER FILTRAR POR LA TABLA INCRUSTADA: sin él, `players.activo`
         // no filtra nada y las bajas seguirían contándose.
-        .select("numero, bis_index, elo_oficial, players!inner(nombre, apodo)")
+        .select("numero, bis_index, elo_oficial, players!inner(nombre, apodo, de_prueba)")
         .eq("players.activo", true)
         .eq("season_id", season.id)
         .order("numero")
         .order("bis_index")
         .limit(limite(args));
+      // Las fichas de prueba (0040 y las del ensayo) solo para quien ve las pruebas.
+      if (!veDePrueba) consulta = consulta.eq("players.de_prueba", false);
       const buscado = typeof args.nombre === "string" ? args.nombre.trim() : "";
       if (buscado) {
         // Se filtra por la tabla incrustada, que aquí SÍ se puede porque no va
@@ -387,10 +394,13 @@ export async function ejecutar(
     case "calendario_interclubs": {
       const season = await temporadaActiva(supabase);
       if (!season) return { error: "No hay ninguna temporada activa." };
-      const { data: todos } = await supabase
-        .from("teams")
-        .select("id, nombre")
-        .eq("season_id", season.id);
+      // Sin el equipo del ensayo (0055) para quien no ve las pruebas; si no se sabe
+      // cuáles son, sin ninguno (ver `equipoVisiblePorId`).
+      const [{ data: leidos }, equiposDePrueba] = await Promise.all([
+        supabase.from("teams").select("id, nombre").eq("season_id", season.id),
+        equiposDePruebaPara(supabase, veDePrueba),
+      ]);
+      const todos = (leidos ?? []).filter((e) => equipoVisiblePorId(e.id, equiposDePrueba, veDePrueba));
       const buscado = typeof args.equipo === "string" ? args.equipo.trim() : "";
       const equipos = buscado ? equiposQueCoinciden(todos ?? [], buscado) : (todos ?? []);
       if (buscado && equipos.length === 0) {

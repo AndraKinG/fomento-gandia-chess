@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // `tablas`, sea cual sea la cadena de filtros. Así se prueba el contorno entero
 // (leer → decidir → mandar) sin tocar ninguna base.
 const tablas: Record<string, unknown[]> = {};
+const errores: Record<string, { code?: string; message: string } | undefined> = {};
 function consulta(tabla: string) {
-  const resultado = { data: tablas[tabla] ?? [], error: null };
+  const resultado = errores[tabla]
+    ? { data: null, error: errores[tabla] }
+    : { data: tablas[tabla] ?? [], error: null };
   const q: Record<string, unknown> = {};
   for (const m of ["select", "eq", "not", "in", "gte", "lte", "lt", "order"]) {
     q[m] = () => q;
@@ -117,23 +120,33 @@ describe("fichasQueReciben", () => {
 describe("jornadasReales", () => {
   it("deja fuera las jornadas de equipos de prueba y las que no tienen fecha", () => {
     const filas = [
-      { id: "m1", fecha_hora: "2027-01-09T16:00:00Z", rival: "Sueca", teams: { nombre: "Fomento B", de_prueba: false } },
-      { id: "m2", fecha_hora: "2027-01-09T16:00:00Z", rival: "Inventado", teams: { nombre: "ENSAYO", de_prueba: true } },
-      { id: "m3", fecha_hora: null, rival: "Alzira", teams: { nombre: "Fomento A", de_prueba: false } },
+      { id: "m1", team_id: "tB", fecha_hora: "2027-01-09T16:00:00Z", rival: "Sueca", teams: { nombre: "Fomento B" } },
+      { id: "m2", team_id: "tE", fecha_hora: "2027-01-09T16:00:00Z", rival: "Inventado", teams: { nombre: "ENSAYO" } },
+      { id: "m3", team_id: "tA", fecha_hora: null, rival: "Alzira", teams: { nombre: "Fomento A" } },
     ];
-    expect(jornadasReales(filas)).toEqual([
+    expect(jornadasReales(filas, new Set(["tE"]))).toEqual([
       { id: "m1", fecha_hora: "2027-01-09T16:00:00Z", rival: "Sueca", equipo: "Fomento B" },
     ]);
+  });
+
+  it("si no se sabe qué equipos son de prueba, ninguna (no se pide la del ensayo por error)", () => {
+    const filas = [
+      { id: "m1", team_id: "tB", fecha_hora: "2027-01-09T16:00:00Z", rival: "Sueca", teams: { nombre: "Fomento B" } },
+    ];
+    expect(jornadasReales(filas, null)).toEqual([]);
   });
 });
 
 describe("pedir y recordar, de punta a punta con un cliente falso", () => {
   beforeEach(() => {
     avisarFalso.mockClear();
+    errores.teams = undefined;
     tablas.matches = [
-      { id: "m1", fecha_hora: "2027-01-09T16:00:00Z", rival: "Sueca", teams: { nombre: "Fomento de Gandia B", de_prueba: false } },
-      { id: "m2", fecha_hora: "2027-01-09T16:00:00Z", rival: "Club Inventado", teams: { nombre: "ENSAYO", de_prueba: true } },
+      { id: "m1", team_id: "tB", fecha_hora: "2027-01-09T16:00:00Z", rival: "Sueca", teams: { nombre: "Fomento de Gandia B" } },
+      { id: "m2", team_id: "tE", fecha_hora: "2027-01-09T16:00:00Z", rival: "Club Inventado", teams: { nombre: "ENSAYO" } },
     ];
+    // Lo que devuelve `select id from teams where de_prueba`: solo el de prueba.
+    tablas.teams = [{ id: "tE" }];
     tablas.profiles = [
       { id: "u1", player_id: "p1", players: { activo: true, de_prueba: false } },
       { id: "u2", player_id: "p2", players: { activo: true, de_prueba: false } },
@@ -175,6 +188,21 @@ describe("pedir y recordar, de punta a punta con un cliente falso", () => {
     const r = await recordarPendientes(4);
     expect(avisarFalso.mock.calls[0][0]).toEqual(["u2"]);
     expect(r.notificados).toBe(1);
+  });
+
+  it("ANTES DE LA 0055 (falta la columna) se pide igual: no puede haber equipos de prueba", async () => {
+    tablas.matches = [tablas.matches[0]];
+    errores.teams = { code: "42703", message: "column teams.de_prueba does not exist" };
+    const r = await pedirDisponibilidadSemana(7);
+    expect(avisarFalso.mock.calls[0][0]).toEqual(["u1", "u2"]);
+    expect(r.jornadas).toHaveLength(1);
+  });
+
+  it("si leer los equipos de prueba falla por otra cosa, no se manda nada", async () => {
+    errores.teams = { message: "fetch failed" };
+    const r = await pedirDisponibilidadSemana(7);
+    expect(avisarFalso).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ notificados: 0, destinatarios: 0, jornadas: [] });
   });
 
   it("sin jornadas reales en la ventana, no se manda nada", async () => {

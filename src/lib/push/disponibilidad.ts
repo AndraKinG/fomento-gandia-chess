@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisar } from "@/lib/avisos/enviar";
-import { equipoVisible } from "@/lib/club/equipos-de-prueba";
+import { equipoVisiblePorId, type EquiposDePrueba } from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 
 export type JornadaVentana = { id: string; fecha_hora: string };
@@ -107,21 +108,26 @@ export function fichasQueReciben(filas: readonly FilaPerfil[]): UsuarioConFicha[
 
 type FilaJornada = {
   id: string;
+  team_id: string;
   fecha_hora: string | null;
   rival: string;
-  teams: Embed<{ nombre: string; de_prueba: boolean | null }>;
+  teams: Embed<{ nombre: string }>;
 };
 
 /**
  * Pura: las jornadas de la ventana que cuentan para pedir y recordar — con fecha y de
  * equipos de verdad. Las de un equipo de prueba (0055) no se le piden a nadie: el ensayo
- * no puede mandar un "¿Puedes jugar?" a todo el club.
+ * no puede mandar un "¿Puedes jugar?" a todo el club. Si no se sabe qué equipos son de
+ * prueba (`null`), ninguna: mejor no pedir esta vez que pedir la del ensayo.
  */
-export function jornadasReales(filas: readonly FilaJornada[]): JornadaAviso[] {
+export function jornadasReales(
+  filas: readonly FilaJornada[],
+  equiposDePrueba: EquiposDePrueba
+): JornadaAviso[] {
   return filas.flatMap((j) => {
     const equipo = primero(j.teams);
     if (typeof j.fecha_hora !== "string") return [];
-    if (!equipoVisible(equipo, false)) return [];
+    if (!equipoVisiblePorId(j.team_id, equiposDePrueba, false)) return [];
     return [
       { id: j.id, fecha_hora: j.fecha_hora, rival: j.rival, equipo: equipo?.nombre ?? "Equipo" },
     ];
@@ -151,16 +157,19 @@ async function jornadasProximas(
 ): Promise<JornadaAviso[]> {
   const ahora = new Date();
   const limite = new Date(ahora.getTime() + diasVentana * 24 * 60 * 60 * 1000);
-  // `teams.de_prueba` es de la migración 0055: sin aplicarla, esta consulta falla y no
-  // se pide nada (no se avisa a nadie por error, que es el lado seguro).
-  const { data } = await admin
-    .from("matches")
-    .select("id, fecha_hora, rival, teams(nombre, de_prueba)")
-    .eq("estado", "pendiente")
-    .gte("fecha_hora", ahora.toISOString())
-    .lte("fecha_hora", limite.toISOString())
-    .order("fecha_hora");
-  return jornadasReales((data ?? []) as unknown as FilaJornada[]);
+  // Qué equipos son de prueba (0055) se lee aparte: sin la 0055 son ninguno; con otro
+  // fallo, no se sabe y no se pide nada (ver `jornadasReales`).
+  const [{ data }, equiposDePrueba] = await Promise.all([
+    admin
+      .from("matches")
+      .select("id, team_id, fecha_hora, rival, teams(nombre)")
+      .eq("estado", "pendiente")
+      .gte("fecha_hora", ahora.toISOString())
+      .lte("fecha_hora", limite.toISOString())
+      .order("fecha_hora"),
+    leerEquiposDePrueba(admin),
+  ]);
+  return jornadasReales((data ?? []) as unknown as FilaJornada[], equiposDePrueba);
 }
 
 type AvisoDisponibilidad = {
