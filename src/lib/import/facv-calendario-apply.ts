@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizaNombre, offsetMadrid, parseCalendarioFACV, URL_CALENDARIO } from "@/lib/import/facv-calendario";
+import { normalizaNombre, offsetMadrid, parseCalendarioFACV, urlCalendarioFACV } from "@/lib/import/facv-calendario";
+import { idCalendarioFACV } from "@/lib/import/facv-config";
 import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS, motivoHttp } from "@/lib/import/red";
 
 type Sufijo = "A" | "B" | "C";
@@ -45,7 +46,7 @@ export async function sincronizarCalendarioFACVCore(): Promise<{
     const admin = createAdminClient();
 
     const { data: season } = await admin
-      .from("seasons").select("id").eq("activa", true).maybeSingle();
+      .from("seasons").select("id, calendario_id_facv").eq("activa", true).maybeSingle();
     if (!season) {
       return { creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0, error: "No hay ninguna temporada activa" };
     }
@@ -72,7 +73,7 @@ export async function sincronizarCalendarioFACVCore(): Promise<{
     const equipoA = equipos.find((e) => sufijoEquipo(e.nombre) === "A");
     const nombreBase = equipoA?.nombre ?? equipos[0].nombre.replace(/ [BC]$/i, "");
 
-    const pagina = await fetchConLimite(URL_CALENDARIO, { limiteMs: LIMITE_PAGINA_GRANDE_MS });
+    const pagina = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
     if (!pagina.ok) {
       return {
         creadas: 0,

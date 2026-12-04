@@ -8,6 +8,7 @@ import { sincronizarResultadosFACVCore, type ResultadoSyncResultados } from "@/l
 import { sincronizarActasCore, type ResumenSyncActas } from "@/lib/import/chessresults-apply";
 import { offsetMadrid } from "@/lib/import/facv-calendario";
 import { pedirDisponibilidadSemana } from "@/lib/push/disponibilidad";
+import { parsearIdCalendario, TEMPORADA_ID_FACV } from "@/lib/import/facv-config";
 
 type Resultado = { ok?: string; error?: string };
 
@@ -237,4 +238,44 @@ export async function pedirDisponibilidadAhora(): Promise<Resultado> {
   const jornadas = r.jornadas.length === 1 ? "1 jornada" : `${r.jornadas.length} jornadas`;
   const avisos = r.notificados === 1 ? "1 aviso enviado" : `${r.notificados} avisos enviados`;
   return { ok: `Disponibilidad pedida: ${avisos} (${jornadas}).` };
+}
+
+/**
+ * Guarda el id del calendario FACV de la temporada ACTIVA (`seasons.calendario_id_facv`,
+ * migración 0055). Es lo que usan el calendario, los resultados y las actas para saber
+ * qué página de la FACV pedir; vacío = sin dato, y entonces se usa `TEMPORADA_ID_FACV`.
+ *
+ * SOLO LA ACTIVA y no la de `temporadaDeAdmin`: fuera de temporada esta pantalla enseña
+ * la última terminada, y cambiarle el id a una temporada cerrada no sirve para nada (los
+ * importadores solo miran la activa).
+ */
+export async function guardarIdCalendario(formData: FormData): Promise<Resultado> {
+  if (!(await esAdmin())) return { error: "Solo el admin puede hacer esto" };
+
+  const id = parsearIdCalendario(String(formData.get("calendario_id_facv") ?? ""));
+  if (id === undefined) {
+    return {
+      error:
+        "El id del calendario tiene que ser un número (o pega la URL entera del calendario de la FACV).",
+    };
+  }
+
+  const admin = createAdminClient();
+  const { data: season } = await admin
+    .from("seasons").select("id, nombre").eq("activa", true).maybeSingle();
+  if (!season) {
+    return { error: "No hay temporada activa. Ábrela primero desde ELO de los socios." };
+  }
+
+  const { error } = await admin
+    .from("seasons").update({ calendario_id_facv: id }).eq("id", season.id);
+  if (error) return { error: error.message };
+
+  revalidatePath("/club/admin/equipos");
+  return {
+    ok:
+      id === null
+        ? `Id del calendario borrado de "${season.nombre}": se usará el de código (${TEMPORADA_ID_FACV}).`
+        : `Id del calendario de "${season.nombre}" guardado: ${id}. Ya puedes importar el calendario.`,
+  };
 }

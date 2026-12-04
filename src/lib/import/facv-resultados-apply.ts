@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizaNombre, URL_CALENDARIO } from "@/lib/import/facv-calendario";
+import { normalizaNombre, urlCalendarioFACV } from "@/lib/import/facv-calendario";
+import { idCalendarioFACV } from "@/lib/import/facv-config";
 import {
   parseClasificacionFACV,
   parseEnlacesClasificacionFACV,
@@ -151,7 +152,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     const admin = createAdminClient();
 
     const { data: season } = await admin
-      .from("seasons").select("id").eq("activa", true).maybeSingle();
+      .from("seasons").select("id, calendario_id_facv").eq("activa", true).maybeSingle();
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
 
     const { data: equipos } = await admin
@@ -167,7 +168,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     const equipoA = equipos.find((e) => sufijoEquipo(e.nombre) === "A");
     const nombreBase = equipoA?.nombre ?? equipos[0].nombre.replace(/ [BC]$/i, "");
 
-    const pagina = await fetchConLimite(URL_CALENDARIO, { limiteMs: LIMITE_PAGINA_GRANDE_MS });
+    const pagina = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
     if (!pagina.ok) {
       return { ...vacio, error: `No se pudo descargar el calendario (${motivoHttp(pagina.status)})` };
     }

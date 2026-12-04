@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizaNombre, URL_CALENDARIO } from "@/lib/import/facv-calendario";
+import { normalizaNombre, urlCalendarioFACV } from "@/lib/import/facv-calendario";
+import { idCalendarioFACV } from "@/lib/import/facv-config";
 import { parseEnlacesAlineacionFACV } from "@/lib/import/facv-resultados";
 import {
   parseAlineacionesChessResults,
@@ -84,7 +85,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
 
     const { data: season } = await admin
       .from("seasons")
-      .select("id")
+      .select("id, calendario_id_facv")
       .eq("activa", true)
       .maybeSingle();
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
@@ -130,7 +131,7 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
       }))
     );
 
-    const calendario = await fetchConLimite(URL_CALENDARIO, {
+    const calendario = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), {
       limiteMs: LIMITE_PAGINA_GRANDE_MS,
     });
     if (!calendario.ok) {

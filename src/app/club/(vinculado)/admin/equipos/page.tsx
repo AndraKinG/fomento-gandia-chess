@@ -6,6 +6,7 @@ import {
   crearEquipo,
   crearJornada,
   eliminarEquipo,
+  guardarIdCalendario,
   nombrarCapitan,
   pedirDisponibilidadAhora,
   quitarCapitan,
@@ -19,6 +20,7 @@ import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { BotonAccion } from "@/components/ui/BotonAccion";
 import { Pestana, Pestanas } from "@/components/ui/Pestanas";
+import { TEMPORADA_ID_FACV } from "@/lib/import/facv-config";
 
 const CAMPO =
   "rounded-xl border border-borde bg-tarjeta p-3 text-tinta placeholder:text-tinta-suave";
@@ -191,6 +193,20 @@ export default async function EquiposPage({
     volver(await pedirDisponibilidadAhora());
   }
 
+  async function accionGuardarIdCalendario(formData: FormData) {
+    "use server";
+    volver(await guardarIdCalendario(formData));
+  }
+
+  // El id del calendario FACV de la temporada (migración 0055). Consulta aparte porque
+  // `temporadaDeAdmin` solo trae id, nombre y activa, que es lo que usan todas las demás.
+  const { data: datosTemporada } = await supabase
+    .from("seasons")
+    .select("calendario_id_facv")
+    .eq("id", season.id)
+    .maybeSingle();
+  const idCalendarioGuardado = (datosTemporada?.calendario_id_facv as number | null) ?? null;
+
   return (
     <main className="min-h-dvh bg-fondo pb-10">
       {/* SE DICE SI LA TEMPORADA ESTÁ TERMINADA: fuera de temporada esta pantalla
@@ -255,6 +271,37 @@ export default async function EquiposPage({
             </BotonAccion>
           </form>
         </details>
+
+        {/* EL ID DEL CALENDARIO FACV, encima de los importadores porque es lo que
+            leen. La FACV estrena id cada temporada y lo publica el 4 de enero: se pone
+            aquí y no hace falta desplegar. Solo con la temporada ACTIVA (los
+            importadores solo miran esa); fuera de temporada no se enseña. */}
+        {season.activa && (
+          <form
+            action={accionGuardarIdCalendario}
+            className="flex flex-col gap-2 rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between"
+          >
+            <label className="flex flex-1 flex-col gap-1 text-sm text-tinta-suave">
+              Id del calendario FACV de {season.nombre}
+              <input
+                name="calendario_id_facv"
+                inputMode="numeric"
+                autoComplete="off"
+                defaultValue={idCalendarioGuardado ?? ""}
+                placeholder={`Sin poner: se usa ${TEMPORADA_ID_FACV}`}
+                aria-describedby="ayuda-id-calendario"
+                className={CAMPO}
+              />
+              <span id="ayuda-id-calendario" className="text-xs">
+                El número que va tras <code>id=</code> en la página del calendario de la
+                FACV. También vale pegar la URL entera.
+              </span>
+            </label>
+            <BotonAccion variante="secundario" trabajando="Guardando…" className="shrink-0 text-sm">
+              Guardar id
+            </BotonAccion>
+          </form>
+        )}
 
         {/* Los tres importadores en fila desde tableta: apilados ocupaban tres
             líneas enteras antes de llegar a los equipos. El orden es el de
