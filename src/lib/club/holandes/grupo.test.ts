@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { transposiciones } from "./candidatos";
-import { emparejarGrupo, recorrerTransposiciones, sePuedeCompletar, vectorCalidad, type ContextoGrupo } from "./grupo";
+import {
+  emparejarGrupo,
+  PRESUPUESTO_TRABAJO,
+  PresupuestoAgotado,
+  recorrerTransposiciones,
+  sePuedeCompletar,
+  vectorCalidad,
+  type ContextoGrupo,
+} from "./grupo";
 import { hayEmparejamientoCompleto } from "./legalidad";
 import type { Color, EntradaHolandes, Flotante, JugadorHolandes } from "./tipos";
 
@@ -60,6 +68,48 @@ function lex(a: number[], b: number[]): number {
 }
 
 const historia = (n: number): Flotante[] => Array<Flotante>(n).fill(null);
+
+/** Generador pseudoaleatorio con semilla (mulberry32), para que sea repetible. */
+function azar(semilla: number) {
+  let s = semilla >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Grupo patológico de la revisión de la T5: `n` residentes y `m` MDP, con un
+ * 60 % de preferencia absoluta por negras (tres blancas seguidas), y 24 de
+ * abajo. Sin presupuesto tardaba de 4 s (15+2) a más de 90 s (21+2).
+ */
+function grupoPatologico(n: number, m: number): Omit<ContextoGrupo, "relajarC3"> {
+  const r = azar(n * 31 + m);
+  let k = 0;
+  const mk = (puntos: number, f: number): JugadorHolandes =>
+    jug(`p${k}`, ++k, puntos, {
+      colores: (r() < f
+        ? ["negras", "blancas", "blancas", "blancas"]
+        : r() < 0.5
+          ? ["blancas", "negras", "blancas", "negras"]
+          : ["negras", "blancas", "negras", "blancas"]) as Color[],
+      flotantes: [null, r() < 0.3 ? "abajo" : null, r() < 0.3 ? "arriba" : null, r() < 0.3 ? "abajo" : null],
+    });
+  const mdps = Array.from({ length: m }, () => mk(4, 0.6));
+  const residentes = Array.from({ length: n }, () => mk(3, 0.6));
+  const resto = [...Array.from({ length: 14 }, () => mk(2.5, 0.2)), ...Array.from({ length: 10 }, () => mk(2, 0.2))];
+  const todos = [...mdps, ...residentes, ...resto];
+  for (let i = 0; i < todos.length; i++)
+    for (let j = i + 1; j < todos.length; j++)
+      if (r() < 0.1) {
+        todos[i].rivales.push(todos[j].ficha);
+        todos[j].rivales.push(todos[i].ficha);
+      }
+  return { entrada: entrada(todos, 5), residentes, mdps, resto, esUltimo: false };
+}
 
 describe("recorrerTransposiciones", () => {
   it("sin poda sale el mismo orden que transposiciones() (Art. 4.2)", () => {
@@ -321,6 +371,46 @@ describe("emparejarGrupo", () => {
     });
   });
 
+  describe("presupuesto de trabajo", () => {
+    it("un grupo patológico acaba rápido: aproximado (legal) o PresupuestoAgotado, nunca colgado", () => {
+      for (const [n, m, relajarC3] of [
+        [17, 2, false],
+        [21, 2, false],
+        [17, 3, true],
+      ] as [number, number, boolean][]) {
+        const c = { ...grupoPatologico(n, m), relajarC3 };
+        const t0 = Date.now();
+        let r: ReturnType<typeof emparejarGrupo> = null;
+        try {
+          r = emparejarGrupo(c);
+          expect(r?.aproximado).toBe(true);
+          for (const [a, b] of r!.pares) expect(a.rivales).not.toContain(b.ficha);
+        } catch (x) {
+          expect(x).toBeInstanceOf(PresupuestoAgotado);
+        }
+        // ~1,2 s en el equipo de desarrollo; margen para máquinas lentas.
+        expect(Date.now() - t0).toBeLessThan(6000);
+      }
+    }, 30000);
+
+    it("sin presupuesto ninguno: PresupuestoAgotado, distinto de null", () => {
+      const js = [jug("a", 1, 0), jug("b", 2, 0), jug("c", 3, 0), jug("d", 4, 0)];
+      expect(() => emparejarGrupo(ctx(js, { ronda: 1 }), 0)).toThrow(PresupuestoAgotado);
+    });
+
+    it("presupuesto corto: devuelve un candidato legal marcado como aproximado", () => {
+      const h = { flotantes: historia(1) };
+      const js = Array.from({ length: 16 }, (_, i) =>
+        jug(`p${i + 1}`, i + 1, 1, { ...h, colores: [i < 10 ? "negras" : "blancas"] })
+      );
+      const r = emparejarGrupo(ctx(js, { esUltimo: true }), 20_000);
+      expect(r?.aproximado).toBe(true);
+      expect(r?.pares).toHaveLength(8);
+      // Con el presupuesto normal, el mismo grupo sale exacto.
+      expect(emparejarGrupo(ctx(js, { esUltimo: true }), PRESUPUESTO_TRABAJO)?.aproximado).toBe(false);
+    });
+  });
+
   it("devuelve null si ningún candidato cumple C1–C4", () => {
     const h = { flotantes: historia(1) };
     const js = [jug("a", 1, 1, { ...h, rivales: ["b"] }), jug("b", 2, 1, { ...h, rivales: ["a"] })];
@@ -372,14 +462,30 @@ describe("emparejarGrupo", () => {
     expect(r).toEqual({ pares: [["a", "c"]], bajan: ["b"] });
   });
 
-  it("es determinista", () => {
-    const h = { flotantes: historia(1) };
-    const js = Array.from({ length: 8 }, (_, i) =>
-      jug(`p${i + 1}`, i + 1, 1, { ...h, colores: [i % 2 === 0 ? "blancas" : "negras"] })
+  it("es determinista: el orden de entrada no cambia nada", () => {
+    // Con historia de verdad (rivales, colores y flotantes variados) y la
+    // entrada barajada de varias formas: el resultado sale de la
+    // clasificación (Art. 1.2), no del orden en que llegan.
+    const r = azar(99);
+    const js = Array.from({ length: 10 }, (_, i) =>
+      jug(`p${i + 1}`, i + 1, 2, {
+        colores: [r() < 0.5 ? "blancas" : "negras", r() < 0.5 ? "blancas" : "negras", r() < 0.5 ? "blancas" : "negras"],
+        flotantes: [null, r() < 0.3 ? "abajo" : null, r() < 0.3 ? "arriba" : null],
+      })
     );
-    const a = fichas(emparejarGrupo(ctx(js)));
-    const b = fichas(emparejarGrupo(ctx(js)));
-    expect(a).toEqual(b);
+    for (let i = 0; i < js.length; i++)
+      for (let k = i + 1; k < js.length; k++)
+        if (r() < 0.2) {
+          js[i].rivales.push(js[k].ficha);
+          js[k].rivales.push(js[i].ficha);
+        }
+    const resto = [jug("x", 11, 1, { flotantes: historia(3) }), jug("y", 12, 1, { flotantes: historia(3) })];
+    const base = fichas(emparejarGrupo(ctx(js, { resto, ronda: 4 })));
+    expect(base).not.toBeNull();
+    for (let vez = 0; vez < 5; vez++) {
+      const barajados = [...js].sort(() => r() - 0.5);
+      expect(fichas(emparejarGrupo(ctx(barajados, { resto: [...resto].reverse(), ronda: 4 })))).toEqual(base);
+    }
   });
 
   it("un grupo grande sin solución perfecta se resuelve en poco tiempo (poda)", () => {

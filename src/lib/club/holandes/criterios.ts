@@ -84,7 +84,9 @@ export function c7PuntosDeLosDescendentes(bajan: JugadorHolandes[], ancho: numbe
 /**
  * C9 (Art. 2.4.4): minimizar las partidas no jugadas de quien descansa. Su
  * nota lo limita a los grupos que bajan exactamente a uno que acabará con el
- * descanso; eso solo se sabe en el último grupo. Rondas no jugadas = rondas
+ * descanso; eso solo se sabe en el último grupo, y fuera de él vale 0 (como
+ * C5, cuyo efecto un grupo antes sí recoge C8, que mira hasta C7; C9 queda
+ * fuera de ese alcance, y hoy vale 0 igualmente). Rondas no jugadas = rondas
  * ya disputadas menos partidas con color. Hoy siempre 0 para quien puede
  * descansar (no hay incomparecencias y quien ya descansó no puede, C2), pero
  * se calcula igualmente.

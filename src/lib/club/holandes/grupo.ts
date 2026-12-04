@@ -48,7 +48,74 @@ export type ContextoGrupo = {
   relajarC3: boolean;
 };
 
-export type ResultadoGrupo = { pares: [JugadorHolandes, JugadorHolandes][]; bajan: JugadorHolandes[] };
+export type ResultadoGrupo = {
+  pares: [JugadorHolandes, JugadorHolandes][];
+  bajan: JugadorHolandes[];
+  /**
+   * true si se acabó el presupuesto de trabajo y este es el mejor candidato
+   * LEGAL (C1–C4) encontrado hasta entonces, no necesariamente el del
+   * reglamento. Solo pasa en grupos patológicos (ver PRESUPUESTO_TRABAJO).
+   */
+  aproximado?: boolean;
+};
+
+/**
+ * Se acabó el presupuesto de trabajo sin haber encontrado ningún candidato
+ * legal. NO significa "no hay emparejamiento legal" (eso es `null`): el
+ * grupo es tan grande y retorcido que no se ha podido averiguar a tiempo.
+ */
+export class PresupuestoAgotado extends Error {
+  constructor() {
+    super("El emparejamiento de este grupo necesita más trabajo del permitido; lo tiene que decidir el árbitro.");
+    this.name = "PresupuestoAgotado";
+  }
+}
+
+/**
+ * Presupuesto de trabajo de un grupo, en unidades deterministas (no en
+ * tiempo: el resultado no puede depender de lo rápida que sea la máquina).
+ * Una unidad es, a grandes rasgos, una vuelta de bucle interno: n³ por
+ * comprobar un conjunto de descendentes (Edmonds), (|bajan|+1)·V² por un C4,
+ * 200 + f·c²·ancho/2 por una asignación húngara, 50 por calcular el coste de
+ * una pareja, y lo que cuesta filtrar los conjuntos de descendentes.
+ *
+ * Medido en este equipo (dic. 2026): 18 000–40 000 unidades por milisegundo.
+ * El peor grupo de 300 torneos simulados (4–30 jugadores, 2 597 rondas)
+ * gastó 3,1 millones y el de 15 torneos de 40 jugadores, 9,3 millones
+ * (0,2 s): con 30 millones los casos reales no lo tocan. Los grupos
+ * patológicos de la revisión (17 o 21 residentes con un 60 % de la misma
+ * preferencia absoluta, que tardaban de 4 s a más de 90 s) acaban en 0,4–1,2 s.
+ *
+ * Al pasar el límite se deja de explorar: con un candidato legal ya hallado
+ * se devuelve con `aproximado: true`; si aún no hay ninguno se sigue hasta
+ * encontrar el primero, con una reserva de un tercio más. Si también se
+ * acaba la reserva: el emparejamiento directo de un conjunto admisible ya
+ * visto (aproximado) o, si no se llegó a ver ninguno, `PresupuestoAgotado`.
+ */
+export const PRESUPUESTO_TRABAJO = 30_000_000;
+
+/** Señal interna: también se acabó la reserva. */
+class SinReserva {}
+
+class Presupuesto {
+  gastado = 0;
+  agotado = false;
+  constructor(
+    private limite: number,
+    private readonly reserva: number
+  ) {}
+  /** Para construir el candidato de emergencia sin que vuelva a saltar. */
+  sinLimite(): void {
+    this.limite = Infinity;
+  }
+  gastar(unidades: number): void {
+    this.gastado += unidades;
+    if (this.gastado > this.limite) {
+      this.agotado = true;
+      if (this.gastado > this.limite + this.reserva) throw new SinReserva();
+    }
+  }
+}
 
 type J = JugadorHolandes;
 type Modo = "completo" | "hastaC7";
@@ -141,8 +208,16 @@ class Motor {
   private readonly cacheRelajacion = new Map<string, Vec>();
   private readonly cacheConjuntos = new Map<number, { s1: J[]; limbo: J[] }[]>();
   private permitidasCache: Bajada[] | null = null;
+  /** El mejor candidato completo hasta ahora (para devolverlo si se agota la reserva). */
+  mejorHastaAhora: Hallazgo | null = null;
+  /** El primer conjunto de descendentes admisible visto (para la emergencia). */
+  primeraAdmisible: Bajada | null = null;
 
-  constructor(ctx: ContextoGrupo, modo: Modo) {
+  constructor(
+    ctx: ContextoGrupo,
+    modo: Modo,
+    private readonly presupuesto: Presupuesto
+  ) {
     this.e = ctx.entrada;
     this.relajar = ctx.relajarC3;
     this.completo = modo === "completo";
@@ -189,6 +264,8 @@ class Motor {
     const k = a.ficha < b.ficha ? `${a.ficha}\n${b.ficha}` : `${b.ficha}\n${a.ficha}`;
     const guardado = this.cachePar.get(k);
     if (guardado) return guardado;
+    // Colores y preferencias: bastante más caro que una vuelta de bucle.
+    this.presupuesto.gastar(50);
     const v = cero(this.anchoCoste);
     const ma = this.esMdp.has(a.ficha);
     const mb = this.esMdp.has(b.ficha);
@@ -235,7 +312,9 @@ class Motor {
       c5: K.c5PuntosDelBye(bajan, this.esUltimo),
       c6: K.c6Descendentes(bajan),
       c7: K.c7PuntosDeLosDescendentes(bajan, this.todos.length),
-      c8: this.completo ? this.c8SiguienteGrupo(bajan) : [],
+      // Agotado el presupuesto ya no se mira el grupo siguiente (el resultado
+      // irá marcado como aproximado).
+      c8: !this.completo ? [] : this.presupuesto.agotado ? cero(this.anchoC8) : this.c8SiguienteGrupo(bajan),
       c9: this.completo ? K.c9PartidasNoJugadasDelBye(bajan, this.esUltimo, this.e) : 0,
       c14: this.completo ? K.c14ResidentesQueBajanYBajaronLaAnterior(residentes, this.e) : 0,
       c16: this.completo ? K.c16ResidentesQueBajanYBajaronHaceDos(residentes, this.e) : 0,
@@ -264,7 +343,8 @@ class Motor {
         esUltimo: sig.resto.length === 0,
         relajarC3: this.relajar,
       },
-      "hastaC7"
+      "hastaC7",
+      this.presupuesto
     );
     const valor = sub.mejorValor();
     const v = valor === null ? [1] : [0, ...valor];
@@ -328,10 +408,37 @@ class Motor {
     const k = claveDe(bajan);
     let v = this.cacheC4.get(k);
     if (v === undefined) {
+      this.presupuesto.gastar((bajan.length + 1) * (bajan.length + this.resto.length) ** 2);
       v = sePuedeCompletar(bajan, this.resto, this.e, this.relajar);
       this.cacheC4.set(k, v);
     }
     return v;
+  }
+
+  /**
+   * Emergencia, con el presupuesto y la reserva agotados: un candidato legal
+   * construido directamente con el emparejamiento de Edmonds de los que se
+   * quedan. Existe seguro: es lo que comprobó `admisible`. Cumple C1–C4, pero
+   * no se ha comparado con nada (sale como aproximado).
+   */
+  candidatoDirecto(b: Bajada): Hallazgo {
+    const fuera = new Set(b.todos.map((j) => j.ficha));
+    const js = this.todos.filter((j) => !fuera.has(j.ficha));
+    const aristas: [number, number][] = [];
+    for (let i = 0; i < js.length; i++)
+      for (let k = i + 1; k < js.length; k++)
+        if (this.costePar(js[i], js[k])[0] === 0) aristas.push([i, k]);
+    const pareja = emparejamientoMaximo(js.length, aristas);
+    const pares: [J, J][] = [];
+    let coste = cero(this.anchoCoste);
+    // `todos` va por el Art. 1.2: el primero de cada pareja es el mejor clasificado.
+    pareja.forEach((p, i) => {
+      if (p > i) {
+        pares.push([js[i], js[p]]);
+        coste = sumar(coste, this.costePar(js[i], js[p]));
+      }
+    });
+    return { clave: this.clave(coste, b.partes), coste, pares, bajada: b };
   }
 
   /** ¿Se pueden emparejar todos estos (sin dos MDP juntos)? */
@@ -344,6 +451,7 @@ class Motor {
   }
 
   private admisible(limbo: J[], residentes: J[]): boolean {
+    this.presupuesto.gastar(this.todos.length ** 3);
     const bajan = [...limbo, ...residentes];
     if (this.esUltimo) {
       // 1.9.1: del último grupo baja como mucho uno, que descansa (C2).
@@ -383,11 +491,14 @@ class Motor {
           for (const res of combinar(this.residentes, d)) {
             if (!this.admisible(limbo, res)) continue;
             nivel.push({ limbo, residentes: res, todos: [...limbo, ...res], partes: this.partesDe(limbo, res) });
-            if (uno) break;
+            this.primeraAdmisible ??= nivel[nivel.length - 1];
+            if (uno || this.presupuesto.agotado) break;
           }
-          if (uno && nivel.length) break;
+          if ((uno || this.presupuesto.agotado) && nivel.length) break;
         }
         if (nivel.length) yield nivel;
+        // Agotado el presupuesto, con un nivel admisible ya basta.
+        if (nivel.length && this.presupuesto.agotado) return;
       }
     }
   }
@@ -440,6 +551,15 @@ class Motor {
   // ─── Búsqueda ────────────────────────────────────────────────────────────
 
   /**
+   * Unidades de una asignación húngara f × c: el bucle interno es f·c² sobre
+   * vectores de ancho `anchoCoste`, más un fijo por preparar las matrices
+   * (medido: en grupos pequeños el fijo es lo que más pesa).
+   */
+  private costeAsignacion(f: number, c: number): number {
+    return 200 + (f * c * c * this.anchoCoste) / 2;
+  }
+
+  /**
    * Cota inferior (doblada) de cualquier emparejamiento completo de `js`:
    * la mejor asignación en la que cada uno elige un rival distinto de sí
    * mismo. Un emparejamiento es una de esas asignaciones (cada pareja cuenta
@@ -452,6 +572,7 @@ class Motor {
     if (guardada) return guardada;
     const ilegal = cero(this.anchoCoste);
     ilegal[0] = 1;
+    this.presupuesto.gastar(this.costeAsignacion(js.length, js.length));
     const total = asignacionMinima(
       js.length,
       js.length,
@@ -483,7 +604,8 @@ class Motor {
     let n = 0;
     for (const nivel of this.niveles()) {
       mejor = this.buscarEn(nivel, `n${n++}`, mejor);
-      if (mejor !== null && mejor.clave[0] === 0) break;
+      // Agotado el presupuesto, el primero legal basta (sale como aproximado).
+      if (mejor !== null && (mejor.clave[0] === 0 || this.presupuesto.agotado)) break;
     }
     return mejor;
   }
@@ -497,7 +619,9 @@ class Motor {
     if (permitidas.length === 0) return previo;
     const cota = this.cotaDe(this.todos, permitidas);
     let mejor: Hallazgo | null = previo;
-    const basta = () => mejor !== null && comparar(doble(mejor.clave), cota) <= 0;
+    // Se para al alcanzar la cota o, agotado el presupuesto, con el primero.
+    const basta = () =>
+      mejor !== null && (this.presupuesto.agotado || comparar(doble(mejor.clave), cota) <= 0);
     if (basta()) return mejor;
 
     const porLimbo = new Map<string, Bajada[]>();
@@ -521,6 +645,7 @@ class Motor {
           res.length,
           m1,
           (pre) => {
+            this.presupuesto.gastar(1);
             const i = pre.length - 1;
             const c = this.costePar(s1[i], res[pre[i]]);
             if (c[0] !== 0) return false;
@@ -538,6 +663,7 @@ class Motor {
               if (mejor === null || comparar(clave, mejor.clave) < 0) {
                 const paresMdp = s1.map((m, i) => [m, res[pre[i]]] as [J, J]);
                 mejor = { clave, coste, pares: [...paresMdp, ...r.pares], bajada: r.bajada };
+                this.mejorHastaAhora = mejor;
               }
             }
             return basta();
@@ -565,7 +691,8 @@ class Motor {
     for (const d of tamaños) {
       const conD = permitidas.filter((b) => b.residentes.length === d);
       const cota = this.cotaDe(rm, conD);
-      const basta = () => mejor !== null && comparar(doble(mejor.clave), cota) <= 0;
+      const basta = () =>
+        mejor !== null && (this.presupuesto.agotado || comparar(doble(mejor.clave), cota) <= 0);
       if (basta()) continue;
       const n1 = (rm.length - d) / 2;
       // Art. 4.1: BSN 1..r dentro del resto; S1R = los n1 primeros.
@@ -575,6 +702,9 @@ class Motor {
       const probar = (b1: number[], b2: number[]): boolean => {
         const s1 = b1.map((b) => rm[b - 1]);
         const s2 = b2.map((b) => rm[b - 1]);
+        // Filtrar y valorar cada conjunto de descendentes también cuesta: con
+        // muchos que bajan, son miles por cada intercambio.
+        this.presupuesto.gastar(conD.length * 5);
         const enS2 = new Set(s2.map((j) => j.ficha));
         const posibles = conD.filter((b) => b.residentes.every((j) => enS2.has(j.ficha)));
         // Solo interesa si mejora lo ya encontrado (a igualdad gana el primero).
@@ -586,6 +716,7 @@ class Motor {
           s2.length,
           s1.length,
           (pre) => {
+            this.presupuesto.gastar(1);
             const i = pre.length - 1;
             const c = this.costePar(s1[i], s2[pre[i]]);
             if (c[0] !== 0) return false;
@@ -636,6 +767,7 @@ class Motor {
     limite: Vec | null,
     estricto: boolean
   ): Vec | null {
+    this.presupuesto.gastar(posibles.length * 20);
     const sirve = (k: Vec) => limite === null || (estricto ? comparar(k, limite) < 0 : comparar(k, limite) <= 0);
     const usados = new Set(prefijo);
     const filas = s1.slice(prefijo.length);
@@ -650,6 +782,7 @@ class Motor {
       const fuera = new Set(b.residentes.map((j) => j.ficha));
       const cols = libres.filter((j) => !fuera.has(j.ficha));
       if (cols.length !== filas.length) continue;
+      this.presupuesto.gastar(this.costeAsignacion(filas.length, cols.length));
       const h = asignacionMinima(filas.length, cols.length, (i, k) => this.costePar(filas[i], cols[k]), this.anchoCoste);
       if (h.total[0] !== 0) continue;
       const k = this.clave(sumar(acumulado, h.total), b.partes);
@@ -746,11 +879,30 @@ function partesMinimas(bs: Bajada[]): Partes {
  * Empareja un grupo (Art. 3). Devuelve las parejas (la primera de cada una
  * es la de S1) y los que bajan, ordenados por el Art. 1.2; o null si ningún
  * candidato cumple C1–C4 (o, en el último grupo, nadie puede descansar).
+ *
+ * Presupuesto (ver PRESUPUESTO_TRABAJO): si se agota con algún candidato
+ * legal ya encontrado, devuelve el mejor con `aproximado: true`; si se agota
+ * sin ninguno, lanza `PresupuestoAgotado`. `limiteTrabajo` solo lo cambian
+ * las pruebas.
  */
-export function emparejarGrupo(ctx: ContextoGrupo): ResultadoGrupo | null {
-  const h = new Motor(ctx, "completo").buscar();
-  if (!h) return null;
-  return { pares: h.pares, bajan: [...h.bajada.todos].sort(porClasificacion) };
+export function emparejarGrupo(ctx: ContextoGrupo, limiteTrabajo = PRESUPUESTO_TRABAJO): ResultadoGrupo | null {
+  const presupuesto = new Presupuesto(limiteTrabajo, Math.ceil(limiteTrabajo / 3));
+  const motor = new Motor(ctx, "completo", presupuesto);
+  let h: Hallazgo | null;
+  try {
+    h = motor.buscar();
+  } catch (x) {
+    if (!(x instanceof SinReserva)) throw x;
+    presupuesto.sinLimite();
+    h = motor.mejorHastaAhora ?? (motor.primeraAdmisible && motor.candidatoDirecto(motor.primeraAdmisible));
+    if (!h) throw new PresupuestoAgotado();
+  }
+  if (!h) {
+    // Con el presupuesto agotado, un "no hay" no está demostrado.
+    if (presupuesto.agotado) throw new PresupuestoAgotado();
+    return null;
+  }
+  return { pares: h.pares, bajan: [...h.bajada.todos].sort(porClasificacion), aproximado: presupuesto.agotado };
 }
 
 /**
@@ -774,7 +926,7 @@ export function vectorCalidad(candidato: ResultadoGrupo, ctx: ContextoGrupo): nu
  * mismo grupo. Lo usan las pruebas que enumeran candidatos uno a uno.
  */
 export function evaluadorDeCalidad(ctx: ContextoGrupo): (candidato: ResultadoGrupo) => number[] {
-  const m = new Motor(ctx, "completo");
+  const m = new Motor(ctx, "completo", new Presupuesto(Infinity, 0));
   const mdps = new Set(ctx.mdps.map((j) => j.ficha));
   return (candidato) => {
     let coste = cero(m.anchoCoste);
