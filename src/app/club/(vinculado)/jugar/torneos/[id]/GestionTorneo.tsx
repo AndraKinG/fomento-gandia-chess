@@ -12,6 +12,7 @@ import { Mirando } from "@/components/presencia/Mirando";
 import { EditorUrlPublica } from "@/components/club/EditorUrlPublica";
 import { diaYHora } from "@/lib/torneos/hora-de-ronda";
 import { avisoDeSuizo, rondasRecomendadas } from "@/lib/club/emparejar";
+import { propuestasPendientes, type Valor } from "@/lib/torneos/resultado-jugadores";
 import {
   anotarResultado,
   borrarTorneoInterno,
@@ -32,6 +33,14 @@ export type ParVista = {
   esMia: boolean;
   /** Partida del repositorio ya enlazada, si la subio. */
   gameId: string | null;
+  /** Resultado apuntado por un jugador y sin confirmar. null si no hay o ya hay resultado. */
+  propuesto: Valor | null;
+  /** "1-0 · sin confirmar", o null si no hay propuesta. */
+  textoPropuesta: string | null;
+  /** Quién dio el resultado por bueno ("lo ha confirmado Miguel"), o null. */
+  firmaTexto: string | null;
+  /** Quien mira es de la junta y juega esta partida: en su mesa juega como uno más. */
+  esJuntaYMia: boolean;
 };
 
 export type RondaVista = {
@@ -97,6 +106,9 @@ export function GestionTorneo({
   // generar una ronda nueva la enseña sola, y borrar la última no deja el selector
   // apuntando a una ronda que ya no existe.
   const [rondaPinchada, setRondaPinchada] = useState<number | null>(null);
+  // Las mesas propias de un jugador de la junta en las que ha pedido corregir como
+  // junta. Por fila: abrir una no enseña los botones de junta en las demás.
+  const [corrigiendo, setCorrigiendo] = useState<string[]>([]);
   const [pendiente, startTransition] = useTransition();
   const router = useRouter();
 
@@ -155,6 +167,13 @@ export function GestionTorneo({
 
   const inscritos = socios.filter((s) => s.inscrito);
   const faltanResultados = rondas.some((r) => r.pares.some((p) => p.resultado === null));
+  // De lo que falta, cuánto está apuntado por los jugadores y espera al rival: así la
+  // junta sabe si hay que perseguir a alguien o solo esperar a que confirmen.
+  const sinConfirmar = propuestasPendientes(
+    rondas.flatMap((r) =>
+      r.pares.map((p) => ({ resultado: p.resultado, resultadoPropuesto: p.propuesto }))
+    )
+  );
   const rondasHechas = rondas.length;
   // El numero de la ULTIMA ronda, que es la que borra el boton. No es lo mismo que
   // cuantas hay: el boton dice de que ronda habla, asi que tiene que decir la verdad.
@@ -467,7 +486,25 @@ export function GestionTorneo({
             </p>
           )}
           <ul className="divide-y divide-borde">
-            {rondaActual.pares.map((p) => (
+            {rondaActual.pares.map((p) => {
+              // Botones de junta en esta fila: los de siempre, salvo en la mesa propia
+              // de un jugador de la junta, donde esperan detrás de "Corregir como junta"
+              // para que no los toque por costumbre en vez de proponer como los demás.
+              const botonesJunta =
+                puedeOrganizar &&
+                estado !== "terminado" &&
+                (!p.esJuntaYMia || corrigiendo.includes(p.id));
+              // La propuesta sale UNA vez por fila: a la derecha si allí va el texto
+              // del resultado, y si no (están los botones de junta), bajo los nombres.
+              const propuestaALaDerecha =
+                !botonesJunta && p.resultado === null && p.textoPropuesta !== null;
+              const bajoLosNombres =
+                p.resultado !== null
+                  ? p.firmaTexto
+                  : propuestaALaDerecha
+                    ? null
+                    : p.textoPropuesta;
+              return (
               <li
                 key={p.id}
                 // Dos líneas en móvil y una desde `sm`: con los tres botones de
@@ -478,7 +515,8 @@ export function GestionTorneo({
                   <span className="w-4 shrink-0 text-xs tabular-nums text-tinta-suave">
                     {p.mesa}
                   </span>
-                  <span className="min-w-0 truncate text-sm text-tinta">
+                  <span className="min-w-0">
+                  <span className="block truncate text-sm text-tinta">
                     <span aria-hidden className="text-tinta-suave">
                       ♙
                     </span>{" "}
@@ -489,6 +527,14 @@ export function GestionTorneo({
                     </span>{" "}
                     {p.negrasNombre}
                   </span>
+                  {/* LA FIRMA: quién dio el resultado por bueno. En pequeño, porque lo
+                      que se mira es el resultado; está para quien dude de él. */}
+                  {bajoLosNombres && (
+                    <span className="block truncate text-xs text-tinta-suave">
+                      {bajoLosNombres}
+                    </span>
+                  )}
+                  </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
                   {/* El enlace a las jugadas va en la fila de SU cruce, no suelto
@@ -496,7 +542,10 @@ export function GestionTorneo({
                   {/* JUGARLA EN LA APP, mientras no tenga resultado y solo si es
                       tuya. Ni los colores ni la cadencia se eligen aquí: los pone
                       el torneo. */}
-                  {p.esMia && p.resultado === null && estado !== "terminado" && (
+                  {/* Con una propuesta pendiente NO: el resultado ya está dicho y falta
+                      confirmarlo, y jugarla otra vez daría dos fuentes del mismo
+                      resultado (el servidor también lo niega). */}
+                  {p.esMia && p.resultado === null && p.propuesto === null && estado !== "terminado" && (
                     <button
                       type="button"
                       disabled={pendiente}
@@ -527,7 +576,7 @@ export function GestionTorneo({
                       {p.gameId ? "Ver jugadas" : "Subir jugadas"}
                     </Link>
                   )}
-                  {puedeOrganizar && estado !== "terminado" ? (
+                  {botonesJunta ? (
                     <span className="flex gap-1">
                       {(["1", "0.5", "0"] as const).map((valor) => (
                         <button
@@ -544,17 +593,23 @@ export function GestionTorneo({
                             )
                           }
                           aria-pressed={p.resultado === valor}
-                          aria-label={
+                          aria-label={`${
                             valor === "1"
                               ? "Ganan blancas"
                               : valor === "0.5"
                                 ? "Tablas"
                                 : "Ganan negras"
-                          }
+                          }${p.propuesto === valor ? " (lo ha apuntado un jugador)" : ""}`}
+                          // EL PROPUESTO, CON UN ARO: la junta lo da por bueno de un toque
+                          // sin tener que traducir "ganó él" a blancas o negras. El aro no
+                          // se ve con lector de pantalla: por eso va también en la etiqueta.
+                          title={p.propuesto === valor ? "Lo que ha apuntado un jugador" : undefined}
                           className={`w-10 rounded-lg px-1 py-1 text-xs font-semibold transition duration-100 active:scale-[0.97] disabled:opacity-50 ${
                             p.resultado === valor
                               ? "bg-acento-fuerte text-sobre-acento"
-                              : "border border-borde bg-tarjeta text-tinta-suave"
+                              : `border border-borde bg-tarjeta text-tinta-suave${
+                                  p.propuesto === valor ? " ring-2 ring-acento" : ""
+                                }`
                           }`}
                         >
                           {valor === "1" ? "1-0" : valor === "0.5" ? "½" : "0-1"}
@@ -562,11 +617,17 @@ export function GestionTorneo({
                       ))}
                     </span>
                   ) : (
-                    // Ancho fijo para que los resultados queden en columna: en una
-                    // lista larga, cifras que bailan de sitio obligan a buscarlas.
+                    <>
+                    {/* Ancho fijo para que los resultados queden en columna: en una
+                        lista larga, cifras que bailan de sitio obligan a buscarlas. La
+                        propuesta es más larga y en gris: no es un resultado todavía. */}
                     <span
-                      className={`w-16 text-right text-sm font-semibold tabular-nums ${
-                        p.resultado === null ? "text-tinta-suave" : "text-tinta"
+                      className={`text-right tabular-nums ${
+                        propuestaALaDerecha
+                          ? "min-w-16 text-xs text-tinta-suave"
+                          : `w-16 text-sm font-semibold ${
+                              p.resultado === null ? "text-tinta-suave" : "text-tinta"
+                            }`
                       }`}
                     >
                       {p.resultado === "1"
@@ -575,12 +636,23 @@ export function GestionTorneo({
                           ? "½-½"
                           : p.resultado === "0"
                             ? "0-1"
-                            : "—"}
+                            : (p.textoPropuesta ?? "—")}
                     </span>
+                    {p.esJuntaYMia && puedeOrganizar && estado !== "terminado" && (
+                      <button
+                        type="button"
+                        onClick={() => setCorrigiendo((ids) => [...ids, p.id])}
+                        className="text-xs text-tinta-suave underline"
+                      >
+                        Corregir como junta
+                      </button>
+                    )}
+                    </>
                   )}
                 </span>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </div>
         </section>
@@ -615,8 +687,9 @@ export function GestionTorneo({
               emparejar la ronda siguiente" hablaba de una ronda que no existe. */}
           {faltanResultados && quedanRondas && (
             <p className="px-1 text-xs text-tinta-suave">
-              Falta anotar resultados: no se puede emparejar la ronda siguiente con
-              datos a medias.
+              Falta anotar resultados
+              {sinConfirmar > 0 ? ` (${sinConfirmar} sin confirmar)` : ""}: no se puede
+              emparejar la ronda siguiente con datos a medias.
             </p>
           )}
           {/* EL AVISO ANTES DE GENERAR, que es cuando sirve: enterarse de que la ronda

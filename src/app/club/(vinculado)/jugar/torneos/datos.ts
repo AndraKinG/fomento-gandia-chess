@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RondaJugada } from "@/lib/club/clasificacion";
 import { recalcular, type PartidaElo } from "@/lib/club/elo";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import type { Firma, Valor } from "@/lib/torneos/resultado-jugadores";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Cliente = SupabaseClient<any, "public", any>;
@@ -28,7 +29,19 @@ export type TorneoInterno = {
     id: string;
     /** Cuándo se juega la ronda (migración 0037). null = sin hora puesta. */
     fechaHora: string | null;
-    pares: { id: string; mesa: number; gameId: string | null }[];
+    pares: {
+      id: string;
+      mesa: number;
+      gameId: string | null;
+      /** Resultado apuntado por un jugador y sin confirmar todavía (migración 0057). */
+      resultadoPropuesto: Valor | null;
+      /** FICHA de quien lo propuso. */
+      propuestoPor: string | null;
+      /** Cómo se dio por bueno el resultado. null en los de antes de la 0057. */
+      firma: Firma | null;
+      /** FICHA de quien lo firmó (el rival, el jugador solo o el de la junta). */
+      firmadoPor: string | null;
+    }[];
   })[];
 };
 
@@ -70,7 +83,9 @@ export async function leerTorneo(
     idsRondas.length > 0
       ? await supabase
           .from("club_pairings")
-          .select("id, round_id, mesa, blancas_id, negras_id, resultado, game_id")
+          .select(
+            "id, round_id, mesa, blancas_id, negras_id, resultado, game_id, resultado_propuesto, propuesto_por, firma, firmado_por"
+          )
           .in("round_id", idsRondas)
           .order("mesa")
       : { data: [] };
@@ -103,7 +118,15 @@ export async function leerTorneo(
           negras: p.negras_id,
           resultado: p.resultado as "1" | "0.5" | "0" | null,
         })),
-        pares: suyos.map((p) => ({ id: p.id, mesa: p.mesa, gameId: p.game_id })),
+        pares: suyos.map((p) => ({
+          id: p.id,
+          mesa: p.mesa,
+          gameId: p.game_id,
+          resultadoPropuesto: (p.resultado_propuesto as Valor | null) ?? null,
+          propuestoPor: (p.propuesto_por as string | null) ?? null,
+          firma: (p.firma as Firma | null) ?? null,
+          firmadoPor: (p.firmado_por as string | null) ?? null,
+        })),
       };
     }),
   };

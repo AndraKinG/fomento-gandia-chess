@@ -6,7 +6,7 @@ import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Banner } from "@/components/ui/Banner";
 import { clasificar } from "@/lib/club/clasificacion";
-import { leerTorneo } from "../datos";
+import { leerTorneo, type TorneoInterno } from "../datos";
 import { GestionTorneo, type RondaVista, type SocioVista } from "./GestionTorneo";
 import { TorneoChessPairings } from "@/components/club/TorneoChessPairings";
 import { BotonCompartir } from "@/components/club/BotonCompartir";
@@ -14,6 +14,9 @@ import { enlace, mensajeTorneoClub } from "@/lib/compartir/mensaje";
 import { formatearRangoFechas } from "@/lib/torneos/fechas";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { nombreVisible } from "@/lib/club/nombre-socio";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { loQueDice, marcador, quePuede, textoFirma } from "@/lib/torneos/resultado-jugadores";
+import { TuMesa, type TuMesaVista } from "./TuMesa";
 
 /**
  * 60 SEGUNDOS para las acciones de esta página (en esta versión de Next, el tiempo de las
@@ -67,22 +70,51 @@ export default async function TorneoInternoPage({
     elo: inscritoPorFicha.get(j.id)?.eloInicial ?? 0,
   }));
 
+  const nombreDe = (ficha: string) => nombrePorFicha.get(ficha) ?? "Socio";
+  const esJunta = Boolean(sesion?.esJunta);
+
   const rondas: RondaVista[] = torneo.rondas.map((r) => ({
     id: r.id,
     numero: r.numero,
     fechaHora: r.fechaHora,
     descansaNombre: r.descansa ? (nombrePorFicha.get(r.descansa) ?? "Socio") : null,
-    pares: r.emparejamientos.map((e, i) => ({
-      id: r.pares[i]?.id ?? `${r.id}-${i}`,
-      mesa: r.pares[i]?.mesa ?? i + 1,
-      blancasNombre: nombrePorFicha.get(e.blancas) ?? "Socio",
-      negrasNombre: nombrePorFicha.get(e.negras) ?? "Socio",
-      resultado: e.resultado,
-      // Solo quien jugo la partida puede subir sus jugadas.
-      esMia: e.blancas === sesion?.playerId || e.negras === sesion?.playerId,
-      gameId: r.pares[i]?.gameId ?? null,
-    })),
+    pares: r.emparejamientos.map((e, i) => {
+      const par = r.pares[i];
+      // Una propuesta solo cuenta mientras no hay resultado. El trigger de la 0057 la
+      // borra al escribirlo, pero no se pinta "sin confirmar" junto a un resultado
+      // aunque una fila vieja la conservara.
+      const propuesto = e.resultado === null ? (par?.resultadoPropuesto ?? null) : null;
+      const esMia = e.blancas === sesion?.playerId || e.negras === sesion?.playerId;
+      return {
+        id: par?.id ?? `${r.id}-${i}`,
+        mesa: par?.mesa ?? i + 1,
+        blancasNombre: nombrePorFicha.get(e.blancas) ?? "Socio",
+        negrasNombre: nombrePorFicha.get(e.negras) ?? "Socio",
+        resultado: e.resultado,
+        // Solo quien jugo la partida puede subir sus jugadas.
+        esMia,
+        gameId: par?.gameId ?? null,
+        propuesto,
+        // "sin confirmar" y en gris en la fila: distinto de un resultado de verdad,
+        // que es lo que cuenta para la clasificación.
+        textoPropuesta: propuesto ? `${marcador(propuesto)} · sin confirmar` : null,
+        // LA FIRMA A LA VISTA: quién dio el resultado por bueno. Los de antes de la
+        // 0057 no tienen firma y no enseñan nada (`textoFirma` devuelve null).
+        firmaTexto:
+          e.resultado !== null && par
+            ? textoFirma(
+                { firma: par.firma, firmadoPor: par.firmadoPor, blancasId: e.blancas, negrasId: e.negras },
+                nombreDe
+              )
+            : null,
+        // Un jugador de la junta en SU mesa juega como uno más (decisión del
+        // propietario): sus botones de junta quedan detrás de "Corregir como junta".
+        esJuntaYMia: esJunta && esMia,
+      };
+    }),
   }));
+
+  const tuMesa = await calcularTuMesa(torneo, sesion?.playerId ?? null, nombreDe, supabase);
 
   // La clasificación se calcula con el MISMO módulo que usa el emparejador, para
   // que la tabla y los cruces no puedan discrepar sobre quién va primero.
@@ -115,6 +147,11 @@ export default async function TorneoInternoPage({
         volverA="/club/jugar/torneos" medida="panel"
       />
       <Contenedor medida="panel" className="space-y-4">
+        {/* TU MESA, ARRIBA DEL TODO: es lo único que tiene que hacer quien juega la
+            ronda, y abajo tendría que encontrar su fila entre todas las demás. Solo en
+            los torneos de la app: en los de ChessPairings el resultado lo pone allí el
+            árbitro. */}
+        {torneo.organizadoEn === "app" && tuMesa && <TuMesa vista={tuMesa} />}
         {torneo.estado === "terminado" && (
           <Banner tipo="ok">
             Torneo terminado.
@@ -242,4 +279,84 @@ export default async function TorneoInternoPage({
       </Contenedor>
     </main>
   );
+}
+
+/**
+ * La tarjeta "Tu mesa" de quien mira, o null si no le toca hacer nada.
+ *
+ * SOLO LA ÚLTIMA RONDA: es la que se está jugando. Una partida vieja sin resultado la
+ * pone la junta desde su fila, no una tarjeta que hable de otra ronda.
+ *
+ * Qué puede hacer lo decide `quePuede`, el MISMO que usan las acciones para negar: si
+ * aquí dijera otra cosa, saldrían botones que el servidor rechaza.
+ */
+async function calcularTuMesa(
+  torneo: TorneoInterno,
+  miFicha: string | null,
+  nombreDe: (ficha: string) => string,
+  supabase: Awaited<ReturnType<typeof createServerSupabase>>
+): Promise<TuMesaVista | null> {
+  const ultima = torneo.rondas[torneo.rondas.length - 1];
+  if (!miFicha || !ultima) return null;
+  if (torneo.organizadoEn !== "app" || torneo.estado !== "en_curso") return null;
+
+  if (ultima.descansa === miFicha) return { descansa: true, ronda: ultima.numero };
+
+  const i = ultima.emparejamientos.findIndex((e) => e.blancas === miFicha || e.negras === miFicha);
+  const e = ultima.emparejamientos[i];
+  const par = ultima.pares[i];
+  if (!e || !par) return null;
+
+  // Una partida en vivo empezada manda: el resultado lo apuntará ella al terminar. Una
+  // mesa abierta SIN jugadas no cuenta (un "Jugar aquí" tocado sin querer): proponer la
+  // anula. Si la lectura falla no se enseña la tarjeta: con el dato a medias saldrían
+  // botones que quizá el servidor tenga que negar.
+  const { data: vivas, error: errorVivas } = await supabase
+    .from("live_games")
+    .select("club_pairing_id, jugadas")
+    .eq("club_pairing_id", par.id)
+    .is("resultado", null);
+  if (errorVivas) return null;
+  const enVivoConJugadas = (vivas ?? []).some(
+    (v) => ((v.jugadas as string[] | null) ?? []).length > 0
+  );
+
+  const estado = quePuede(
+    {
+      organizadoEn: torneo.organizadoEn,
+      estadoTorneo: torneo.estado,
+      blancasId: e.blancas,
+      negrasId: e.negras,
+      resultado: e.resultado,
+      resultadoPropuesto: par.resultadoPropuesto,
+      propuestoPor: par.propuestoPor,
+      enVivoConJugadas,
+    },
+    miFicha
+  );
+  if (estado.tipo === "nada") return null;
+
+  // ¿El rival usa la app? Con la clave de servicio porque la RLS de `profiles` no deja
+  // ver los perfiles ajenos. Es una lectura de servidor y al navegador solo llega el
+  // sí/no. Si falla, se da por hecho que SÍ la usa: decir "tu resultado cuenta
+  // directamente" y que luego quede pendiente sería prometer algo que no pasa.
+  const { data: perfiles, error: errorPerfil } = await createAdminClient()
+    .from("profiles")
+    .select("player_id")
+    .in("player_id", [estado.rivalId]);
+  const rivalSinCuenta = !errorPerfil && (perfiles ?? []).length === 0;
+
+  const rivalNombre = nombreDe(estado.rivalId);
+  return {
+    tournamentId: torneo.id,
+    ronda: ultima.numero,
+    mesa: par.mesa,
+    pairingId: par.id,
+    color: estado.color,
+    rivalNombre,
+    rivalSinCuenta,
+    estado,
+    frase:
+      estado.tipo === "responder" ? loQueDice(rivalNombre, estado.propuesto, estado.color) : null,
+  };
 }
