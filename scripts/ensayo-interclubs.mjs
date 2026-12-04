@@ -353,7 +353,7 @@ async function estado() {
   console.log(`Disponibilidad marcada: ${await contar("availability", "match_id", idsJornada)}`);
   console.log(`Coches: ${await contar("cars", "match_id", idsJornada)} · plazas cogidas: ${await contar("car_seats", "match_id", idsJornada)}`);
 
-  console.log("\nCuentas (entra en una ventana privada, una cuenta por ventana):");
+  console.log("\nCuentas (cada una en un navegador o perfil distinto: las ventanas privadas comparten sesión):");
   for (const c of Object.values(m.cuentas ?? {})) {
     const { data: usuario } = await db.auth.admin.getUserById(c.userId);
     console.log(`  ${c.email}  contraseña: ${c.password}  ${usuario?.user ? "" : "(NO EXISTE)"}`);
