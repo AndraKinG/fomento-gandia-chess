@@ -107,11 +107,12 @@ function estaCompleto(m: Marcador | null | undefined): boolean {
  * siempre aunque la FACV tuviera el acta entera. Orden ahora:
  *   1. tableros del capitán completos;
  *   2. acta oficial completa;
- *   3. lo que haya (tableros a medias, acta a medias, marcador global), y lo que va a
- *      medias sale con `parcial: true`.
- * El marcador global de la FACV sigue el último: solo existe cuando el capitán no había
- * anotado nada al sincronizar, y desde 2027 solo se guarda si la jornada ya pasó y suma
- * los tableros del equipo (`marcadorFACVCuenta` en facv-resultados-apply.ts).
+ *   3. marcador global de la FACV: desde 2027 solo se guarda si la jornada ya pasó y
+ *      suma los tableros del equipo (`marcadorFACVCuenta` en facv-resultados-apply.ts),
+ *      así que es un resultado COMPLETO y gana a lo que va a medias (no es parcial);
+ *   4. tableros del capitán a medias, y 5. acta a medias, con `parcial: true`.
+ * Lo completo gana a lo parcial, venga de donde venga. El global solo existe cuando el
+ * capitán no había anotado nada al sincronizar (luego pudo anotar unos pocos).
  */
 export function marcadorPreferido({
   boardsMarcador,
@@ -128,7 +129,16 @@ export function marcadorPreferido({
   if (actaMarcador && estaCompleto(actaMarcador)) {
     return { texto: actaMarcador.texto, parcial: false, fuente: "acta" };
   }
-  // 3. Ninguna completa: lo que haya, en el orden de siempre y marcado como parcial.
+  // 3. El marcador global de la FACV: solo se guarda si es válido (fecha pasada y suma
+  //    los tableros), así que es completo y gana a lo que va a medias.
+  if (marcadorPropio !== null && marcadorPropio !== undefined && marcadorRival !== null && marcadorRival !== undefined) {
+    return {
+      texto: `${formatearPunto(marcadorPropio)} – ${formatearPunto(marcadorRival)}`,
+      parcial: false,
+      fuente: "facv",
+    };
+  }
+  // 4. Nada completo: lo que haya, marcado como parcial.
   if (boardsMarcador && boardsMarcador.completos > 0) {
     return {
       texto: boardsMarcador.texto,
@@ -141,13 +151,6 @@ export function marcadorPreferido({
       texto: actaMarcador.texto,
       parcial: actaMarcador.completos < actaMarcador.total,
       fuente: "acta",
-    };
-  }
-  if (marcadorPropio !== null && marcadorPropio !== undefined && marcadorRival !== null && marcadorRival !== undefined) {
-    return {
-      texto: `${formatearPunto(marcadorPropio)} – ${formatearPunto(marcadorRival)}`,
-      parcial: false,
-      fuente: "facv",
     };
   }
   return null;

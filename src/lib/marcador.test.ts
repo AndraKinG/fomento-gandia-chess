@@ -56,14 +56,16 @@ describe("calcularMarcador", () => {
 // (aunque esté incompleto); el marcador de FACV solo se usa como fallback
 // cuando no hay ningún resultado por tablero todavía.
 describe("marcadorPreferido", () => {
-  it("con resultados por tablero (aunque incompletos) y marcador FACV disponible: gana el de tableros", () => {
+  // Interclubs 2027: lo completo gana a lo parcial. El marcador global de la FACV solo
+  // se guarda si es válido (fecha pasada y suma los tableros), así que es completo.
+  it("con resultados por tablero INCOMPLETOS y marcador FACV: gana el de la FACV, no parcial", () => {
     const boardsMarcador = calcularMarcador([1, 0.5], 8);
     const resultado = marcadorPreferido({
       boardsMarcador,
       marcadorPropio: 4.5,
       marcadorRival: 3.5,
     });
-    expect(resultado).toEqual({ texto: boardsMarcador.texto, parcial: true, fuente: "tableros" });
+    expect(resultado).toEqual({ texto: "4½ – 3½", parcial: false, fuente: "facv" });
   });
 
   it("con resultados por tablero COMPLETOS: gana el de tableros, parcial=false", () => {
@@ -155,6 +157,20 @@ describe("marcadorPreferido con el acta oficial en medio", () => {
     expect(r?.fuente).toBe("acta");
     expect(r?.texto).toBe("3½ – 4½");
     expect(r?.parcial).toBe(false);
+  });
+
+  it("acta COMPLETA gana al marcador global de la FACV", () => {
+    const r = marcadorPreferido({ actaMarcador: acta, marcadorPropio: 5, marcadorRival: 3 });
+    expect(r).toEqual({ texto: "3½ – 4½", parcial: false, fuente: "acta" });
+  });
+
+  it("acta a medias y marcador global: gana el global, no parcial", () => {
+    const r = marcadorPreferido({
+      actaMarcador: calcularMarcador([1, 1], 8),
+      marcadorPropio: 5,
+      marcadorRival: 3,
+    });
+    expect(r).toEqual({ texto: "5 – 3", parcial: false, fuente: "facv" });
   });
 
   it("un acta a medias se marca como parcial", () => {
