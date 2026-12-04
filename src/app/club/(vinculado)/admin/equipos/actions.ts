@@ -12,6 +12,7 @@ import { sincronizarActasCore, type ResumenSyncActas } from "@/lib/import/chessr
 import { offsetMadrid } from "@/lib/import/facv-calendario";
 import { pedirDisponibilidadSemana } from "@/lib/push/disponibilidad";
 import { parsearIdCalendario, TEMPORADA_ID_FACV } from "@/lib/import/facv-config";
+import { motivoNoCambiarTableros, validarEdicionEquipo } from "@/lib/equipos/editar-equipo";
 
 type Resultado = { ok?: string; error?: string };
 
@@ -60,6 +61,85 @@ export async function crearEquipo(formData: FormData): Promise<Resultado> {
   }
   revalidatePath("/club/admin/equipos");
   return { ok: `Equipo "${nombre}" creado` };
+}
+
+/**
+ * Cambia nombre, categoría, margen de ELO y número de tableros de un equipo (Interclubs
+ * 2027, punto 10). Vale para cualquier equipo, también los de prueba (`de_prueba`).
+ *
+ * LO QUE LLEGA SE VALIDA AQUÍ (`validarEdicionEquipo`), no en el formulario: una acción
+ * de servidor se puede llamar desde el navegador con lo que sea.
+ *
+ * EL NÚMERO DE TABLEROS NO SE CAMBIA con convocatorias publicadas en la temporada (ver
+ * `motivoNoCambiarTableros`): se rechaza la edición entera, para que no se guarde la
+ * mitad sin que el admin lo sepa.
+ */
+export async function editarEquipo(
+  teamId: string,
+  datos: { nombre?: string; categoria: string; margenElo: number | null; numTableros: 4 | 8 }
+): Promise<Resultado> {
+  if (!(await esAdmin())) return { error: "Solo el admin puede hacer esto" };
+  if (typeof teamId !== "string" || !teamId) return { error: "Equipo no válido" };
+
+  const entrada: Record<string, unknown> = datos && typeof datos === "object" ? datos : {};
+  const validacion = validarEdicionEquipo({
+    nombre: entrada.nombre,
+    categoria: entrada.categoria,
+    margenElo: entrada.margenElo,
+    numTableros: entrada.numTableros,
+  });
+  if ("error" in validacion) return { error: validacion.error };
+  const nuevos = validacion.datos;
+
+  const admin = createAdminClient();
+  const { data: equipo, error: leerErr } = await admin
+    .from("teams").select("id, season_id, num_tableros").eq("id", teamId).maybeSingle();
+  if (leerErr) return { error: leerErr.message };
+  if (!equipo) return { error: "Ese equipo ya no existe. Recarga la página." };
+
+  if (equipo.num_tableros !== nuevos.numTableros) {
+    // Las convocatorias publicadas de TODA la temporada: los bloques del orden de
+    // fuerza se calculan con los tableros de todos los equipos.
+    const { data: equiposTemporada, error: equiposErr } = await admin
+      .from("teams").select("id").eq("season_id", equipo.season_id);
+    if (equiposErr) return { error: equiposErr.message };
+    const { data: publicadas, error: publicadasErr } = await admin
+      .from("lineups")
+      .select("id, matches!inner(team_id)")
+      .eq("estado", "publicada")
+      .in("matches.team_id", (equiposTemporada ?? []).map((e) => e.id as string));
+    if (publicadasErr) return { error: publicadasErr.message };
+    const equiposConPublicada = (publicadas ?? []).map(
+      (l) => (l.matches as unknown as { team_id: string }).team_id
+    );
+    const motivo = motivoNoCambiarTableros({
+      actual: equipo.num_tableros as number,
+      nuevo: nuevos.numTableros,
+      publicadasDelEquipo: equiposConPublicada.filter((id) => id === teamId).length,
+      publicadasDeLaTemporada: equiposConPublicada.length,
+    });
+    if (motivo) return { error: motivo };
+  }
+
+  const { error } = await admin
+    .from("teams")
+    .update({
+      ...(nuevos.nombre !== undefined ? { nombre: nuevos.nombre } : {}),
+      categoria: nuevos.categoria,
+      margen_elo: nuevos.margenElo,
+      num_tableros: nuevos.numTableros,
+    })
+    .eq("id", teamId);
+  if (error) {
+    if (error.code === "23505") {
+      return { error: "Ya existe un equipo con ese nombre en esta temporada" };
+    }
+    return { error: error.message };
+  }
+
+  revalidatePath("/club/admin/equipos");
+  revalidatePath("/club/equipos", "layout");
+  return { ok: "Equipo guardado" };
 }
 
 /** Elimina un equipo, salvo que ya tenga jornadas creadas. */

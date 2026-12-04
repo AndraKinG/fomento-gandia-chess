@@ -17,6 +17,7 @@ import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
 import { AVISO_ORDEN_REPETIDO, mismoOrden, validarTemporadaNueva } from "@/lib/temporada-nueva";
 import { registrarError } from "@/lib/errores/registrar";
+import { avisosBajasEnOrden } from "@/lib/import/bajas-en-orden";
 
 /**
  * Descarga la página pública del orden de fuerza oficial FACV del club y la
@@ -246,7 +247,7 @@ export async function importarOrdenFuerza(
   // "Nombre Apellidos", y con nombre exacto una ficha hecha a mano se quedaba sin
   // reconocer y el respaldo creaba una SEGUNDA ficha de la misma persona.
   const { data: todasLasFichas } = await admin
-    .from("players").select("id, nombre, alias, fide_id");
+    .from("players").select("id, nombre, alias, fide_id, activo");
   const indice = indicePorNombre(
     (todasLasFichas ?? []).map((p) => ({
       id: p.id as string,
@@ -364,11 +365,24 @@ export async function importarOrdenFuerza(
     return { error: [orderErr.message, fallo].filter(Boolean).join(". ") };
   }
 
+  // Socios de baja que vuelven en este orden: no se reactivan solos, se dice. La
+  // temporada es nueva, así que no hay "ya estaban" (ver `avisosBajasEnOrden`).
+  const avisosBajas = avisosBajasEnOrden(
+    resueltos.map((r) => r.playerId),
+    new Map(
+      (todasLasFichas ?? []).map((p) => [
+        p.id as string,
+        { nombre: p.nombre as string, activo: p.activo !== false },
+      ])
+    )
+  );
+
   revalidatePath("/club/admin/orden-fuerza");
   return {
     ok:
       `Importados ${filas.length} jugadores en "${seasonNombre}"` +
-      (avisosCruce.length > 0 ? `. Revisa: ${avisosCruce.join(" ")}` : ""),
+      (avisosCruce.length > 0 ? `. Revisa: ${avisosCruce.join(" ")}` : "") +
+      (avisosBajas.length > 0 ? `. ${avisosBajas.join(" ")}` : ""),
   };
 }
 
@@ -431,9 +445,24 @@ export async function crearFichaManual(formData: FormData): Promise<{
 
   const admin = createAdminClient();
 
-  const { data: season } = await admin
-    .from("seasons").select("id, nombre").eq("activa", true).maybeSingle();
-  if (!season) return { error: "No hay temporada activa: sincroniza antes el orden de fuerza" };
+  // LA TEMPORADA SOLO HACE FALTA PARA METERLA EN EL ORDEN (Interclubs 2027, punto 13):
+  // entre temporadas no hay ninguna activa, y la junta tiene que poder dar de alta a
+  // quien entra en el club igualmente. Se mira ANTES de crear nada, para no dejar una
+  // ficha creada y un error de "no hay temporada" a la vez.
+  let season: { id: string; nombre: string } | null = null;
+  if (alOrden) {
+    const { data, error: seasonErr } = await admin
+      .from("seasons").select("id, nombre").eq("activa", true).maybeSingle();
+    if (seasonErr) return { error: `No se pudo leer la temporada activa: ${seasonErr.message}` };
+    if (!data) {
+      return {
+        error:
+          "No hay temporada de Interclubs abierta, así que no se puede meter en el orden de fuerza. " +
+          'Desmarca "Meterlo también en el orden de fuerza" para crear solo la ficha.',
+      };
+    }
+    season = { id: data.id as string, nombre: data.nombre as string };
+  }
 
   // Si ya existe una ficha para esa persona no se crea otra: es justo el duplicado que
   // este módulo intenta evitar. Se compara por conjunto de palabras, no por cadena,
@@ -492,7 +521,7 @@ export async function crearFichaManual(formData: FormData): Promise<{
     .single();
   if (errorFicha) return { error: errorFicha.message };
 
-  if (!alOrden) {
+  if (!alOrden || !season) {
     revalidatePath("/club/socios");
     revalidatePath("/club/vincular");
     return {

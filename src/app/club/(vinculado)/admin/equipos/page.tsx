@@ -5,6 +5,7 @@ import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import {
   crearEquipo,
   crearJornada,
+  editarEquipo,
   eliminarEquipo,
   guardarIdCalendario,
   nombrarCapitan,
@@ -447,6 +448,99 @@ export default async function EquiposPage({
                         </button>
                       </form>
                     )}
+
+                    {/* EDITAR, PLEGADO como "Añadir jornada": se toca una vez por
+                        temporada. Los tableros no se pueden cambiar con convocatorias
+                        publicadas (lo dice la acción si se intenta). */}
+                    <details className="group rounded-xl border border-borde p-3">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-tinta">
+                        Editar equipo
+                        <span
+                          aria-hidden
+                          className="shrink-0 text-tinta-suave transition-transform group-open:rotate-180"
+                        >
+                          ▾
+                        </span>
+                      </summary>
+                      <form
+                        action={async (formData: FormData) => {
+                          "use server";
+                          const margen = String(formData.get("margen_elo") ?? "");
+                          volver(
+                            await editarEquipo(eq.id, {
+                              nombre: String(formData.get("nombre") ?? ""),
+                              categoria: String(formData.get("categoria") ?? ""),
+                              margenElo: margen === "" ? null : Number(margen),
+                              // Lo que no sea 4 u 8 lo rechaza la acción.
+                              numTableros: Number(formData.get("num_tableros")) as 4 | 8,
+                            }),
+                            eq.id
+                          );
+                        }}
+                        className="mt-3 flex flex-col gap-3"
+                      >
+                        <label className="flex flex-col gap-1 text-sm text-tinta-suave">
+                          Nombre
+                          <input
+                            name="nombre" required defaultValue={eq.nombre}
+                            aria-describedby={`ayuda-nombre-${eq.id}`}
+                            className={CAMPO}
+                          />
+                          <span id={`ayuda-nombre-${eq.id}`} className="text-xs">
+                            La letra del final (B, C) es la que lo une a su equipo de la FACV:
+                            no la cambies.
+                          </span>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-tinta-suave">
+                          Categoría
+                          <input
+                            name="categoria" required defaultValue={eq.categoria}
+                            className={CAMPO}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-tinta-suave">
+                          Margen de ELO para invertir el orden
+                          <select
+                            name="margen_elo"
+                            defaultValue={eq.margen_elo ? String(eq.margen_elo) : ""}
+                            className={CAMPO}
+                          >
+                            <option value="">Sin margen (orden estricto)</option>
+                            <option value="100">≥100 ELO (División de Honor)</option>
+                            <option value="200">≥200 ELO (Autonómicas)</option>
+                            {eq.margen_elo && eq.margen_elo !== 100 && eq.margen_elo !== 200 ? (
+                              <option value={String(eq.margen_elo)}>≥{eq.margen_elo} ELO</option>
+                            ) : null}
+                          </select>
+                        </label>
+                        <label className="flex flex-col gap-1 text-sm text-tinta-suave">
+                          Número de tableros
+                          <select
+                            name="num_tableros"
+                            required
+                            defaultValue={
+                              eq.num_tableros === 4 || eq.num_tableros === 8 ? String(eq.num_tableros) : ""
+                            }
+                            aria-describedby={`ayuda-tableros-${eq.id}`}
+                            className={CAMPO}
+                          >
+                            {eq.num_tableros !== 4 && eq.num_tableros !== 8 ? (
+                              <option value="" disabled>
+                                Ahora tiene {eq.num_tableros}: elige 4 u 8
+                              </option>
+                            ) : null}
+                            <option value="4">4 tableros</option>
+                            <option value="8">8 tableros</option>
+                          </select>
+                          <span id={`ayuda-tableros-${eq.id}`} className="text-xs">
+                            No se puede cambiar si ya hay convocatorias publicadas esta temporada.
+                          </span>
+                        </label>
+                        <BotonAccion variante="solido" trabajando="Guardando…" className="self-start text-sm">
+                          Guardar cambios
+                        </BotonAccion>
+                      </form>
+                    </details>
 
                     <form
                       action={async () => {

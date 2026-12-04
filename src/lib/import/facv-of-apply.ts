@@ -7,6 +7,7 @@ import {
   fideCompatible,
   indicePorNombre,
 } from "@/lib/import/cruzar-nombres";
+import { avisosBajasEnOrden } from "@/lib/import/bajas-en-orden";
 
 /**
  * Lógica interna (sin gate de autorización) que descarga la página pública
@@ -89,7 +90,7 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
     // Con el `alias` (migración 0035): sus palabras cuentan al cruzar, igual que en las
     // actas — la ficha hecha a mano puede ir con el nombre de uso y la FACV con el de pila.
     const { data: todasLasFichas } = await admin
-      .from("players").select("id, nombre, alias, fide_id");
+      .from("players").select("id, nombre, alias, fide_id, activo");
     const indicePorPalabras = indicePorNombre(
       (todasLasFichas ?? []).map((p) => ({
         id: p.id as string,
@@ -280,9 +281,24 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
       }
     }
 
-    // c. Avisar (sin borrar) de las filas de la temporada que ya no aparecen
-    // en la página FACV: decisión humana sobre qué hacer con esos jugadores.
     const avisos: string[] = [...avisosCruce];
+    // c. Socios DE BAJA que la FACV trae en el orden: no se reactivan solos, se le
+    // dice al admin (solo los que entran ahora, ver `avisosBajasEnOrden`). Es lo que
+    // enseña "Abrir temporada nueva", que pasa por aquí.
+    avisos.push(
+      ...avisosBajasEnOrden(
+        resueltas.map((r) => r.playerId),
+        new Map(
+          (todasLasFichas ?? []).map((p) => [
+            p.id as string,
+            { nombre: p.nombre as string, activo: p.activo !== false },
+          ])
+        ),
+        new Set(existentesPorJugador.keys())
+      )
+    );
+    // d. Avisar (sin borrar) de las filas de la temporada que ya no aparecen
+    // en la página FACV: decisión humana sobre qué hacer con esos jugadores.
     for (const [playerId, fila] of existentesPorJugador) {
       if (vistos.has(playerId)) continue;
       const jugador = fila.players as unknown as { nombre: string } | null;
