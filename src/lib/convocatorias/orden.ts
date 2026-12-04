@@ -5,6 +5,17 @@ import type { JugadorOrden } from "@/lib/validador/tipos";
 // Módulo PURO: convierte las filas de `force_order` (con su ficha embebida) en el orden
 // que usa el validador. Separado de `contexto-bd.ts` para poder probarlo sin base.
 
+/**
+ * Lo que se enseña (pantalla de convocatoria) y se devuelve (guardar y publicar) cuando la
+ * temporada no tiene orden de fuerza todavía: se abre el 4 de enero con el calendario y
+ * la FACV publica el orden el 5 (regla de la revisión final del Interclubs 2027: un
+ * orden viejo no se importa). Sin orden no hay a quién convocar.
+ */
+export const SIN_ORDEN_DE_FUERZA =
+  "El orden de fuerza de esta temporada aún no está publicado. En cuanto la FACV lo " +
+  "publique entrará solo (o el admin puede pulsar Sincronizar con la FACV en ELO de los " +
+  "socios), y entonces ya se podrá convocar.";
+
 /** Fila de `force_order` con `players(...)` embebido, tal como la pide `contexto-bd.ts`. */
 export type FilaOrden = {
   player_id: string;

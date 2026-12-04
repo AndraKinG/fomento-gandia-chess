@@ -36,6 +36,18 @@ export type MatchInfo = {
   sede: string | null;
 };
 
+/**
+ * Un fallo al cargar el contexto cuyo mensaje SÍ se puede enseñar tal cual (en
+ * castellano y sin datos internos). Los demás fallos se resumen en "Encuentro no
+ * encontrado" (ver `mensajeErrorContexto`).
+ */
+export class ErrorDeContexto extends Error {}
+
+/** Mensaje de la acción cuando `cargarContextoValidacion` falla. */
+export function mensajeErrorContexto(e: unknown): string {
+  return e instanceof ErrorDeContexto ? e.message : "Encuentro no encontrado";
+}
+
 /** Resultado listo para pasar directamente a `validar()`/`validarContexto()`
  * (ver `src/lib/validador`). */
 export type ContextoValidacion = {
@@ -105,7 +117,10 @@ export async function cargarContextoValidacion(matchId: string): Promise<Context
   // fuera del orden de fuerza el validador lo rechaza. Si no se sabe qué equipos son
   // de prueba, no se valida nada (sin la 0055 son ninguno, ver `leerEquiposDePrueba`).
   if (equiposDePrueba === null) {
-    throw new Error("No se pudo saber qué equipos son de prueba");
+    // Un fallo de lectura pasajero, no una jornada que no existe: se dice tal cual.
+    throw new ErrorDeContexto(
+      "No se pudo comprobar qué equipos son de prueba. Prueba otra vez en un momento."
+    );
   }
   const equipoEsDePrueba = equiposDePrueba.has(match.team_id as string);
   const equipos = equiposDelMismoMundo(equiposTemporada as EquipoFila[], equiposDePrueba, equipoEsDePrueba);

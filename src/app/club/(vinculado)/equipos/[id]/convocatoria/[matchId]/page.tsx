@@ -2,7 +2,13 @@ import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
 import { esCapitanDeMatch } from "@/lib/auth/es-capitan";
-import { cargarContextoValidacion, type ContextoValidacion } from "@/lib/convocatorias/contexto-bd";
+import {
+  cargarContextoValidacion,
+  ErrorDeContexto,
+  type ContextoValidacion,
+} from "@/lib/convocatorias/contexto-bd";
+import { SIN_ORDEN_DE_FUERZA } from "@/lib/convocatorias/orden";
+import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import { Cabecera } from "@/components/ui/Cabecera";
 import type { TableroPropuesto } from "@/lib/validador";
@@ -27,10 +33,24 @@ export default async function ConvocatoriaPage({
   if (!tieneCapitania && !admin) redirect(`/club/equipos/${id}`);
 
   let contexto: ContextoValidacion | null = null;
+  let fallo: string | null = null;
   try {
     contexto = await cargarContextoValidacion(matchId);
-  } catch {
+  } catch (e) {
     contexto = null;
+    // Un fallo pasajero con mensaje propio se enseña; lo demás (jornada que no existe)
+    // vuelve al equipo como siempre.
+    if (e instanceof ErrorDeContexto) fallo = e.message;
+  }
+  if (fallo) {
+    return (
+      <main className="min-h-dvh bg-fondo pb-24">
+        <Cabecera titulo="Convocatoria" volverA={`/club/equipos/${id}`} medida="panel" />
+        <Contenedor medida="panel">
+          <EstadoVacio titulo="No se ha podido cargar la convocatoria" detalle={fallo} />
+        </Contenedor>
+      </main>
+    );
   }
   if (!contexto) redirect(`/club/equipos/${id}`);
   const { orden, config, ctx, match } = contexto;
@@ -84,18 +104,24 @@ export default async function ConvocatoriaPage({
         volverA={`/club/equipos/${id}`} medida="panel"
       />
       <Contenedor medida="panel">
-        <EditorConvocatoria
-          version={claveEditor}
-          matchId={matchId}
-          orden={orden}
-          config={config}
-          ctx={ctx}
-          esLocal={match.esLocal}
-          jugado={match.estado === "jugado"}
-          tablerosIniciales={tablerosIniciales}
-          estadoInicial={estadoInicial}
-          disponibilidad={disponibilidad}
-        />
+        {/* Temporada abierta sin orden de fuerza todavía (la FACV lo publica un día
+            después del calendario): sin orden no hay a quién convocar. */}
+        {orden.length === 0 ? (
+          <EstadoVacio titulo="Todavía no se puede convocar" detalle={SIN_ORDEN_DE_FUERZA} />
+        ) : (
+          <EditorConvocatoria
+            version={claveEditor}
+            matchId={matchId}
+            orden={orden}
+            config={config}
+            ctx={ctx}
+            esLocal={match.esLocal}
+            jugado={match.estado === "jugado"}
+            tablerosIniciales={tablerosIniciales}
+            estadoInicial={estadoInicial}
+            disponibilidad={disponibilidad}
+          />
+        )}
       </Contenedor>
     </main>
   );

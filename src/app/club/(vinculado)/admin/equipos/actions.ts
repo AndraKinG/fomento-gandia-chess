@@ -13,6 +13,8 @@ import { offsetMadrid } from "@/lib/import/facv-calendario";
 import { pedirDisponibilidadSemana } from "@/lib/push/disponibilidad";
 import { parsearIdCalendario } from "@/lib/import/facv-config";
 import { motivoNoCambiarTableros, validarEdicionEquipo } from "@/lib/equipos/editar-equipo";
+import { equiposDelMismoMundo } from "@/lib/club/equipos-de-prueba";
+import { leerEquiposDePrueba } from "@/lib/club/equipos-de-prueba-bd";
 
 type Resultado = { ok?: string; error?: string };
 
@@ -99,15 +101,28 @@ export async function editarEquipo(
 
   if (equipo.num_tableros !== nuevos.numTableros) {
     // Las convocatorias publicadas de TODA la temporada: los bloques del orden de
-    // fuerza se calculan con los tableros de todos los equipos.
-    const { data: equiposTemporada, error: equiposErr } = await admin
-      .from("teams").select("id").eq("season_id", equipo.season_id);
+    // fuerza se calculan con los tableros de todos los equipos. Pero solo los del MISMO
+    // MUNDO (ver `equiposDelMismoMundo`): el validador cuenta los bloques de un equipo de
+    // verdad sin los de prueba y al revés, así que la convocatoria publicada del ensayo
+    // no debe bloquear cambiar los tableros de un equipo de verdad.
+    const [{ data: equiposTemporada, error: equiposErr }, equiposDePrueba] = await Promise.all([
+      admin.from("teams").select("id").eq("season_id", equipo.season_id),
+      leerEquiposDePrueba(admin),
+    ]);
     if (equiposErr) return { error: equiposErr.message };
+    if (equiposDePrueba === null) {
+      return { error: "No se pudo comprobar qué equipos son de prueba. Prueba otra vez en un momento." };
+    }
+    const mismoMundo = equiposDelMismoMundo(
+      (equiposTemporada ?? []) as { id: string }[],
+      equiposDePrueba,
+      equiposDePrueba.has(teamId)
+    );
     const { data: publicadas, error: publicadasErr } = await admin
       .from("lineups")
       .select("id, matches!inner(team_id)")
       .eq("estado", "publicada")
-      .in("matches.team_id", (equiposTemporada ?? []).map((e) => e.id as string));
+      .in("matches.team_id", mismoMundo.map((e) => e.id));
     if (publicadasErr) return { error: publicadasErr.message };
     const equiposConPublicada = (publicadas ?? []).map(
       (l) => (l.matches as unknown as { team_id: string }).team_id

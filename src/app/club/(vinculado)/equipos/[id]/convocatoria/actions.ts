@@ -5,7 +5,12 @@ import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin } from "@/lib/auth/es-admin";
 import { esCapitanDeMatch } from "@/lib/auth/es-capitan";
-import { cargarContextoValidacion, type MatchInfo } from "@/lib/convocatorias/contexto-bd";
+import {
+  cargarContextoValidacion,
+  mensajeErrorContexto,
+  type MatchInfo,
+} from "@/lib/convocatorias/contexto-bd";
+import { SIN_ORDEN_DE_FUERZA } from "@/lib/convocatorias/orden";
 import {
   cambiosDeConvocatoria,
   etiquetaJornada,
@@ -254,8 +259,8 @@ export async function guardarBorrador(
   let contexto;
   try {
     contexto = await cargarContextoValidacion(matchId);
-  } catch {
-    return { error: "Encuentro no encontrado", infracciones: [] };
+  } catch (e) {
+    return { error: mensajeErrorContexto(e), infracciones: [] };
   }
   const { orden, config, ctx, match } = contexto;
 
@@ -268,6 +273,9 @@ export async function guardarBorrador(
       infracciones: [],
     };
   }
+  // Sin orden de fuerza (temporada recién abierta, la FACV aún no lo ha publicado) no
+  // hay a quién convocar: se dice claro en vez de rechazar a todos como "desconocidos".
+  if (orden.length === 0) return { error: SIN_ORDEN_DE_FUERZA, infracciones: [] };
 
   const infracciones = validar(orden, tableros, config, ctx);
 
@@ -327,8 +335,8 @@ export async function publicarConvocatoria(
   let contexto;
   try {
     contexto = await cargarContextoValidacion(matchId);
-  } catch {
-    return { error: "Encuentro no encontrado" };
+  } catch (e) {
+    return { error: mensajeErrorContexto(e) };
   }
   const { orden, config, ctx, match } = contexto;
 
@@ -338,6 +346,7 @@ export async function publicarConvocatoria(
   if (match.estado === "jugado") {
     return { error: "El encuentro ya está jugado" };
   }
+  if (orden.length === 0) return { error: SIN_ORDEN_DE_FUERZA };
 
   const infracciones = validar(orden, tableros, config, ctx);
   const errores = infracciones.filter((i) => i.nivel === "error");
@@ -451,8 +460,8 @@ export async function despublicarConvocatoria(matchId: string): Promise<Resultad
   let contexto;
   try {
     contexto = await cargarContextoValidacion(matchId);
-  } catch {
-    return { error: "Encuentro no encontrado" };
+  } catch (e) {
+    return { error: mensajeErrorContexto(e) };
   }
   const { match } = contexto;
   if (match.estado === "jugado") {
