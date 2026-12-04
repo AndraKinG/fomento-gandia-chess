@@ -26,7 +26,7 @@ Complementan las **Reglas duras** del CLAUDE.md común (`~/proyectos/CLAUDE.md`)
 
 1. **Migraciones SQL**: la skill `aplicar-migracion-sql` describe el procedimiento y las
    dos trampas duras (guarda por FORMA; cualificar columnas en policies). Aplicadas
-   hasta ahora: 0001→0057. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
+   hasta ahora: 0001→0058. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
    `avisar()` (`src/lib/avisos/enviar.ts`), nunca con push directo — el único sitio que
    sigue mandando push directo es el botón de prueba del admin (`/club/admin/push`), a
    propósito, porque no genera fila en la bandeja.
@@ -75,7 +75,7 @@ lo que aquí resumo, manda `decisiones.md`.
 - **La FACV sí tiene página por torneo**: portada embute `list_calendario.php`; parser en `facv-fichas-torneo.ts`, sincronizador como 5º paso del cron del viernes. **Lección**: "esta fuente no lo tiene" solo vale para LA fuente que se miró. [→](docs/decisiones.md#la-facv-sí-tiene-página-por-torneo)
 - **Un torneo de fuera: info nuestra**: `/club/torneos/facv/[id]` con info64 + calendario FACV + ficha a mano (edita la JUNTA). Buscador info64 usa `name`, corta a 2 palabras; no traduce sitios valencianos. [→](docs/decisiones.md#un-torneo-de-fuera-info-nuestra)
 - **Guarda de migración por forma**: comparar por FORMA (`like 'PEGA%'`, longitud mínima), nunca por igualdad con el texto del hueco (buscar-y-reemplazar lo cambiaría). El error dice cuántos caracteres se leyeron. [→](docs/decisiones.md#guarda-de-migración-por-forma)
-- **El suizo repite y ahora se dice**: `rondasSinRepetir(n)` y `avisoDeSuizo(...)` avisan ANTES; `generarRonda` devuelve `aviso` (no `error`) cuando lleva revanchas. [→](docs/decisiones.md#el-suizo-repite-y-ahora-se-dice)
+- **El suizo oficial** (2026-12-04, 0058): motor propio del holandés FIDE C.04.3 (2026) en `src/lib/club/holandes/` y desempates C.07; **nunca hay revancha**: rondas elegidas al crear con tope ceil(N/2) (Dirac), C3 relajado con aviso si hace falta, si no el torneo termina. Desempates fijos, siembra congelada como TPN, sorteo de color en `color_inicial`. `@echecs/swiss` solo como devDependency del diferencial opt-in (`$env:DIFERENCIAL=1`). [→](docs/decisiones.md#el-suizo-oficial)
 - **Los datos de fuera se refrescan solos, pero solo con la pestaña delante**: `RefrescarCada` llama a `router.refresh()` cada 60 s y se para con `visibilitychange`; al volver pide una vez ya. [→](docs/decisiones.md#los-datos-de-fuera-se-refrescan-solos)
 - **Se lee la página pública de chesspairings, no su API**: `chesspairings-publico.ts` con `&lang=en` + `Accept-Language: en`, columnas por NOMBRE, join por `id_giocatore`. `CHESSPAIRINGS_API_KEY` se puede quitar. Motivo NO técnico: libertad para los organizadores. [→](docs/decisiones.md#se-lee-la-página-pública-de-chesspairings-no-su-api)
 - **Un torneo del club: app o chesspairings**: se decide al crearlo (0050). En chesspairings, nuestra pantalla es SOLO LECTURA para rondas/resultados, pero las inscripciones y avisos siguen siendo nuestros (`puedeOrganizar = esJunta && organizadoEn === 'app'`). [→](docs/decisiones.md#un-torneo-del-club-app-o-chesspairings)
