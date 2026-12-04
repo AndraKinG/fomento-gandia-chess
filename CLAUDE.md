@@ -26,7 +26,7 @@ Complementan las **Reglas duras** del CLAUDE.md común (`~/proyectos/CLAUDE.md`)
 
 1. **Migraciones SQL**: la skill `aplicar-migracion-sql` describe el procedimiento y las
    dos trampas duras (guarda por FORMA; cualificar columnas en policies). Aplicadas
-   hasta ahora: 0001→0056. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
+   hasta ahora: 0001→0057. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
    `avisar()` (`src/lib/avisos/enviar.ts`), nunca con push directo — el único sitio que
    sigue mandando push directo es el botón de prueba del admin (`/club/admin/push`), a
    propósito, porque no genera fila en la bandeja.
@@ -79,6 +79,7 @@ lo que aquí resumo, manda `decisiones.md`.
 - **Los datos de fuera se refrescan solos, pero solo con la pestaña delante**: `RefrescarCada` llama a `router.refresh()` cada 60 s y se para con `visibilitychange`; al volver pide una vez ya. [→](docs/decisiones.md#los-datos-de-fuera-se-refrescan-solos)
 - **Se lee la página pública de chesspairings, no su API**: `chesspairings-publico.ts` con `&lang=en` + `Accept-Language: en`, columnas por NOMBRE, join por `id_giocatore`. `CHESSPAIRINGS_API_KEY` se puede quitar. Motivo NO técnico: libertad para los organizadores. [→](docs/decisiones.md#se-lee-la-página-pública-de-chesspairings-no-su-api)
 - **Un torneo del club: app o chesspairings**: se decide al crearlo (0050). En chesspairings, nuestra pantalla es SOLO LECTURA para rondas/resultados, pero las inscripciones y avisos siguen siendo nuestros (`puedeOrganizar = esJunta && organizadoEn === 'app'`). [→](docs/decisiones.md#un-torneo-del-club-app-o-chesspairings)
+- **Los jugadores apuntan su resultado** (0057): propone cualquiera (Gané/Tablas/Perdí), confirma el otro; firma visible (`rival`/`solo`/`junta`/`app`); acciones con clave de servicio y condición en el UPDATE; trigger que blinda propuesta y firma fuera del service_role; no se cierra un torneo con propuestas pendientes. [→](docs/decisiones.md#los-jugadores-apuntan-su-resultado)
 - **`CRON_SECRET` dentro de cada tarea de pg_cron**: no se lee al dispararse — si se rota, el endpoint rechaza con 401 EN SILENCIO. Al rotar, ponerlo en Vercel + `.env.local` + reejecutar la 0049 (skill `rotar-cron-secret`). [→](docs/decisiones.md#cron_secret-dentro-de-cada-tarea-de-pg_cron)
 - **Tres pasadas por los resultados el fin de semana**: sábado 22:00, sábado 23:55 y domingo 14:00 (Madrid), vía pg_cron, `?forzar=resultados` (pasada CORTA). Horas en UTC calculadas para INVIERNO. [→](docs/decisiones.md#tres-pasadas-por-los-resultados-el-fin-de-semana)
 - **El cron se mueve al domingo y repite el lunes**: sync FACV el domingo (día tras la jornada) y otra vez el lunes (por si las actas se suben tarde), el lunes ANTES de pedir disponibilidad. [→](docs/decisiones.md#el-cron-se-mueve-al-domingo-y-repite-el-lunes)
