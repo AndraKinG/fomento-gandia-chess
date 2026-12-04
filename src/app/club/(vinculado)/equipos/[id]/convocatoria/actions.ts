@@ -13,9 +13,13 @@ import {
 import { SIN_ORDEN_DE_FUERZA } from "@/lib/convocatorias/orden";
 import {
   cambiosDeConvocatoria,
+  convocadosDeTableros,
   etiquetaJornada,
+  faltaColumnaConvocadosAnteriores,
   mismaConvocatoria,
+  quitadosAlRepublicar,
   textoRetirada,
+  textoYaNoConvocado,
 } from "@/lib/convocatorias/avisos";
 import { validar, type Infraccion, type TableroPropuesto } from "@/lib/validador";
 import { colorDeTablero } from "@/lib/validador/colores";
@@ -146,6 +150,60 @@ async function notificarConvocados(
     })
   );
 
+  return destinatarios.length;
+}
+
+/**
+ * Avisa "Ya no estás convocado" a quien estaba en la versión publicada anterior
+ * (`lineups.convocados_anteriores`, la guarda `despublicarConvocatoria`) y no está en la
+ * nueva, y deja la columna otra vez a `null`. Solo se llama con la publicación ya
+ * confirmada. Nunca hace fallar la publicación: sin la columna (0056 sin aplicar) o si la
+ * lectura falla, no se avisa a nadie de "ya no".
+ *
+ * Mismo tipo, título y enlace que los demás avisos de convocatoria ("convocatoria": no
+ * se silencia) y mismo cruce ficha -> cuenta (`perfilesDeFichas`).
+ */
+async function avisarQuitados(
+  lineupId: string,
+  publicados: TableroPropuesto[],
+  match: MatchInfo,
+  matchId: string
+): Promise<number> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("lineups")
+    .select("convocados_anteriores")
+    .eq("id", lineupId)
+    .maybeSingle();
+  if (error) {
+    if (!faltaColumnaConvocadosAnteriores(error)) {
+      console.error("[convocatoria] no se pudo leer convocados_anteriores", error.message);
+    }
+    return 0;
+  }
+  const anteriores = (data?.convocados_anteriores ?? null) as string[] | null;
+  if (anteriores === null) return 0;
+
+  const quitados = quitadosAlRepublicar(anteriores, publicados);
+  const perfiles = await perfilesDeFichas(quitados);
+  const destinatarios = quitados.map((id) => perfiles.get(id)).filter((id): id is string => Boolean(id));
+  await avisar(destinatarios, {
+    tipo: "convocatoria",
+    titulo: `Ya no estás convocado · ${match.equipoNombre}`,
+    cuerpo: textoYaNoConvocado(jornadaDeAviso(match)),
+    url: `/club/jornadas/${matchId}`,
+  });
+
+  // Usada: a `null`. `.eq("estado", "publicada")`: si alguien la ha despublicado justo
+  // ahora, esa retirada ya ha guardado SU lista y no se pisa.
+  const { error: limpiarError } = await admin
+    .from("lineups")
+    .update({ convocados_anteriores: null })
+    .eq("id", lineupId)
+    .eq("estado", "publicada");
+  if (limpiarError) {
+    console.error("[convocatoria] no se pudo vaciar convocados_anteriores", limpiarError.message);
+  }
   return destinatarios.length;
 }
 
@@ -315,8 +373,9 @@ export async function guardarBorrador(
  * de verdad quedó publicado.
  *
  * Avisos: a todos los de la convocatoria. Volver a publicar pasa siempre por
- * despublicar (que avisa a todos de la retirada), así que no hay "versión anterior"
- * con la que comparar: ver la cabecera de `src/lib/convocatorias/avisos.ts`.
+ * despublicar (que avisa a todos de la retirada y guarda quién estaba en
+ * `convocados_anteriores`, 0056); a los que estaban y ya no están, además, "Ya no estás
+ * convocado". Ver la cabecera de `src/lib/convocatorias/avisos.ts`.
  */
 export async function publicarConvocatoria(
   matchId: string,
@@ -417,13 +476,19 @@ export async function publicarConvocatoria(
   }
 
   // 4. Avisos con lo que de verdad quedó publicado (igual a lo de pantalla, comprobado
-  // arriba). Sin versión anterior, `cambiosDeConvocatoria` da a todos como nuevos.
+  // arriba). Sin versión anterior, `cambiosDeConvocatoria` da a todos como nuevos: a
+  // todos se les manda su convocatoria (también a los que repiten, que acaban de
+  // recibir la retirada).
   const { nuevos } = cambiosDeConvocatoria(null, publicados);
   const notificados = await notificarConvocados(
     publicados.filter((t) => nuevos.includes(t.playerId)),
     match,
     matchId
   );
+
+  // 4b. Quien estaba en la versión publicada anterior y ya no está: "Ya no estás
+  // convocado" (0056). Los que siguen reciben solo su convocatoria (paso 4).
+  await avisarQuitados(guardado.lineupId, publicados, match, matchId);
 
   // 5. Coches de la jornada (Interclubs 2027): quien ya no es convocado ni capitán pierde
   // su plaza y se avisa al conductor (`limpiezaTrasPublicar`). Con el cliente admin DENTRO
@@ -498,13 +563,25 @@ export async function despublicarConvocatoria(matchId: string): Promise<Resultad
   // arriba (jornada no jugada, sin resultados anotados) antes de escribir.
   // `.eq("estado", "publicada")`: con un doble clic (o dos personas a la vez) solo una
   // la retira, y la retirada se avisa una sola vez.
+  //
+  // En la misma escritura se guarda quién estaba (`convocados_anteriores`, 0056): al
+  // volver a publicar, `publicarConvocatoria` avisa "Ya no estás convocado" a los que
+  // salgan. Si la columna aún no existe (0056 sin aplicar), se retira sin guardarlo y al
+  // republicar no habrá ese aviso; la retirada no falla por eso.
   const admin = createAdminClient();
-  const { data: retiradas, error } = await admin
-    .from("lineups")
-    .update({ estado: "borrador" })
-    .eq("id", lineup.id)
-    .eq("estado", "publicada")
-    .select("id");
+  const retirar = (conAnteriores: boolean) =>
+    admin
+      .from("lineups")
+      .update(
+        conAnteriores
+          ? { estado: "borrador", convocados_anteriores: convocadosDeTableros(boards) }
+          : { estado: "borrador" }
+      )
+      .eq("id", lineup.id)
+      .eq("estado", "publicada")
+      .select("id");
+  let { data: retiradas, error } = await retirar(true);
+  if (faltaColumnaConvocadosAnteriores(error)) ({ data: retiradas, error } = await retirar(false));
   if (error) return { error: error.message };
   if (!retiradas || retiradas.length === 0) {
     return { error: "Otra persona acaba de despublicar esta convocatoria. Recarga la página." };
