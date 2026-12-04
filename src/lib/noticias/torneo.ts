@@ -32,7 +32,11 @@ async function datosDeTorneoApp(id: string): Promise<DatosTorneo | null> {
     });
   }
 
-  const tabla = clasificar(torneo.rondas, torneo.inscritos);
+  // Mismos desempates que la pantalla del torneo: el podio no puede salir distinto.
+  const tabla = clasificar(torneo.rondas, torneo.inscritos, {
+    sistema: torneo.sistema,
+    rondasTotales: torneo.rondasTotales,
+  });
   const conResultados = torneo.rondas.some((r) => r.emparejamientos.some((e) => e.resultado !== null));
   return {
     nombre: torneo.nombre,
