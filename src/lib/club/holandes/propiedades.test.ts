@@ -17,77 +17,96 @@ import type { EntradaHolandes, SalidaHolandes } from "./tipos";
 
 const TORNEOS = 300;
 /**
- * El tope de 10 s del plan, por prueba. Aquí tardan ~3 y ~1,5 s (dentro de
- * `npm test`, con los demás ficheros a la vez, algo más). Si un día se pasan,
- * se baja el coste de la prueba; los presupuestos del motor no se tocan.
+ * El tope de 10 s del plan, por prueba. Solo, el fichero entero tarda ~1,3 s.
+ * Dentro de `npm test` tarda de 7 a 10 s: vitest abre un proceso por núcleo
+ * (13 aquí) y, mientras los otros 100 ficheros se cargan, a este le toca una
+ * fracción de CPU (con 8 procesos tardaba la mitad). Por eso va en tres
+ * pruebas, ninguna de más de ~5 s ahí dentro. Si un día se pasan, se baja el
+ * coste de la prueba; los presupuestos del motor no se tocan.
  */
 const LIMITE_MS = 10_000;
-/** Los grandes (17..30) cuestan 10–60 veces más que los pequeños: 3 de cada. */
-const GRANDES = 14 * 3;
+/** De 11 a 30 jugadores, uno de cada tamaño: cuestan 5–60 veces más que los pequeños. */
+const GRANDES = 20;
 
 /**
- * Torneo i, con semilla fija. Para caber en < 10 s dentro de `npm test`
- * (repartidos por igual, los 300 tardaban 9–15 s), los tamaños no salen por
- * igual: 3 torneos de cada N entre 17 y 30 y los otros 258 repartidos entre 4
- * y 16 (unos 20 de cada). Todos los tamaños de 4 a 30 salen. El diferencial
- * (fuera de `npm test`) repasa estas mismas propiedades en 1000 torneos más,
- * con los tamaños repartidos por igual.
+ * Torneo i, con semilla fija. Para caber en < 10 s dentro de `npm test`, los
+ * tamaños no salen por igual: un torneo de cada N entre 11 y 30 y los otros
+ * 280 repartidos entre 4 y 10 (40 de cada). Todos los tamaños de 4 a 30
+ * salen. Repartidos por igual, los 300 tardaban unos 9 s solos y bastante más
+ * dentro de `npm test`. El diferencial (fuera de `npm test`) repasa estas
+ * mismas propiedades en 1000 torneos más, con los tamaños repartidos por igual.
  */
 function torneo(i: number) {
-  const jugadores = i < GRANDES ? 17 + (i % 14) : 4 + ((i - GRANDES) % 13);
+  const jugadores = i < GRANDES ? 11 + i : 4 + ((i - GRANDES) % 7);
   return {
     jugadores,
     rondas: Math.ceil(jugadores / 2),
     semilla: 1000 + i,
-    // La mitad con el descanso a medio punto (regla del club) y la otra a uno.
-    puntosBye: i % 2 === 0 ? 0.5 : 1,
+    // Descanso a medio punto (regla del club) o a uno, alternando de dos en
+    // dos para que les toque a pares e impares.
+    puntosBye: i % 4 < 2 ? 0.5 : 1,
   };
 }
 
-describe("holandés: propiedades sobre 300 torneos simulados", () => {
-  it("C1, C2, 1.9.1, nunca ok:false y C3 solo relajado o con topscorer", () => {
-    const inicio = performance.now();
-    const fallos: string[] = [];
-    let rondas = 0;
-    let aproximadas = 0;
-    let relajadas = 0;
-    let coloresRotos = 0;
-    const torneosAproximados = new Set<number>();
-    for (let i = 0; i < TORNEOS; i++) {
-      const opciones = torneo(i);
-      const contar = (e: EntradaHolandes): SalidaHolandes => {
-        const s = emparejarHolandes(e);
-        rondas++;
-        if (s.ok && s.aproximado) {
-          aproximadas++;
-          torneosAproximados.add(i);
-        }
-        if (s.ok && s.relajoC3) relajadas++;
-        if (s.ok) coloresRotos += s.violacionesColor.length;
-        return s;
-      };
-      const r = simularTorneo(opciones, contar);
-      fallos.push(...r.fallos);
-      if (r.rondas.length !== opciones.rondas && r.fallos.length === 0) {
-        fallos.push(`N=${opciones.jugadores} semilla=${opciones.semilla}: se paró sin decir por qué`);
+/**
+ * Simula los torneos `desde`..`hasta − 1` y devuelve lo que fallen. Cuenta y
+ * enseña también cuántas rondas salieron `aproximado` o con C3 relajado.
+ */
+function revisar(desde: number, hasta: number): string[] {
+  const inicio = performance.now();
+  const fallos: string[] = [];
+  let rondas = 0;
+  let aproximadas = 0;
+  let relajadas = 0;
+  let coloresRotos = 0;
+  const torneosAproximados = new Set<number>();
+  for (let i = desde; i < hasta; i++) {
+    const opciones = torneo(i);
+    const contar = (e: EntradaHolandes): SalidaHolandes => {
+      const s = emparejarHolandes(e);
+      rondas++;
+      if (s.ok && s.aproximado) {
+        aproximadas++;
+        torneosAproximados.add(i);
       }
+      if (s.ok && s.relajoC3) relajadas++;
+      if (s.ok) coloresRotos += s.violacionesColor.length;
+      return s;
+    };
+    const r = simularTorneo(opciones, contar);
+    fallos.push(...r.fallos);
+    if (r.rondas.length !== opciones.rondas && r.fallos.length === 0) {
+      fallos.push(`N=${opciones.jugadores} semilla=${opciones.semilla}: se paró sin decir por qué`);
     }
-    const segundos = ((performance.now() - inicio) / 1000).toFixed(1);
-    console.info(
-      `[holandés] ${TORNEOS} torneos, ${rondas} rondas en ${segundos} s; ` +
-        `aproximado: ${aproximadas} rondas en ${torneosAproximados.size} torneos; C3 relajado: ${relajadas} rondas; ` +
-        `colores rotos (C3 relajado o topscorers): ${coloresRotos}`
-    );
-    expect(fallos).toEqual([]);
+  }
+  const segundos = ((performance.now() - inicio) / 1000).toFixed(1);
+  console.info(
+    `[holandés] ${hasta - desde} torneos, ${rondas} rondas en ${segundos} s; ` +
+      `aproximado: ${aproximadas} rondas en ${torneosAproximados.size} torneos; C3 relajado: ${relajadas} rondas; ` +
+      `colores rotos (C3 relajado o topscorers): ${coloresRotos}`
+  );
+  return fallos;
+}
+
+// En cada torneo: C1, C2, 1.9.1, nunca ok:false y C3 solo relajado o con
+// topscorer (lo comprueba `simularTorneo`). En dos pruebas, para que cada una
+// tenga su propio límite de tiempo.
+describe("holandés: propiedades sobre 300 torneos simulados", () => {
+  it("de 11 a 30 jugadores (20 torneos, uno de cada tamaño)", () => {
+    expect(revisar(0, GRANDES)).toEqual([]);
+  }, LIMITE_MS);
+
+  it("de 4 a 10 jugadores (280 torneos)", () => {
+    expect(revisar(GRANDES, TORNEOS)).toEqual([]);
   }, LIMITE_MS);
 
   it("es determinista: la misma entrada, emparejada otra vez, sale igual", () => {
     // Cada ronda se empareja tres veces: con la entrada, con una copia (otros
     // objetos, sin la caché de grupo.ts) y otra vez con la misma entrada.
-    // Uno de cada diez torneos, para no triplicar el tiempo: i = 0, 10, 20, 30 y 40
-    // son grandes (N = 17, 27, 23, 19 y 29) y el resto, pequeños de 4 a 16.
+    // Uno de cada veinte torneos, para no triplicar el tiempo: i = 0 (N = 11)
+    // y los demás pequeños, de 4 a 10.
     const distintas: string[] = [];
-    for (let i = 0; i < TORNEOS; i += 10) {
+    for (let i = 0; i < TORNEOS; i += 20) {
       const opciones = torneo(i);
       simularTorneo(opciones, (e) => {
         const a = emparejarHolandes(e);
