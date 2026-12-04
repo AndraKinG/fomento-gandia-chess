@@ -121,6 +121,14 @@ Calls de Claude que el propietario vio y no corrigió:
      número de jugadores que la rompen**. No se quita C3 para toda la ronda: entre los
      emparejamientos posibles gana el que menos la viola y, a igualdad, el que elegiría el
      proceso normal. Es la decisión que C.04.3 1.9.3 deja al árbitro.
+     - **Precisión (2026-12-04, durante la ejecución):** ese mínimo se busca **grupo a grupo,
+       de arriba abajo**, igual que el resto del sistema holandés, donde los grupos de más
+       puntos tienen prioridad. No se busca en la ronda entera. En casos construidos a mano,
+       un grupo alto puede evitar romper un color a cambio de que se rompan más abajo (en el
+       ejemplo del revisor, 3 en vez de 1). Sacar el mínimo de toda la ronda exigiría un
+       emparejamiento de coste mínimo que el procedimiento FIDE no contempla, y este camino
+       solo se usa cuando la ronda estricta es imposible, cosa que el tope de rondas hace
+       rarísima. **(Call de Claude, pendiente de que el propietario lo vea.)**
      - Sale solo, sin paso de confirmación.
      - `generarRonda` devuelve un `aviso` con el nombre y qué regla se rompe. Por ejemplo:
        "Ronda 4 generada. Pedro lleva negras por tercera vez seguida: era eso o repetir rival".
