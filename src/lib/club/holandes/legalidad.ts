@@ -81,8 +81,13 @@ export function hayEmparejamientoCompleto(
  * emparejamiento no máximo daría un falso "no hay ronda posible".
  * Determinista: recorre vértices y vecinos siempre en orden de índice.
  * Devuelve la pareja de cada vértice, o -1.
+ *
+ * `inicial` (opcional) es un emparejamiento de partida (pareja de cada
+ * vértice o -1; sus parejas tienen que ser aristas). Solo se buscan caminos
+ * de aumento desde los vértices libres, así que partir de uno ya máximo en
+ * una parte del grafo ahorra casi todo el trabajo (lo usa el C4 de grupo.ts).
  */
-export function emparejamientoMaximo(n: number, aristas: [number, number][]): number[] {
+export function emparejamientoMaximo(n: number, aristas: [number, number][], inicial?: number[]): number[] {
   const adj: number[][] = Array.from({ length: n }, () => []);
   for (const [a, b] of aristas) {
     if (a === b) continue;
@@ -91,7 +96,7 @@ export function emparejamientoMaximo(n: number, aristas: [number, number][]): nu
   }
   for (const v of adj) v.sort((x, y) => x - y);
 
-  const pareja = new Array<number>(n).fill(-1);
+  const pareja = inicial ? [...inicial] : new Array<number>(n).fill(-1);
   const padre = new Array<number>(n).fill(-1);
   const base = new Array<number>(n).fill(0);
   const enCola = new Array<boolean>(n).fill(false);
