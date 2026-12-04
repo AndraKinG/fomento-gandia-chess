@@ -161,3 +161,65 @@ export function parseCalendarioFACV(html: string, nombreClub: string): JornadaFA
 
   return jornadas;
 }
+
+/**
+ * Fecha (YYYY-MM-DD, hora de Madrid) desde la que la temporada acepta jornadas del
+ * calendario FACV: `seasons.inicio` si la tiene (0055) y, si no, el día en que se creó
+ * la temporada (`created_at`). `null` si no hay ninguna de las dos: entonces no se
+ * filtra nada (no se inventa una fecha).
+ *
+ * POR QUÉ `created_at` COMO RESPALDO: una temporada recién abierta sin fecha de inicio
+ * tampoco puede tener jornadas de antes de existir. Ojo con las temporadas VIEJAS sin
+ * `inicio`: se crearon a mitad de su temporada, así que con este respaldo sus jornadas
+ * ya jugadas salen como "ignoradas". No estropea nada (las jugadas no se tocan de todas
+ * formas), pero el aviso aparece hasta que se abre la temporada nueva.
+ */
+export function fechaInicioTemporada(temporada: {
+  inicio: string | null;
+  created_at: string | null;
+}): string | null {
+  const inicio = temporada.inicio?.trim() ?? "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(inicio)) return inicio.slice(0, 10);
+
+  if (!temporada.created_at) return null;
+  const creada = new Date(temporada.created_at);
+  if (Number.isNaN(creada.getTime())) return null;
+  // "en-CA" escribe la fecha como YYYY-MM-DD; la zona, la de las fechas de la FACV.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Madrid",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(creada);
+}
+
+/**
+ * Separa las jornadas del calendario en las que se aceptan y las anteriores a `desde`
+ * (YYYY-MM-DD), que se ignoran.
+ *
+ * POR QUÉ (Interclubs 2027): el id del calendario se escribe a mano en la temporada, y
+ * si se queda el del año pasado la sincronización metería las jornadas de 2026 en la
+ * temporada 2027. Mirar la fecha lo para sin tener que adivinar el id.
+ *
+ * - La del mismo día del inicio se acepta (la comparación es por día, sin hora).
+ * - Una jornada SIN fecha no se puede juzgar y se acepta: es lo que hacía antes.
+ * - `desde` null: no se filtra nada.
+ */
+export function filtrarJornadasDesde(
+  jornadas: JornadaFACV[],
+  desde: string | null
+): { aceptadas: JornadaFACV[]; ignoradas: number } {
+  if (!desde) return { aceptadas: jornadas, ignoradas: 0 };
+  const aceptadas = jornadas.filter((j) => !j.fecha || j.fecha.slice(0, 10) >= desde);
+  return { aceptadas, ignoradas: jornadas.length - aceptadas.length };
+}
+
+/** El texto del resumen cuando se han ignorado jornadas viejas; `null` si ninguna. */
+export function avisoJornadasIgnoradas(ignoradas: number): string | null {
+  if (ignoradas <= 0) return null;
+  const cuantas =
+    ignoradas === 1
+      ? "Se ha ignorado 1 jornada anterior"
+      : `Se han ignorado ${ignoradas} jornadas anteriores`;
+  return `${cuantas} al inicio de la temporada: puede que el número del calendario sea el de la temporada pasada.`;
+}

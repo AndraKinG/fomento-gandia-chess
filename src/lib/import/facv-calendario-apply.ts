@@ -1,9 +1,33 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizaNombre, offsetMadrid, parseCalendarioFACV, urlCalendarioFACV } from "@/lib/import/facv-calendario";
+import {
+  avisoJornadasIgnoradas,
+  fechaInicioTemporada,
+  filtrarJornadasDesde,
+  normalizaNombre,
+  offsetMadrid,
+  parseCalendarioFACV,
+  urlCalendarioFACV,
+} from "@/lib/import/facv-calendario";
 import { idCalendarioFACV } from "@/lib/import/facv-config";
 import { fetchConLimite, LIMITE_PAGINA_GRANDE_MS, motivoHttp } from "@/lib/import/red";
 
 type Sufijo = "A" | "B" | "C";
+
+/** Lo que devuelve la sincronización del calendario (acción de Admin y cron semanal). */
+export type ResultadoSyncCalendario = {
+  creadas: number;
+  actualizadas: number;
+  omitidas: number;
+  respetados: number;
+  /** Jornadas anteriores al inicio de la temporada: no se han tocado (ver `filtrarJornadasDesde`). */
+  ignoradas: number;
+  porEquipo?: Record<string, number>;
+  /** Texto para el resumen si se han ignorado jornadas viejas. No es un error: lo demás se aplica. */
+  aviso?: string;
+  error?: string;
+};
+
+const SIN_CAMBIOS = { creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0, ignoradas: 0 } as const;
 
 /**
  * Sufijo de equipo (A/B/C) a partir de un nombre de club/equipo: " B" al
@@ -31,40 +55,38 @@ function sufijoEquipo(nombre: string): Sufijo {
  * alcance de esta tarea), y un re-sync de calendario no debe pisar ajustes
  * que el capitán haya hecho sobre un encuentro ya jugado.
  *
+ * JORNADAS VIEJAS (Interclubs 2027): las fechadas antes del inicio de la temporada
+ * (`seasons.inicio`, o su `created_at` si no lo tiene) se ignoran y se cuentan en
+ * `ignoradas` + `aviso`. Es la red contra un número de calendario que se ha quedado
+ * en el de la temporada pasada: sin ella, las jornadas de 2026 entrarían en la 2027.
+ *
  * NO exportar directamente desde una acción de servidor sin comprobar antes
  * que quien invoca es admin (ver `src/app/admin/equipos/actions.ts`).
  */
-export async function sincronizarCalendarioFACVCore(): Promise<{
-  creadas: number;
-  actualizadas: number;
-  omitidas: number;
-  respetados: number;
-  porEquipo?: Record<string, number>;
-  error?: string;
-}> {
+export async function sincronizarCalendarioFACVCore(): Promise<ResultadoSyncCalendario> {
   try {
     const admin = createAdminClient();
 
     const { data: season, error: seasonErr } = await admin
-      .from("seasons").select("id, calendario_id_facv").eq("activa", true).maybeSingle();
+      .from("seasons").select("id, calendario_id_facv, inicio, created_at").eq("activa", true).maybeSingle();
     if (seasonErr) {
       return {
-        creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0,
+        ...SIN_CAMBIOS,
         error: `No se pudo leer la temporada activa: ${seasonErr.message}`,
       };
     }
     if (!season) {
-      return { creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0, error: "No hay ninguna temporada activa" };
+      return { ...SIN_CAMBIOS, error: "No hay ninguna temporada activa" };
     }
 
+    // Sin los equipos de prueba (0055): no están en la FACV, y uno llamado "ENSAYO" no
+    // tiene sufijo B/C, así que pasaría por el equipo A y le quitaría sus jornadas.
+    // Importa más desde que esto corre solo cada semana (ver sync-semanal.ts).
     const { data: equipos } = await admin
-      .from("teams").select("id, nombre").eq("season_id", season.id);
+      .from("teams").select("id, nombre").eq("season_id", season.id).eq("de_prueba", false);
     if (!equipos || equipos.length === 0) {
       return {
-        creadas: 0,
-        actualizadas: 0,
-        omitidas: 0,
-        respetados: 0,
+        ...SIN_CAMBIOS,
         error: "No hay equipos dados de alta en la temporada activa; créalos primero",
       };
     }
@@ -82,24 +104,25 @@ export async function sincronizarCalendarioFACVCore(): Promise<{
     const pagina = await fetchConLimite(urlCalendarioFACV(idCalendarioFACV(season)), { limiteMs: LIMITE_PAGINA_GRANDE_MS });
     if (!pagina.ok) {
       return {
-        creadas: 0,
-        actualizadas: 0,
-        omitidas: 0,
-        respetados: 0,
+        ...SIN_CAMBIOS,
         error: `No se pudo descargar el calendario (${motivoHttp(pagina.status)})`,
       };
     }
 
-    const jornadas = parseCalendarioFACV(await pagina.text(), nombreBase);
-    if (jornadas.length === 0) {
+    const todas = parseCalendarioFACV(await pagina.text(), nombreBase);
+    if (todas.length === 0) {
       return {
-        creadas: 0,
-        actualizadas: 0,
-        omitidas: 0,
-        respetados: 0,
+        ...SIN_CAMBIOS,
         error: "La página no contiene encuentros del club (¿rediseño de la web FACV?)",
       };
     }
+
+    // Fuera las jornadas de antes del inicio de la temporada (ver la cabecera).
+    const { aceptadas: jornadas, ignoradas } = filtrarJornadasDesde(
+      todas,
+      fechaInicioTemporada(season)
+    );
+    const aviso = avisoJornadasIgnoradas(ignoradas) ?? undefined;
 
     // Jornadas ya existentes de los equipos de la temporada, indexadas por
     // "team_id/ronda" para decidir insert vs. update sin una consulta por fila.
@@ -159,23 +182,20 @@ export async function sincronizarCalendarioFACVCore(): Promise<{
         // "pendiente" un encuentro que el capitán ya haya ajustado por otra
         // vía, ni pisar cualquier otro estado intermedio.
         const { error } = await admin.from("matches").update(camposComunes).eq("id", existente.id);
-        if (error) return { creadas, actualizadas, omitidas, respetados, error: error.message };
+        if (error) return { creadas, actualizadas, omitidas, respetados, ignoradas, aviso, error: error.message };
         actualizadas++;
       } else {
         const { error } = await admin
           .from("matches")
           .insert({ ...camposComunes, estado: "pendiente" as const });
-        if (error) return { creadas, actualizadas, omitidas, respetados, error: error.message };
+        if (error) return { creadas, actualizadas, omitidas, respetados, ignoradas, aviso, error: error.message };
         creadas++;
       }
       porEquipo[equipo.nombre] = (porEquipo[equipo.nombre] ?? 0) + 1;
     }
 
-    return { creadas, actualizadas, omitidas, respetados, porEquipo };
+    return { creadas, actualizadas, omitidas, respetados, ignoradas, porEquipo, aviso };
   } catch {
-    return {
-      creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0,
-      error: "Error al procesar el calendario FACV",
-    };
+    return { ...SIN_CAMBIOS, error: "Error al procesar el calendario FACV" };
   }
 }

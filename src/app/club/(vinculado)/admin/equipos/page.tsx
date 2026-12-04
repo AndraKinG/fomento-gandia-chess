@@ -132,10 +132,14 @@ export default async function EquiposPage({
     const omitidasMsg = resultado.omitidas > 0
       ? ` (${resultado.omitidas} encuentros omitidos: equipo no registrado)`
       : "";
+    const avisoMsg = resultado.aviso ? ` ${resultado.aviso}` : "";
+    // Si TODO lo que traía la página era de antes del inicio, casi seguro que el número
+    // del calendario es el de la temporada pasada: se pinta como error para que se vea.
+    const todoViejo = resultado.ignoradas > 0 && resultado.creadas + resultado.actualizadas + resultado.respetados === 0;
     const params = new URLSearchParams({
       msg: resultado.error
-        ?? `Calendario sincronizado: ${resultado.creadas} jornadas creadas, ${resultado.actualizadas} actualizadas${omitidasMsg}`,
-      tipo: resultado.error ? "error" : "ok",
+        ?? `Calendario sincronizado: ${resultado.creadas} jornadas creadas, ${resultado.actualizadas} actualizadas${omitidasMsg}.${avisoMsg}`,
+      tipo: resultado.error || todoViejo ? "error" : "ok",
     });
     redirect(`/club/admin/equipos?${params.toString()}`);
   }

@@ -70,7 +70,7 @@ const DIAS_VENTANA_PRUEBA = 60;
  * pg_cron del fin de semana de jornada (migración 0049) — sábado 22:00, sábado 23:55 y
  * domingo 14:00, hora de Madrid. Recién acabada la jornada lo único que puede haber
  * cambiado son el marcador y el acta, así que esa pasada se salta el orden de fuerza, el
- * ELO, el calendario de torneos y los enlaces. **Van por pg_cron y no por Vercel porque
+ * calendario de Interclubs, el ELO, el calendario de torneos y los enlaces. **Van por pg_cron y no por Vercel porque
  * el plan Hobby permite UNA ejecución al día**, y aquí hacen falta tres a horas
  * concretas.
  */
@@ -182,9 +182,11 @@ export async function GET(request: NextRequest) {
     case 1: {
       // Lunes: la disponibilidad de la semana Y la segunda pasada de la sync.
       //
-      // EL ORDEN IMPORTA: primero sincronizar y después pedir. La sync puede crear la
-      // jornada de este fin de semana si la FACV la publicó tarde, y pidiendo antes se
-      // pediría disponibilidad para una jornada que todavía no existe en la base.
+      // EL ORDEN IMPORTA: primero sincronizar y después pedir. La sync trae el calendario
+      // de Interclubs (desde el Interclubs 2027; antes NO creaba jornadas, solo ponía
+      // marcadores en las que ya había), así que puede crear la jornada de este fin de
+      // semana si la FACV la publicó tarde o mover su fecha. Pidiendo antes, se pediría
+      // disponibilidad para una jornada que todavía no existe o con la fecha vieja.
       const sync = await sincronizarSemanalCore();
       const resultado = await pedirDisponibilidadSemana();
       // Crónica de la jornada del fin de semana, ya con los resultados sincronizados.

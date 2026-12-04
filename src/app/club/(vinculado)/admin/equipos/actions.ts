@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin } from "@/lib/auth/es-admin";
-import { sincronizarCalendarioFACVCore } from "@/lib/import/facv-calendario-apply";
+import {
+  sincronizarCalendarioFACVCore,
+  type ResultadoSyncCalendario,
+} from "@/lib/import/facv-calendario-apply";
 import { sincronizarResultadosFACVCore, type ResultadoSyncResultados } from "@/lib/import/facv-resultados-apply";
 import { sincronizarActasCore, type ResumenSyncActas } from "@/lib/import/chessresults-apply";
 import { offsetMadrid } from "@/lib/import/facv-calendario";
@@ -111,17 +114,10 @@ export async function quitarCapitan(teamId: string, playerId: string): Promise<R
  * jornadas (`matches`) de cada equipo A/B/C de la temporada activa.
  * Acción de servidor gateada por sesión admin.
  */
-export async function sincronizarCalendarioFACV(): Promise<{
-  creadas: number;
-  actualizadas: number;
-  omitidas: number;
-  respetados: number;
-  porEquipo?: Record<string, number>;
-  error?: string;
-}> {
+export async function sincronizarCalendarioFACV(): Promise<ResultadoSyncCalendario> {
   if (!(await esAdmin())) {
     return {
-      creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0,
+      creadas: 0, actualizadas: 0, omitidas: 0, respetados: 0, ignoradas: 0,
       error: "Solo el admin puede hacer esto",
     };
   }

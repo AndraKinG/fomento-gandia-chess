@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { offsetMadrid, parseCalendarioFACV } from "./facv-calendario";
+import {
+  avisoJornadasIgnoradas,
+  fechaInicioTemporada,
+  filtrarJornadasDesde,
+  offsetMadrid,
+  parseCalendarioFACV,
+} from "./facv-calendario";
 
 const html = readFileSync(join(__dirname, "fixtures", "facv-calendario.html"), "utf-8");
 
@@ -171,5 +177,81 @@ describe("offsetMadrid", () => {
 
   it("frontera de octubre: el día anterior (24) todavía es verano", () => {
     expect(offsetMadrid("2026-10-24T12:00:00")).toBe("+02:00");
+  });
+});
+
+describe("fechaInicioTemporada", () => {
+  it("usa `inicio` si la temporada lo tiene", () => {
+    expect(fechaInicioTemporada({ inicio: "2027-01-01", created_at: "2026-12-15T10:00:00+00:00" })).toBe("2027-01-01");
+  });
+
+  it("sin `inicio`, usa el día de `created_at` en hora de Madrid", () => {
+    expect(fechaInicioTemporada({ inicio: null, created_at: "2026-12-15T10:00:00+00:00" })).toBe("2026-12-15");
+    // 23:30 UTC del 31 de diciembre ya es 1 de enero en Madrid (+01:00).
+    expect(fechaInicioTemporada({ inicio: null, created_at: "2026-12-31T23:30:00+00:00" })).toBe("2027-01-01");
+  });
+
+  it("sin ninguna de las dos (o con basura), no hay fecha: null", () => {
+    expect(fechaInicioTemporada({ inicio: null, created_at: null })).toBeNull();
+    expect(fechaInicioTemporada({ inicio: "", created_at: "no es una fecha" })).toBeNull();
+  });
+});
+
+describe("filtrarJornadasDesde", () => {
+  const j = (fecha: string | null, ronda = 1) => ({
+    grupo: "1º Autonómica Sur", ronda, fecha, local: "Sueca", visitante: "Fomento de Gandía",
+  });
+
+  it("ignora las anteriores al inicio y cuenta cuántas", () => {
+    const { aceptadas, ignoradas } = filtrarJornadasDesde(
+      [j("2026-01-10T17:00:00", 1), j("2027-01-09T17:00:00", 2), j("2027-01-16", 3)],
+      "2027-01-01"
+    );
+    expect(aceptadas.map((x) => x.ronda)).toEqual([2, 3]);
+    expect(ignoradas).toBe(1);
+  });
+
+  it("la del mismo día del inicio se acepta", () => {
+    const { aceptadas, ignoradas } = filtrarJornadasDesde([j("2027-01-09T17:00:00")], "2027-01-09");
+    expect(aceptadas).toHaveLength(1);
+    expect(ignoradas).toBe(0);
+  });
+
+  it("una jornada sin fecha no se puede juzgar: se acepta", () => {
+    const { aceptadas, ignoradas } = filtrarJornadasDesde([j(null)], "2027-01-01");
+    expect(aceptadas).toHaveLength(1);
+    expect(ignoradas).toBe(0);
+  });
+
+  it("sin fecha de inicio no se filtra nada", () => {
+    const todas = [j("2026-01-10T17:00:00"), j(null)];
+    const { aceptadas, ignoradas } = filtrarJornadasDesde(todas, null);
+    expect(aceptadas).toEqual(todas);
+    expect(ignoradas).toBe(0);
+  });
+
+  it("el calendario 2026 entero se rechaza en una temporada que empieza en 2027", () => {
+    const jornadas = parseCalendarioFACV(html, "Fomento de Gandia");
+    const { aceptadas, ignoradas } = filtrarJornadasDesde(jornadas, "2027-01-01");
+    expect(aceptadas).toHaveLength(0);
+    expect(ignoradas).toBe(TOTAL_ESPERADO);
+  });
+});
+
+describe("avisoJornadasIgnoradas", () => {
+  it("dice cuántas y por qué puede ser", () => {
+    expect(avisoJornadasIgnoradas(3)).toBe(
+      "Se han ignorado 3 jornadas anteriores al inicio de la temporada: puede que el número del calendario sea el de la temporada pasada."
+    );
+  });
+
+  it("en singular con una", () => {
+    expect(avisoJornadasIgnoradas(1)).toBe(
+      "Se ha ignorado 1 jornada anterior al inicio de la temporada: puede que el número del calendario sea el de la temporada pasada."
+    );
+  });
+
+  it("con cero no hay aviso", () => {
+    expect(avisoJornadasIgnoradas(0)).toBeNull();
   });
 });
