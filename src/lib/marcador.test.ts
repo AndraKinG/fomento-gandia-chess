@@ -105,14 +105,44 @@ describe("marcadorPreferido con el acta oficial en medio", () => {
   const boards = calcularMarcador([1, 0.5], 8);
   const acta = calcularMarcador([1, 1, 1, 0.5, 0, 0, 0, 0], 8);
 
-  it("los tableros del capitán siguen mandando sobre el acta", () => {
+  // Interclubs 2027 (punto 11): antes los tableros del capitán mandaban aunque
+  // estuvieran a medias, y una jornada con dos tableros anotados enseñaba "1½ – ½"
+  // teniendo el acta oficial completa. Ahora, a medias, manda el acta completa.
+  it("tableros del capitán A MEDIAS y acta completa: manda el acta", () => {
     const r = marcadorPreferido({
       boardsMarcador: boards,
       actaMarcador: acta,
       marcadorPropio: 5,
       marcadorRival: 3,
     });
-    expect(r?.fuente).toBe("tableros");
+    expect(r).toEqual({ texto: "3½ – 4½", parcial: false, fuente: "acta" });
+  });
+
+  it("tableros del capitán COMPLETOS: mandan sobre el acta aunque no coincidan", () => {
+    const completos = calcularMarcador([1, 1, 1, 1, 1, 0.5, 0, 0], 8);
+    const r = marcadorPreferido({
+      boardsMarcador: completos,
+      actaMarcador: acta,
+      marcadorPropio: 3.5,
+      marcadorRival: 4.5,
+    });
+    expect(r).toEqual({ texto: "5½ – 2½", parcial: false, fuente: "tableros" });
+  });
+
+  it("tableros a medias y acta a medias: lo del capitán, marcado como parcial", () => {
+    const r = marcadorPreferido({
+      boardsMarcador: boards,
+      actaMarcador: calcularMarcador([1, 1, 1], 8),
+    });
+    expect(r).toEqual({ texto: boards.texto, parcial: true, fuente: "tableros" });
+  });
+
+  it("tableros a medias y acta vacía: lo del capitán, marcado como parcial", () => {
+    const r = marcadorPreferido({
+      boardsMarcador: boards,
+      actaMarcador: calcularMarcador([], 8),
+    });
+    expect(r).toEqual({ texto: boards.texto, parcial: true, fuente: "tableros" });
   });
 
   it("sin tableros del capitán manda el acta, no el marcador global", () => {

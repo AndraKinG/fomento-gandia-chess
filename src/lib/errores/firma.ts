@@ -29,6 +29,15 @@ export type ErrorEntrante = {
   detalle?: string | null;
   digest?: string | null;
   userAgent?: string | null;
+  /**
+   * Para AVISOS DE DATOS, no excepciones: si viene, la firma sale de aquí y no del
+   * mensaje. Sirve cuando el mensaje lleva cifras que cambian (y que `mensajeParaFirma`
+   * convertiría en `<n>`, mezclando cosas distintas o separando la misma) pero tiene que
+   * ser UNA fila por cosa — p. ej. una discrepancia de marcador, una por jornada
+   * (`facv-resultados-apply.ts`). Se usa tal cual, tachada y cortada: que no lleve datos
+   * de nadie.
+   */
+  clave?: string | null;
 };
 
 export type ErrorPreparado = {
@@ -199,7 +208,9 @@ export function prepararError(e: ErrorEntrante): ErrorPreparado | null {
   const ruta = normalizarRuta(e.ruta || "/");
   const mensaje = tacharDatos(mensajeBruto).slice(0, MAX_MENSAJE);
   return {
-    firma: `${e.origen}|${ruta}|${mensajeParaFirma(mensajeBruto)}`,
+    firma: e.clave?.trim()
+      ? `${e.origen}|${ruta}|${tacharDatos(e.clave).replace(/\s+/g, " ").trim().slice(0, MAX_MENSAJE)}`
+      : `${e.origen}|${ruta}|${mensajeParaFirma(mensajeBruto)}`,
     origen: e.origen,
     mensaje,
     ruta,

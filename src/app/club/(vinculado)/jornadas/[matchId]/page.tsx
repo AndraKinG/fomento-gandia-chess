@@ -217,18 +217,22 @@ export default async function JornadaPage({
       .filter((r): r is number => r !== undefined),
     boards.length
   );
+  // El acta ya está cargada para la tabla de abajo: aquí solo se suma.
+  const actaMarcador = calcularMarcador(
+    filasActa
+      .filter((f) => f.resultado !== null)
+      .map((f) => Number(f.resultado)),
+    filasActa.length
+  );
   const marcador = marcadorPreferido({
     boardsMarcador,
-    // El acta ya está cargada para la tabla de abajo: aquí solo se suma.
-    actaMarcador: calcularMarcador(
-      filasActa
-        .filter((f) => f.resultado !== null)
-        .map((f) => Number(f.resultado)),
-      filasActa.length
-    ),
+    actaMarcador,
     marcadorPropio: match.marcador_propio,
     marcadorRival: match.marcador_rival,
   });
+  // "Parcial, X de Y" con la cuenta de la fuente que se enseña: un acta a medias sin
+  // convocatoria decía "0 de 0 tableros".
+  const marcadorDeLaFuente = marcador?.fuente === "acta" ? actaMarcador : boardsMarcador;
 
   const fecha = formatearFechaMadrid(match.fecha_hora, {
     day: "2-digit",
@@ -293,7 +297,7 @@ export default async function JornadaPage({
             {match.es_local ? "En casa" : "Fuera"}
             {match.sede ? ` · ${match.sede}` : ""}
             {marcador?.parcial
-              ? ` · Parcial, ${boardsMarcador.completos} de ${boardsMarcador.total} tableros`
+              ? ` · Parcial, ${marcadorDeLaFuente.completos} de ${marcadorDeLaFuente.total} tableros`
               : ""}
           </p>
         </Tarjeta>

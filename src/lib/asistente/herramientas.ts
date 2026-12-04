@@ -2,6 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { filtroBusqueda, marcadorDesdeBlancas } from "@/lib/partidas/buscar";
 import { alcanza, type Rango } from "./rangos";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import { calcularMarcador, marcadorPreferido, type MarcadorPreferidoResultado } from "@/lib/marcador";
+import { formatearFechaMadrid } from "@/lib/fecha-madrid";
+import { normalizaNombre } from "@/lib/import/facv-calendario";
 
 /**
  * Lo que el asistente puede consultar de la base.
@@ -85,7 +88,7 @@ export const HERRAMIENTAS: Herramienta[] = [
     name: "calendario_interclubs",
     rango: "jugador",
     description:
-      "Jornadas del Interclubs de los equipos del club en la temporada en curso: ronda, rival, si se juega en casa, fecha y marcador si ya se jugó. Úsalo para la próxima jornada, el calendario o cómo fue un encuentro.",
+      "Jornadas del Interclubs de los equipos del club en la temporada en curso, en dos listas: 'proximas' (de la más cercana a la más lejana) y 'jugadas' (de la más reciente a la más antigua). Cada una con equipo, ronda, rival, si se juega en casa, fecha y hora (ya en hora de Madrid), estado y marcador. El marcador va SIEMPRE con el resultado del club primero ('4½ – 3½' = el club hizo 4½); si 'marcadorIncompleto' es true, faltan tableros por anotar y hay que decirlo. Úsalo para la próxima jornada, el calendario o cómo fue un encuentro.",
     parameters: {
       type: "object",
       properties: {
@@ -93,7 +96,11 @@ export const HERRAMIENTAS: Herramienta[] = [
           type: "boolean",
           description: "true para devolver solo las que aún no se han jugado.",
         },
-        limite: { type: "number", description: "Cuántas jornadas como máximo. Por defecto 6; sube hasta 15 solo si te piden el calendario entero." },
+        equipo: {
+          type: "string",
+          description: "Solo las de un equipo: su letra ('A', 'B', 'C') o su nombre. Sin esto, las de todos.",
+        },
+        limite: { type: "number", description: "Cuántas jornadas como máximo en cada lista. Por defecto 6; sube hasta 15 solo si te piden el calendario entero." },
       },
     },
   },
@@ -157,6 +164,119 @@ export function declaracionesPara(rango: Rango): Declaracion[] {
 }
 
 /** Nombre de la temporada activa y su id, que hace falta para casi todo. */
+/**
+ * Las jornadas en dos listas, en el orden en que se cuentan (Interclubs 2027, punto 15):
+ * las próximas de la más cercana a la más lejana y las ya empezadas de la MÁS RECIENTE
+ * a la más antigua. Antes salían todas por fecha con un límite de 6, y a "¿cómo quedó
+ * el B el sábado?" el asistente solo tenía las seis primeras de la temporada.
+ *
+ * Una jornada sin fecha no se puede colocar: va con las próximas, al final.
+ */
+export function repartirJornadas<T extends { fechaHora: string | null }>(
+  jornadas: T[],
+  ahora: Date
+): { proximas: T[]; pasadas: T[] } {
+  const instante = (j: T) => (j.fechaHora ? new Date(j.fechaHora).getTime() : Number.POSITIVE_INFINITY);
+  const ya = ahora.getTime();
+  const proximas = jornadas.filter((j) => instante(j) >= ya).sort((a, b) => instante(a) - instante(b));
+  const pasadas = jornadas.filter((j) => instante(j) < ya).sort((a, b) => instante(b) - instante(a));
+  return { proximas, pasadas };
+}
+
+/** "A", "B" o "C" del nombre de un equipo; el que no lleva letra es el A. */
+function letraDeEquipo(nombre: string): "a" | "b" | "c" {
+  const n = normalizaNombre(nombre);
+  if (n.endsWith(" b")) return "b";
+  if (n.endsWith(" c")) return "c";
+  return "a";
+}
+
+/**
+ * Los equipos que encajan con lo que pide el socio: por la letra ("B", "equipo b",
+ * "Fomento de Gandia C") o, si no acaba en letra suelta, por el nombre. El A no lleva
+ * letra en su nombre (es el del club a secas), por eso la letra se mira aparte.
+ */
+export function equiposQueCoinciden<T extends { nombre: string }>(equipos: T[], texto: string): T[] {
+  const t = normalizaNombre(texto);
+  if (!t) return equipos;
+  const letra = /(?:^|\s)([abc])$/.exec(t)?.[1];
+  if (letra) return equipos.filter((e) => letraDeEquipo(e.nombre) === letra);
+  return equipos.filter((e) => normalizaNombre(e.nombre).includes(t));
+}
+
+/** Fecha y hora por separado, en hora de Madrid: "sábado, 9 de enero de 2027" y "17:00". */
+export function textoFechaMadrid(fechaHora: string | null): { fecha: string | null; hora: string | null } {
+  if (!fechaHora || Number.isNaN(new Date(fechaHora).getTime())) return { fecha: null, hora: null };
+  return {
+    fecha: formatearFechaMadrid(fechaHora, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+    hora: formatearFechaMadrid(fechaHora, { hour: "2-digit", minute: "2-digit" }),
+  };
+}
+
+type JornadaLeida = {
+  id: string;
+  marcador_propio: number | null;
+  marcador_rival: number | null;
+};
+
+/**
+ * El marcador de cada jornada con la MISMA precedencia que las pantallas
+ * (`marcadorPreferido`): tableros del capitán completos, acta completa, y si no lo que
+ * haya marcado como parcial. Mismas consultas que `/club/equipos/[id]`, con el cliente
+ * de la sesión. Si una de ellas falla, esa fuente se da por vacía y responde la
+ * siguiente: el asistente solo lee.
+ */
+async function marcadoresDeJornadas(
+  supabase: Cliente,
+  jornadas: JornadaLeida[]
+): Promise<Map<string, MarcadorPreferidoResultado | null>> {
+  const ids = jornadas.map((j) => j.id);
+  const resultado = new Map<string, MarcadorPreferidoResultado | null>();
+  if (ids.length === 0) return resultado;
+
+  const [{ data: convocatorias }, { data: filasActa }] = await Promise.all([
+    supabase.from("lineups").select("match_id, lineup_boards(id)").eq("estado", "publicada").in("match_id", ids),
+    supabase.from("match_boards").select("match_id, resultado").in("match_id", ids),
+  ]);
+  const tablerosPorJornada = new Map<string, string[]>(
+    (convocatorias ?? []).map((l) => [
+      l.match_id as string,
+      ((l.lineup_boards ?? []) as unknown as { id: string }[]).map((b) => b.id),
+    ])
+  );
+  const idsTablero = [...tablerosPorJornada.values()].flat();
+  const { data: resultadosTablero } = idsTablero.length > 0
+    ? await supabase.from("board_results").select("lineup_board_id, resultado").in("lineup_board_id", idsTablero)
+    : { data: [] };
+  const resultadoPorTablero = new Map(
+    (resultadosTablero ?? []).map((r) => [r.lineup_board_id as string, Number(r.resultado)])
+  );
+
+  for (const j of jornadas) {
+    const tableros = tablerosPorJornada.get(j.id) ?? [];
+    const acta = (filasActa ?? []).filter((f) => f.match_id === j.id);
+    resultado.set(
+      j.id,
+      marcadorPreferido({
+        boardsMarcador:
+          tableros.length > 0
+            ? calcularMarcador(
+                tableros.map((id) => resultadoPorTablero.get(id)).filter((r): r is number => r !== undefined),
+                tableros.length
+              )
+            : null,
+        actaMarcador: calcularMarcador(
+          acta.filter((f) => f.resultado !== null).map((f) => Number(f.resultado)),
+          acta.length
+        ),
+        marcadorPropio: j.marcador_propio,
+        marcadorRival: j.marcador_rival,
+      })
+    );
+  }
+  return resultado;
+}
+
 async function temporadaActiva(supabase: Cliente) {
   const { data } = await supabase
     .from("seasons")
@@ -267,38 +387,59 @@ export async function ejecutar(
     case "calendario_interclubs": {
       const season = await temporadaActiva(supabase);
       if (!season) return { error: "No hay ninguna temporada activa." };
-      const { data: equipos } = await supabase
+      const { data: todos } = await supabase
         .from("teams")
         .select("id, nombre")
         .eq("season_id", season.id);
-      const ids = (equipos ?? []).map((e) => e.id);
-      if (ids.length === 0) return { temporada: season.nombre, jornadas: [] };
-      const porEquipo = new Map((equipos ?? []).map((e) => [e.id, e.nombre]));
-
-      let consulta = supabase
-        .from("matches")
-        .select("team_id, ronda, rival, es_local, fecha_hora, marcador_propio, marcador_rival")
-        .in("team_id", ids)
-        .order("fecha_hora")
-        .limit(limite(args));
-      if (args.solo_proximas === true) {
-        consulta = consulta.gte("fecha_hora", new Date().toISOString());
+      const buscado = typeof args.equipo === "string" ? args.equipo.trim() : "";
+      const equipos = buscado ? equiposQueCoinciden(todos ?? [], buscado) : (todos ?? []);
+      if (buscado && equipos.length === 0) {
+        return {
+          error: `No hay ningún equipo que encaje con "${buscado}" esta temporada.`,
+          equipos: (todos ?? []).map((e) => e.nombre),
+        };
       }
-      const { data, error } = await consulta;
+      const ids = equipos.map((e) => e.id);
+      if (ids.length === 0) return { temporada: season.nombre, proximas: [], jugadas: [] };
+      const porEquipo = new Map(equipos.map((e) => [e.id, e.nombre]));
+
+      // Se traen TODAS las de la temporada (tres equipos por once rondas, como mucho
+      // unas 35 filas) y se ordenan y cortan aquí: el orden de las jugadas es al revés
+      // que el de las próximas, y eso no cabe en un solo `order` de la consulta.
+      const { data, error } = await supabase
+        .from("matches")
+        .select("id, team_id, ronda, rival, es_local, fecha_hora, estado, marcador_propio, marcador_rival")
+        .in("team_id", ids);
       if (error) return { error: "No se ha podido leer el calendario." };
-      return {
-        temporada: season.nombre,
-        jornadas: (data ?? []).map((j) => ({
+
+      const ahora = new Date();
+      const n = limite(args);
+      const { proximas, pasadas } = repartirJornadas(
+        (data ?? []).map((j) => ({ ...j, fechaHora: j.fecha_hora as string | null })),
+        ahora
+      );
+      const proximasCortadas = proximas.slice(0, n);
+      const pasadasCortadas = args.solo_proximas === true ? [] : pasadas.slice(0, n);
+      const marcadores = await marcadoresDeJornadas(supabase, [...proximasCortadas, ...pasadasCortadas]);
+
+      const paraLeer = (j: (typeof proximas)[number], yaEmpezada: boolean) => {
+        const marcador = marcadores.get(j.id) ?? null;
+        return {
           equipo: porEquipo.get(j.team_id) ?? "—",
           ronda: j.ronda,
           rival: j.rival,
           donde: j.es_local ? "en casa" : "fuera",
-          fecha: j.fecha_hora,
-          marcador:
-            j.marcador_propio === null || j.marcador_rival === null
-              ? null
-              : `${j.marcador_propio}-${j.marcador_rival}`,
-        })),
+          ...textoFechaMadrid(j.fechaHora),
+          estado:
+            j.estado === "jugado" ? "jugada" : yaEmpezada ? "jugada, sin resultado todavía" : "por jugar",
+          marcador: marcador?.texto ?? null,
+          ...(marcador?.parcial ? { marcadorIncompleto: true } : {}),
+        };
+      };
+      return {
+        temporada: season.nombre,
+        proximas: proximasCortadas.map((j) => paraLeer(j, false)),
+        ...(args.solo_proximas === true ? {} : { jugadas: pasadasCortadas.map((j) => paraLeer(j, true)) }),
       };
     }
 

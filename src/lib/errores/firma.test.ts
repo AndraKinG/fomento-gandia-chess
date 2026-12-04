@@ -161,6 +161,18 @@ describe("prepararError", () => {
     expect(a?.mensaje).toBe("Partida 12 rota");
   });
 
+  it("con `clave`, la firma sale de la clave y no del mensaje", () => {
+    // Avisos de datos (no excepciones) que deben ser UNA fila por cosa aunque el
+    // mensaje cambie: p. ej. una discrepancia de marcador por jornada.
+    const base = { origen: "servidor" as const, ruta: "/club/jornadas/[id]", clave: "Interclubs | R3 | abc" };
+    const a = prepararError({ ...base, mensaje: "capitán 4½, FACV 4" });
+    const b = prepararError({ ...base, mensaje: "capitán 5, FACV 4" });
+    expect(a?.firma).toBe(b?.firma);
+    // La clave va tal cual (sin cambiar sus números por <n>): es la que distingue.
+    expect(a?.firma).toBe("servidor|/club/jornadas/[id]|Interclubs | R3 | abc");
+    expect(a?.mensaje).toBe("capitán 4½, FACV 4");
+  });
+
   it("el mismo fallo en el servidor y en el navegador son dos filas", () => {
     const base = { mensaje: "boom", ruta: "/club" };
     expect(prepararError({ ...base, origen: "servidor" })?.firma).not.toBe(

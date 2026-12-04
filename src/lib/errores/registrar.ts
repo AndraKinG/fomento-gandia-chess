@@ -56,6 +56,38 @@ export async function registrarError(e: ErrorEntrante): Promise<Resultado> {
   }
 }
 
+/**
+ * Como `registrarError`, pero si ya hay una fila con esa firma —ABIERTA O RESUELTA— no
+ * hace nada: ni suma, ni reabre, ni avisa.
+ *
+ * PARA AVISOS DE DATOS QUE SE VEN EN CADA SINCRONIZACIÓN, como la discrepancia entre el
+ * marcador del capitán y el de la FACV: la sync pasa por todas las jornadas de la
+ * temporada cada semana, y con `registrarError` marcar la fila como resuelta ("ya lo he
+ * mirado") la reabría —y volvía a avisar— en la pasada siguiente, toda la temporada,
+ * aunque no haya nada que arreglar (el capitán tenía razón y la FACV no lo cambia). Lleva
+ * una `clave` estable para que "ya existe" signifique "esta misma cosa".
+ *
+ * Si la consulta previa falla, se registra igual: mejor un aviso de más que ninguno.
+ */
+export async function registrarErrorUnaVez(e: ErrorEntrante): Promise<Resultado> {
+  const preparado = prepararError(e);
+  if (!preparado) return "ruido";
+  try {
+    const yaEsta = await conTiempoMaximo(async () => {
+      const { data, error } = await createAdminClient()
+        .from("errores")
+        .select("id")
+        .eq("firma", preparado.firma)
+        .maybeSingle();
+      return !error && !!data;
+    });
+    if (yaEsta) return "repetido";
+  } catch {
+    // Sin respuesta: se intenta registrar igual.
+  }
+  return registrarError(e);
+}
+
 async function conTiempoMaximo<T>(tarea: () => Promise<T>): Promise<T> {
   let reloj: ReturnType<typeof setTimeout> | undefined;
   const limite = new Promise<never>((_, rechazar) => {

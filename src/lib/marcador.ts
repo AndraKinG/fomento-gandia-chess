@@ -70,6 +70,11 @@ export type MarcadorPreferidoResultado = {
   fuente: "tableros" | "acta" | "facv";
 };
 
+/** Tiene algún resultado y todos los tableros anotados. */
+function estaCompleto(m: Marcador | null | undefined): boolean {
+  return !!m && m.completos > 0 && m.completos >= m.total;
+}
+
 /**
  * Revisión final 1C, item 3: precedencia ÚNICA del marcador de una jornada,
  * compartida por `/club/equipos/[id]` (lista de jornadas) y `/club/jornadas/[matchId]`
@@ -79,10 +84,10 @@ export type MarcadorPreferidoResultado = {
  * pudiendo mostrar un marcador desactualizado si el capitán ya había
  * corregido algo por tablero).
  *
- * Regla ("boards del capitán primero"): en cuanto haya AL MENOS un resultado
- * por tablero anotado (aunque la convocatoria no esté completa todavía), ese
- * es el marcador que se muestra — es el dato más fino y más actual, y
- * `decidirEncuentro` (facv-resultados-apply.ts) ya nunca pisa estos datos.
+ * Regla de 1C ("boards del capitán primero", corregida en 2027, ver abajo): en
+ * cuanto hubiera AL MENOS un resultado por tablero anotado, ese era el marcador
+ * que se mostraba — es el dato más fino y más actual, y `decidirEncuentro`
+ * (facv-resultados-apply.ts) nunca pisa estos datos.
  * EL ACTA OFICIAL SE METIÓ EN MEDIO (2026-08-06), entre los tableros del capitán y el
  * marcador global de la FACV. Dos razones:
  *
@@ -94,8 +99,19 @@ export type MarcadorPreferidoResultado = {
  *   dos fuentes y en la lista aparece sin marcador. Con el acta eso no puede pasar:
  *   existe para toda jornada jugada.
  *
- * Los tableros del capitán SIGUEN mandando: es lo que él ha anotado en vivo y puede ir
- * por delante de lo que publique la federación.
+ * Los tableros del capitán SIGUEN mandando CUANDO ESTÁN COMPLETOS: es lo que él ha
+ * anotado en vivo y puede ir por delante de lo que publique la federación.
+ *
+ * INTERCLUBS 2027 (punto 11): A MEDIAS YA NO MANDAN SOBRE UN ACTA COMPLETA. Un capitán
+ * que anota dos tableros y se olvida del resto dejaba la jornada en "1½ – ½" para
+ * siempre aunque la FACV tuviera el acta entera. Orden ahora:
+ *   1. tableros del capitán completos;
+ *   2. acta oficial completa;
+ *   3. lo que haya (tableros a medias, acta a medias, marcador global), y lo que va a
+ *      medias sale con `parcial: true`.
+ * El marcador global de la FACV sigue el último: solo existe cuando el capitán no había
+ * anotado nada al sincronizar, y desde 2027 solo se guarda si la jornada ya pasó y suma
+ * los tableros del equipo (`marcadorFACVCuenta` en facv-resultados-apply.ts).
  */
 export function marcadorPreferido({
   boardsMarcador,
@@ -103,6 +119,16 @@ export function marcadorPreferido({
   marcadorPropio,
   marcadorRival,
 }: MarcadorPreferidoInput): MarcadorPreferidoResultado | null {
+  // 1. Los tableros del capitán COMPLETOS mandan siempre, coincidan o no con la FACV
+  //    (si no coinciden, la sync de resultados lo apunta en Admin → Errores).
+  if (boardsMarcador && estaCompleto(boardsMarcador)) {
+    return { texto: boardsMarcador.texto, parcial: false, fuente: "tableros" };
+  }
+  // 2. A medias (o sin anotar), manda el acta oficial si está completa.
+  if (actaMarcador && estaCompleto(actaMarcador)) {
+    return { texto: actaMarcador.texto, parcial: false, fuente: "acta" };
+  }
+  // 3. Ninguna completa: lo que haya, en el orden de siempre y marcado como parcial.
   if (boardsMarcador && boardsMarcador.completos > 0) {
     return {
       texto: boardsMarcador.texto,

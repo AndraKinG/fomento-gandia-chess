@@ -7,6 +7,8 @@ import {
   parseResultadosFACV,
 } from "@/lib/import/facv-resultados";
 import { calcularMarcador, formatearPunto } from "@/lib/marcador";
+import { formatearFechaMadrid } from "@/lib/fecha-madrid";
+import { registrarErrorUnaVez } from "@/lib/errores/registrar";
 import {
   esUrlDeChessResults,
   fetchConLimite,
@@ -64,6 +66,73 @@ export type DecisionEncuentro =
       discrepancia: { nuestro: number; rival: number } | null;
     };
 
+/** Por qué un marcador de la FACV no cuenta (ver `marcadorFACVCuenta`). */
+export type MotivoMarcadorFACV = "futura" | "sin-fecha" | "no-suma";
+
+/**
+ * ¿Vale el marcador que da la FACV para esta jornada? (Interclubs 2027, punto 12.)
+ *
+ * Solo si la jornada YA HA EMPEZADO (`fecha_hora` anterior a ahora) y el marcador SUMA
+ * LOS TABLEROS DEL EQUIPO (4½ + 3½ = 8). Antes valía cualquier "X - Y": un "0 - 0" en
+ * una jornada por jugar se guardaba como marcador y la jornada pasaba a "jugado" —y a
+ * una jugada ya no se le puede publicar convocatoria—. Sin fecha no se puede saber si
+ * ya pasó, así que tampoco cuenta.
+ *
+ * PURA: `ahora` se pasa para poder probarla.
+ */
+export function marcadorFACVCuenta(e: {
+  marcadorLocal: number;
+  marcadorVisitante: number;
+  fechaHora: string | null;
+  numTableros: number;
+  ahora: Date;
+}): { cuenta: true } | { cuenta: false; motivo: MotivoMarcadorFACV } {
+  if (!e.fechaHora) return { cuenta: false, motivo: "sin-fecha" };
+  const inicio = new Date(e.fechaHora).getTime();
+  if (Number.isNaN(inicio)) return { cuenta: false, motivo: "sin-fecha" };
+  if (inicio >= e.ahora.getTime()) return { cuenta: false, motivo: "futura" };
+  if (Math.abs(e.marcadorLocal + e.marcadorVisitante - e.numTableros) > 1e-9) {
+    return { cuenta: false, motivo: "no-suma" };
+  }
+  return { cuenta: true };
+}
+
+/** La jornada tal como se nombra en la discrepancia de marcadores. */
+export type JornadaDiscrepancia = {
+  matchId: string;
+  equipo: string;
+  ronda: number;
+  rival: string;
+  fechaHora: string | null;
+};
+
+/**
+ * Lo que se lee en Admin → Errores cuando los tableros COMPLETOS del capitán no suman
+ * lo mismo que el marcador de la FACV. Medios con "½" y la fecha en hora de Madrid.
+ */
+export function mensajeDiscrepancia(
+  j: JornadaDiscrepancia,
+  capitan: { nuestro: number; rival: number },
+  facv: { nuestro: number; rival: number }
+): string {
+  const fecha = formatearFechaMadrid(j.fechaHora, { day: "2-digit", month: "2-digit", year: "numeric" });
+  return (
+    `Interclubs: el marcador del capitán (${formatearPunto(capitan.nuestro)} – ${formatearPunto(capitan.rival)}) ` +
+    `no coincide con el de la FACV (${formatearPunto(facv.nuestro)} – ${formatearPunto(facv.rival)}) en ` +
+    `${j.equipo}, ronda ${j.ronda} contra ${j.rival} (${fecha}). Se queda el del capitán.`
+  );
+}
+
+/**
+ * La firma de esa discrepancia: UNA POR JORNADA (lleva el id del encuentro) y sin los
+ * marcadores, para que si el capitán corrige un tablero y sigue sin cuadrar no sea un
+ * fallo nuevo. Se registra con `registrarErrorUnaVez`: las sincronizaciones siguientes
+ * no suman ni vuelven a avisar, aunque se haya marcado como resuelta.
+ */
+export function claveDiscrepancia(j: JornadaDiscrepancia): string {
+  return `Interclubs: marcador del capitán distinto del de la FACV | ${j.equipo} R${j.ronda} | ${j.matchId}`;
+}
+
 /**
  * Decisión PURA (sin I/O) de qué hacer con un encuentro al sincronizar
  * resultados FACV: si el capitán ya anotó resultados por tablero, ESOS
@@ -119,7 +188,9 @@ export function decidirEncuentro(entrada: EntradaDecisionEncuentro): DecisionEnc
  * clasificación FACV (Task 8, Fase 1C — cron de viernes). Descarga la MISMA
  * página del calendario que la sync de jornadas (T5-1B) y:
  *
- *  1. Marcadores: para cada encuentro YA JUGADO en FACV, si el equipo NO
+ *  1. Marcadores: para cada encuentro YA JUGADO en FACV (desde 2027: con la fecha ya
+ *     pasada y un marcador que suma los tableros del equipo, `marcadorFACVCuenta`;
+ *     si no, se ignora y la jornada sigue pendiente), si el equipo NO
  *     tiene resultados por tablero anotados por el capitán, rellena
  *     `matches.marcador_propio/marcador_rival` (orientados por `es_local`) y
  *     marca `estado = 'jugado'`. Solo completa marcadores VACÍOS: un re-sync
@@ -128,7 +199,8 @@ export function decidirEncuentro(entrada: EntradaDecisionEncuentro): DecisionEnc
  *     siempre — la sync no los toca — pero, si están completos, compara el
  *     marcador que resulta de sumarlos contra el marcador oficial de FACV: si
  *     no coinciden, se añade una discrepancia al resultado (aviso, no error:
- *     el dato del capitán es el que se queda).
+ *     el dato del capitán es el que se queda) y se apunta UNA VEZ por jornada en
+ *     Admin → Errores (`registrarErrorUnaVez`, firma `claveDiscrepancia`).
  *  2. Clasificación: por cada uno de los 3 grupos del club, sigue el enlace
  *     "Clasificación" (chess-results, art=46, sin `&rd=`) que la propia
  *     página del calendario enlaza junto al grupo, y REEMPLAZA por completo
@@ -159,14 +231,18 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     if (!season) return { ...vacio, error: "No hay ninguna temporada activa" };
 
     const { data: equipos } = await admin
-      .from("teams").select("id, nombre").eq("season_id", season.id);
+      .from("teams").select("id, nombre, num_tableros").eq("season_id", season.id);
     if (!equipos || equipos.length === 0) {
       return { ...vacio, error: "No hay equipos dados de alta en la temporada activa" };
     }
 
-    const equipoIdPorSufijo = new Map<Sufijo, { id: string; nombre: string }>();
+    const equipoIdPorSufijo = new Map<Sufijo, { id: string; nombre: string; numTableros: number }>();
     for (const eq of equipos) {
-      equipoIdPorSufijo.set(sufijoEquipo(eq.nombre), { id: eq.id, nombre: eq.nombre });
+      equipoIdPorSufijo.set(sufijoEquipo(eq.nombre), {
+        id: eq.id,
+        nombre: eq.nombre,
+        numTableros: eq.num_tableros as number,
+      });
     }
     const equipoA = equipos.find((e) => sufijoEquipo(e.nombre) === "A");
     const nombreBase = equipoA?.nombre ?? equipos[0].nombre.replace(/ [BC]$/i, "");
@@ -187,7 +263,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     const idsEquipos = equipos.map((e) => e.id);
     const { data: existentes } = await admin
       .from("matches")
-      .select("id, team_id, ronda, estado, es_local, marcador_propio, marcador_rival")
+      .select("id, team_id, ronda, estado, es_local, fecha_hora, marcador_propio, marcador_rival")
       .in("team_id", idsEquipos);
     const existentePorClave = new Map(
       (existentes ?? []).map((m) => [`${m.team_id}/${m.ronda}`, m])
@@ -230,6 +306,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
     // también necesita avisar cuando marca un encuentro 'jugado' sin poder
     // escribir el marcador (boards incompletos, ver `decidirEncuentro`).
     const avisos: string[] = [];
+    const ahora = new Date();
 
     for (const r of resultados) {
       if (r.marcadorLocal === null || r.marcadorVisitante === null) continue; // sin jugar todavía
@@ -245,6 +322,34 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
       const existente = existentePorClave.get(`${equipo.id}/${r.ronda}`);
       if (!existente) {
         omitidos++; // sin jornada creada todavía (sincroniza antes el calendario)
+        continue;
+      }
+
+      const rival = nombreEquipoFila === r.local ? r.visitante : r.local;
+
+      // Punto 12: el marcador de una jornada que no ha llegado, o que no suma los
+      // tableros del equipo, NO cuenta: ni se guarda ni pasa la jornada a "jugado".
+      const valido = marcadorFACVCuenta({
+        marcadorLocal: r.marcadorLocal,
+        marcadorVisitante: r.marcadorVisitante,
+        fechaHora: existente.fecha_hora as string | null,
+        numTableros: equipo.numTableros,
+        ahora,
+      });
+      if (!valido.cuenta) {
+        // La futura es lo normal (la FACV puede poner "0 - 0" antes de jugarse): en
+        // silencio, como las que llevan "-". Las otras dos se cuentan en el resumen.
+        if (valido.motivo === "no-suma") {
+          avisos.push(
+            `${equipo.nombre} ronda ${r.ronda} (vs ${rival}): la FACV da ${formatearPunto(r.marcadorLocal)} – ` +
+              `${formatearPunto(r.marcadorVisitante)}, que no suma los ${equipo.numTableros} tableros del equipo; se ignora`
+          );
+        } else if (valido.motivo === "sin-fecha") {
+          avisos.push(
+            `${equipo.nombre} ronda ${r.ronda} (vs ${rival}): la jornada no tiene fecha y no se puede saber si ya se ` +
+              `jugó; se ignora el marcador de la FACV hasta que la tenga`
+          );
+        }
         continue;
       }
 
@@ -267,8 +372,26 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
 
       if (!decision.escribir) {
         if (decision.discrepancia) {
+          const jornada: JornadaDiscrepancia = {
+            matchId: existente.id as string,
+            equipo: equipo.nombre,
+            ronda: r.ronda,
+            rival,
+            fechaHora: existente.fecha_hora as string | null,
+          };
+          // Una fila y un aviso por jornada, aunque la sync pase por ella cada semana
+          // (ver `claveDiscrepancia`). Nunca lanza.
+          await registrarErrorUnaVez({
+            origen: "servidor",
+            ruta: "/club/jornadas/[id]",
+            mensaje: mensajeDiscrepancia(jornada, decision.discrepancia, {
+              nuestro: marcadorPropioFACV,
+              rival: marcadorRivalFACV,
+            }),
+            clave: claveDiscrepancia(jornada),
+          });
           discrepancias.push(
-            `${equipo.nombre} ronda ${r.ronda} (vs ${nombreEquipoFila === r.local ? r.visitante : r.local}): ` +
+            `${equipo.nombre} ronda ${r.ronda} (vs ${rival}): ` +
               `el capitán registró ${formatearPunto(decision.discrepancia.nuestro)}–${formatearPunto(decision.discrepancia.rival)}, ` +
               `FACV registra ${formatearPunto(marcadorPropioFACV)}–${formatearPunto(marcadorRivalFACV)} — ` +
               `se mantiene el resultado por tablero, revisa la discrepancia`
@@ -289,7 +412,7 @@ export async function sincronizarResultadosFACVCore(): Promise<ResultadoSyncResu
             );
           } else {
             avisos.push(
-              `${equipo.nombre} ronda ${r.ronda} (vs ${nombreEquipoFila === r.local ? r.visitante : r.local}): ` +
+              `${equipo.nombre} ronda ${r.ronda} (vs ${rival}): ` +
                 `FACV confirma el resultado (${formatearPunto(marcadorPropioFACV)}–${formatearPunto(marcadorRivalFACV)}) pero el capitán ` +
                 `solo anotó ${resultadosTablero.length}/${idsTableroDeEsteMatch.length} tableros; se marca la jornada como jugada sin ` +
                 `tocar el marcador — completa los resultados que faltan`

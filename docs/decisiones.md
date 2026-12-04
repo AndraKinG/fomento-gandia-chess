@@ -211,6 +211,9 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 ## Marcadores
 
 - **Marcadores**: los resultados por tablero del capitán SIEMPRE prevalecen sobre el marcador FACV (`marcadorPreferido` en `src/lib/marcador.ts`).
+  - **Corregido en Interclubs 2027 (punto 11)**: prevalecen cuando están COMPLETOS. Orden de `marcadorPreferido`: tableros del capitán completos → acta oficial completa → lo que haya (tableros a medias, acta a medias, marcador global de la FACV), con lo que va a medias marcado como parcial. Antes un capitán que anotaba dos tableros y se olvidaba del resto dejaba "1½ – ½" para siempre aunque el acta estuviera entera.
+  - **Si los tableros completos del capitán no cuadran con la FACV**, la sync de resultados lo apunta en Admin → Errores UNA VEZ por jornada (`registrarErrorUnaVez` con `clave`, firma por id de la jornada): si la fila ya existe, abierta o resuelta, no suma ni vuelve a avisar — si no, cada sync semanal la reabría aunque el capitán tuviera razón.
+  - **El marcador de la FACV solo cuenta** si la jornada ya empezó (`fecha_hora` pasada) y suma los tableros del equipo (`marcadorFACVCuenta`); si no, ni se guarda ni pasa la jornada a "jugado". Antes un "0 - 0" en una jornada futura la daba por jugada.
 
 ## Permisos en 3 capas
 
