@@ -3,7 +3,24 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { sesionVerificada } from "@/lib/auth/sesion";
+import { avisar } from "@/lib/avisos/enviar";
+import { destinatariosJunta } from "@/lib/avisos/junta";
+import { nombreVisible } from "@/lib/club/nombre-socio";
+import {
+  avisoPropuesta,
+  avisoRechazo,
+  destinatariosRechazo,
+  esDesenlace,
+  esValor,
+  propuestasPendientes,
+  quePuede,
+  valorDesde,
+  type Desenlace,
+  type ParaDecidir,
+  type Valor,
+} from "@/lib/torneos/resultado-jugadores";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
 import {
   calendarioLiguilla,
@@ -303,7 +320,17 @@ export async function ponerHoraDeRonda(
   return {};
 }
 
-/** Anota (o corrige) el resultado de una partida. */
+/**
+ * Anota (o corrige) el resultado de una partida. Es la palabra de la junta.
+ *
+ * DEJA FIRMA "junta" CON EL NOMBRE DE QUIEN LO PONE (migración 0057): un resultado
+ * puesto por la junta, aunque sea en su propia mesa, tiene que verse como tal. Por eso
+ * escribe con la clave de servicio: el trigger de la 0057 solo deja tocar la firma al
+ * `service_role`, y la comprobación de que eres de la junta se hace aquí arriba.
+ *
+ * Al poner resultado, el trigger borra la propuesta pendiente; al QUITARLO se borra
+ * también la firma, porque una firma sin resultado no avala nada.
+ */
 export async function anotarResultado(
   tournamentId: string,
   pairingId: string,
@@ -311,15 +338,389 @@ export async function anotarResultado(
 ): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
+  // Lo que llega del navegador no es de fiar: con la clave de servicio no hay RLS que
+  // frene, y el CHECK de la base contestaría con un error de Postgres ilegible.
+  if (resultado !== null && !esValor(resultado)) return { error: "Ese resultado no vale." };
 
-  const supabase = await createServerSupabase();
-  const { error } = await supabase
+  const db = createAdminClient();
+  // EL EMPAREJAMIENTO TIENE QUE SER DE ESTE TORNEO. Antes bastaba el id suelto porque
+  // escribía con la sesión del socio; con la clave de servicio, un id de otro torneo
+  // (o de uno de ChessPairings, que es de solo lectura) se escribiría sin preguntar.
+  const { data: par, error: errorLeer } = await db
     .from("club_pairings")
-    .update({ resultado })
-    .eq("id", pairingId);
+    .select("id, club_rounds!inner(tournament_id, club_tournaments!inner(organizado_en))")
+    .eq("id", pairingId)
+    .maybeSingle();
+  if (errorLeer) return { error: errorLeer.message };
+  const ronda = par?.club_rounds as unknown as
+    | { tournament_id: string; club_tournaments: { organizado_en: string } }
+    | null
+    | undefined;
+  if (!par || !ronda || ronda.tournament_id !== tournamentId) {
+    return { error: "Ese emparejamiento no es de este torneo." };
+  }
+  if (ronda.club_tournaments.organizado_en !== "app") {
+    return { error: "Este torneo se lleva en ChessPairings." };
+  }
+
+  const cambios =
+    resultado === null
+      ? { resultado: null, firma: null, firmado_por: null, firmado_en: null }
+      : {
+          resultado,
+          firma: "junta",
+          firmado_por: sesion.playerId ?? null,
+          firmado_en: new Date().toISOString(),
+        };
+  const { error } = await db.from("club_pairings").update(cambios).eq("id", pairingId);
   if (error) return { error: error.message };
 
+  // La pantalla de los dos jugadores se rehace sola: si uno estaba esperando a que el
+  // otro confirmara, ve en el acto que la junta ya lo ha resuelto.
+  await difundirTorneo(tournamentId);
   refrescar(tournamentId);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// LOS JUGADORES APUNTAN SU RESULTADO (spec 2026-12-04).
+//
+// Uno propone, el otro confirma o rechaza; si el rival no usa la app, vale la palabra
+// del que la usa. Las reglas (quién puede qué, la traducción Gané/Tablas/Perdí y los
+// textos) viven en `src/lib/torneos/resultado-jugadores.ts`, que es puro y lo usa
+// también la pantalla. Aquí solo se lee, se le pregunta y se escribe.
+//
+// TODA ESCRITURA ES CONDICIONADA: la condición del UPDATE repite lo que se comprobó al
+// leer (sigue sin resultado, la propuesta sigue siendo la que era). Si entre medias el
+// rival tocó algo, la escritura no encuentra fila y se dice "esto ha cambiado", en vez
+// de pisar lo que el otro acaba de hacer. Leer y luego escribir a ciegas dejaba ese
+// hueco abierto justo cuando más se usa: los dos jugadores, uno frente al otro, tocando
+// a la vez.
+//
+// NADA DE ESTO SE EXPORTA salvo las tres acciones: en un fichero "use server" todo lo
+// exportado lo puede llamar cualquiera desde el navegador.
+// ---------------------------------------------------------------------------
+
+const HA_CAMBIADO = "Esto ha cambiado mientras tanto, mira otra vez.";
+
+type ParaJugador = {
+  tournamentId: string;
+  nombreTorneo: string;
+  /** PERFIL de quien creó el torneo (no ficha), o null si se borró su cuenta. */
+  creadoPor: string | null;
+  mesa: number;
+  decidir: ParaDecidir;
+  /** Mesas abiertas en la app sin ninguna jugada: un "Jugar aquí" tocado sin querer. */
+  vivasVacias: string[];
+};
+
+/**
+ * Lee el emparejamiento con su torneo y sus mesas en vivo sin terminar, con la clave
+ * de servicio. Quien llama ya ha comprobado la sesión; lo que se lee aquí es lo que
+ * decide si la ficha de esa sesión juega esta partida.
+ */
+async function leerParaJugador(
+  db: ReturnType<typeof createAdminClient>,
+  pairingId: string
+): Promise<ParaJugador | { error: string } | null> {
+  const [{ data: par, error: errorPar }, { data: vivas, error: errorVivas }] = await Promise.all([
+    db
+      .from("club_pairings")
+      .select(
+        "id, mesa, blancas_id, negras_id, resultado, resultado_propuesto, propuesto_por, club_rounds!inner(tournament_id, club_tournaments!inner(nombre, estado, organizado_en, creado_por))"
+      )
+      .eq("id", pairingId)
+      .maybeSingle(),
+    db.from("live_games").select("id, jugadas").eq("club_pairing_id", pairingId).is("resultado", null),
+  ]);
+  // Un fallo al leer NO es "no hay mesa en vivo": decidir con datos que faltan podría
+  // dejar proponer sobre una partida que se está jugando.
+  if (errorPar || errorVivas) return { error: (errorPar ?? errorVivas)!.message };
+  if (!par) return null;
+
+  const ronda = par.club_rounds as unknown as {
+    tournament_id: string;
+    club_tournaments: { nombre: string; estado: string; organizado_en: string; creado_por: string | null };
+  };
+  const torneo = ronda.club_tournaments;
+  const filasVivas = (vivas ?? []) as { id: string; jugadas: string[] | null }[];
+
+  return {
+    tournamentId: ronda.tournament_id,
+    nombreTorneo: torneo.nombre,
+    creadoPor: torneo.creado_por,
+    mesa: par.mesa as number,
+    decidir: {
+      organizadoEn: torneo.organizado_en as ParaDecidir["organizadoEn"],
+      estadoTorneo: torneo.estado as ParaDecidir["estadoTorneo"],
+      blancasId: par.blancas_id as string,
+      negrasId: par.negras_id as string,
+      resultado: (par.resultado as Valor | null) ?? null,
+      resultadoPropuesto: (par.resultado_propuesto as Valor | null) ?? null,
+      propuestoPor: (par.propuesto_por as string | null) ?? null,
+      enVivoConJugadas: filasVivas.some((v) => (v.jugadas ?? []).length > 0),
+    },
+    vivasVacias: filasVivas.filter((v) => (v.jugadas ?? []).length === 0).map((v) => v.id),
+  };
+}
+
+/** Lo común a las tres acciones: leer y comprobar que el emparejamiento es de ese torneo. */
+async function leerYComprobar(
+  db: ReturnType<typeof createAdminClient>,
+  tournamentId: string,
+  pairingId: string
+): Promise<ParaJugador | { error: string }> {
+  const leido = await leerParaJugador(db, pairingId);
+  if (!leido) return { error: "Ese emparejamiento no existe." };
+  if ("error" in leido) return leido;
+  // Sin esto, el id del torneo de la URL podría no tener nada que ver con la partida:
+  // se difundiría y refrescaría otro torneo, y el aviso llevaría a una pantalla ajena.
+  if (leido.tournamentId !== tournamentId) return { error: "Ese emparejamiento no es de este torneo." };
+  return leido;
+}
+
+/** Nombre visible de una ficha para los avisos. Cae a "Tu rival" si no se puede leer. */
+async function nombreDeFicha(db: ReturnType<typeof createAdminClient>, playerId: string): Promise<string> {
+  const { data } = await db.from("players").select("nombre, apodo").eq("id", playerId).maybeSingle();
+  return data ? nombreVisible(data as { nombre: string; apodo: string | null }) : "Tu rival";
+}
+
+/**
+ * Un jugador apunta cómo ha ido su partida: Gané / Tablas / Perdí, desde SU lado.
+ *
+ * Si el rival tiene cuenta, queda como PROPUESTA (no cuenta hasta que la confirme). Si
+ * no la tiene, vale la palabra del que sí (decisión del propietario): el resultado
+ * cuenta ya, con firma "solo". Sirve también para CAMBIAR la propia propuesta mientras
+ * el rival no conteste; la del rival no se pisa nunca.
+ */
+export async function proponerResultado(
+  tournamentId: string,
+  pairingId: string,
+  desenlace: Desenlace
+): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.playerId) return { error: "No autorizado" };
+  const yo = sesion.playerId;
+  if (!esDesenlace(desenlace)) return { error: "Elige cómo ha ido la partida." };
+
+  const db = createAdminClient();
+  const leido = await leerYComprobar(db, tournamentId, pairingId);
+  if ("error" in leido) return leido;
+
+  const puede = quePuede(leido.decidir, yo);
+  if (puede.tipo === "nada") return { error: puede.motivo };
+  if (puede.tipo === "responder") {
+    return { error: "Tu rival ya ha apuntado un resultado: confírmalo o recházalo." };
+  }
+  const valor = valorDesde(desenlace, puede.color);
+
+  // LA MESA VACÍA SE ANULA (spec, "Choque con las partidas en vivo"): un "Jugar aquí"
+  // tocado sin querer no puede atascar el resultado una hora hasta que pase el cron.
+  // Condicionado a que SIGA vacía y sin terminar: si alguien ha hecho su primera jugada
+  // entre la lectura y aquí, esa mesa ya no se toca. Sin difundir, igual que el cron
+  // cuando anula las que no llegaron a empezar.
+  if (leido.vivasVacias.length > 0) {
+    const { error: errorAnular } = await db
+      .from("live_games")
+      .delete()
+      .in("id", leido.vivasVacias)
+      .is("resultado", null)
+      .eq("jugadas", "{}");
+    if (errorAnular) return { error: "No se ha podido cerrar la mesa abierta en la app. Prueba otra vez." };
+  }
+
+  // ¿El rival usa la app? Un fallo al mirarlo NO es "no tiene cuenta": eso daría el
+  // resultado por bueno sin que nadie lo confirme.
+  const { data: perfilRival, error: errorRival } = await db
+    .from("profiles")
+    .select("id")
+    .eq("player_id", puede.rivalId)
+    .maybeSingle();
+  if (errorRival) return { error: errorRival.message };
+
+  const ahora = new Date().toISOString();
+  // Las dos escrituras llevan la misma guarda sobre la propuesta: no se pisa la del
+  // rival ni siquiera en el caso "solo" (p. ej. si propuso y luego borró su cuenta).
+  const sinPropuestaAjena = `propuesto_por.is.null,propuesto_por.eq.${yo}`;
+  const { data: escrito, error } = perfilRival
+    ? await db
+        .from("club_pairings")
+        .update({ resultado_propuesto: valor, propuesto_por: yo, propuesto_en: ahora })
+        .eq("id", pairingId)
+        .is("resultado", null)
+        .or(sinPropuestaAjena)
+        .select("id")
+        .maybeSingle()
+    : await db
+        .from("club_pairings")
+        .update({ resultado: valor, firma: "solo", firmado_por: yo, firmado_en: ahora })
+        .eq("id", pairingId)
+        .is("resultado", null)
+        .or(sinPropuestaAjena)
+        .select("id")
+        .maybeSingle();
+  if (error) return { error: error.message };
+  if (!escrito) {
+    refrescar(tournamentId);
+    return { error: HA_CAMBIADO };
+  }
+
+  // El rival suele estar sentado enfrente con la pantalla del torneo abierta: que le
+  // salga el "¿Es así?" sin recargar.
+  await difundirTorneo(tournamentId);
+  refrescar(tournamentId);
+
+  // Aviso al rival, solo si hay propuesta que contestar y si de verdad ha cambiado algo
+  // (repetir la misma propuesta, p. ej. un doble toque, no vuelve a avisar).
+  const repetida = puede.tipo === "esperando" && puede.propuesto === valor;
+  if (perfilRival && !repetida) {
+    const colorDelRival = puede.color === "blancas" ? "negras" : "blancas";
+    after(async () => {
+      try {
+        const proponente = await nombreDeFicha(db, yo);
+        const { titulo, cuerpo } = avisoPropuesta({
+          proponente,
+          mesa: leido.mesa,
+          propuesto: valor,
+          colorDelRival,
+          torneo: leido.nombreTorneo,
+        });
+        await avisar([perfilRival.id as string], {
+          tipo: "resultado_propuesto",
+          titulo,
+          cuerpo,
+          url: `/club/jugar/torneos/${tournamentId}`,
+        });
+      } catch (e) {
+        // El resultado ya está apuntado; un aviso que no sale no lo deshace.
+        console.error("[torneo] aviso de resultado propuesto", pairingId, e);
+      }
+    });
+  }
+  return {};
+}
+
+/** Quien propuso se echa atrás mientras el rival no haya contestado. */
+export async function retirarPropuesta(tournamentId: string, pairingId: string): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.playerId) return { error: "No autorizado" };
+  const yo = sesion.playerId;
+
+  const db = createAdminClient();
+  const leido = await leerYComprobar(db, tournamentId, pairingId);
+  if ("error" in leido) return leido;
+
+  const puede = quePuede(leido.decidir, yo);
+  if (puede.tipo === "nada") return { error: puede.motivo };
+  if (puede.tipo !== "esperando") return { error: "No tienes ningún resultado apuntado que retirar." };
+
+  // Solo la MÍA y solo si sigue sin resultado: si el rival ya la ha confirmado, retirar
+  // no puede deshacer su confirmación.
+  const { data: escrito, error } = await db
+    .from("club_pairings")
+    .update({ resultado_propuesto: null, propuesto_por: null, propuesto_en: null })
+    .eq("id", pairingId)
+    .is("resultado", null)
+    .eq("propuesto_por", yo)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!escrito) {
+    refrescar(tournamentId);
+    return { error: HA_CAMBIADO };
+  }
+
+  await difundirTorneo(tournamentId);
+  refrescar(tournamentId);
+  return {};
+}
+
+/**
+ * El rival contesta a la propuesta: Confirmar (pasa a ser el resultado, con firma
+ * "rival") o No es así (se borra y se avisa a quien la hizo y a quien creó el torneo).
+ *
+ * `valorVisto` ES LO QUE EL JUGADOR TENÍA EN PANTALLA. Si el que propuso lo cambió entre
+ * medias, no se confirma algo que no se ha visto: la escritura exige que la propuesta
+ * siga siendo esa, y si no, "el resultado ha cambiado".
+ */
+export async function responderPropuesta(
+  tournamentId: string,
+  pairingId: string,
+  acepta: boolean,
+  valorVisto: Valor
+): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.playerId) return { error: "No autorizado" };
+  const yo = sesion.playerId;
+  if (typeof acepta !== "boolean" || !esValor(valorVisto)) return { error: "Esa respuesta no vale." };
+
+  const db = createAdminClient();
+  const leido = await leerYComprobar(db, tournamentId, pairingId);
+  if ("error" in leido) return leido;
+
+  const puede = quePuede(leido.decidir, yo);
+  if (puede.tipo === "nada") return { error: puede.motivo };
+  if (puede.tipo === "esperando") {
+    return { error: "Ese resultado lo has apuntado tú: lo tiene que confirmar tu rival." };
+  }
+  if (puede.tipo !== "responder") return { error: "No hay ningún resultado que confirmar." };
+  if (puede.propuesto !== valorVisto) {
+    refrescar(tournamentId);
+    return { error: "El resultado ha cambiado, mira otra vez." };
+  }
+
+  // Al aceptar, el trigger de la 0057 borra la propuesta al ver `resultado`; aquí solo
+  // va el resultado y la firma. La guarda es la misma en los dos casos: sin resultado,
+  // con la propuesta que vi y hecha por el rival (nunca por mí).
+  const cambios = acepta
+    ? { resultado: valorVisto, firma: "rival", firmado_por: yo, firmado_en: new Date().toISOString() }
+    : { resultado_propuesto: null, propuesto_por: null, propuesto_en: null };
+  const { data: escrito, error } = await db
+    .from("club_pairings")
+    .update(cambios)
+    .eq("id", pairingId)
+    .is("resultado", null)
+    .eq("resultado_propuesto", valorVisto)
+    .eq("propuesto_por", puede.rivalId)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!escrito) {
+    refrescar(tournamentId);
+    return { error: HA_CAMBIADO };
+  }
+
+  await difundirTorneo(tournamentId);
+  refrescar(tournamentId);
+
+  // Confirmar no avisa a nadie (spec): el que propuso lo ve en directo y ya está.
+  if (!acepta) {
+    const rivalId = puede.rivalId;
+    after(async () => {
+      try {
+        const [{ data: perfilProponente }, quienRechaza] = await Promise.all([
+          db.from("profiles").select("id").eq("player_id", rivalId).maybeSingle(),
+          nombreDeFicha(db, yo),
+        ]);
+        const { ids, tambienJunta } = destinatariosRechazo({
+          proponente: (perfilProponente?.id as string | undefined) ?? null,
+          creador: leido.creadoPor,
+          quienRechaza: sesion.userId,
+        });
+        // Sin creador a quien avisar, la junta: que un desacuerdo no caiga en saco roto.
+        const destinatarios = tambienJunta ? [...ids, ...(await destinatariosJunta(sesion.userId))] : ids;
+        const { titulo, cuerpo } = avisoRechazo({ quienRechaza, mesa: leido.mesa, torneo: leido.nombreTorneo });
+        await avisar(destinatarios, {
+          tipo: "resultado_rechazado",
+          titulo,
+          cuerpo,
+          url: `/club/jugar/torneos/${tournamentId}`,
+        });
+      } catch (e) {
+        console.error("[torneo] aviso de resultado rechazado", pairingId, e);
+      }
+    });
+  }
   return {};
 }
 
@@ -507,6 +908,42 @@ export async function cambiarEstadoTorneo(
 ): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
+
+  // NO SE CIERRA CON PROPUESTAS SIN CONFIRMAR (decisión del propietario). En la última
+  // ronda no hay "Generar ronda" que frene, y la clasificación final y la crónica se
+  // harían con partidas a medias; además, con el torneo cerrado los jugadores ya no
+  // podrían confirmar. Cerrar con partidas SIN NADA apuntado sigue permitido, como antes.
+  if (estado === "terminado") {
+    const db = createAdminClient();
+    const { data: rondas, error: errorRondas } = await db
+      .from("club_rounds")
+      .select("id")
+      .eq("tournament_id", tournamentId);
+    if (errorRondas) return { error: errorRondas.message };
+    const idsRondas = (rondas ?? []).map((r) => r.id as string);
+    if (idsRondas.length > 0) {
+      // Un fallo al leer no es "no hay pendientes": se para en vez de cerrar a ciegas.
+      const { data: pares, error: errorPares } = await db
+        .from("club_pairings")
+        .select("resultado, resultado_propuesto")
+        .in("round_id", idsRondas);
+      if (errorPares) return { error: errorPares.message };
+      const pendientes = propuestasPendientes(
+        (pares ?? []).map((p) => ({
+          resultado: (p.resultado as Valor | null) ?? null,
+          resultadoPropuesto: (p.resultado_propuesto as Valor | null) ?? null,
+        }))
+      );
+      if (pendientes === 1) {
+        return { error: "Hay 1 resultado sin confirmar: dalo por bueno o corrígelo antes de cerrar." };
+      }
+      if (pendientes > 1) {
+        return {
+          error: `Hay ${pendientes} resultados sin confirmar: dalos por buenos o corrígelos antes de cerrar.`,
+        };
+      }
+    }
+  }
 
   const supabase = await createServerSupabase();
   const { error } = await supabase
