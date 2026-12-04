@@ -51,6 +51,14 @@ export function emparejarHolandes(e: EntradaHolandes): SalidaHolandes {
   }
   if (estricta) return salida(e, estricta, false);
 
+  // Con C3 relajado, el mínimo de colores rotos se busca GRUPO A GRUPO, de
+  // arriba abajo: cada grupo pone primero sus propios rotos (grupo.ts) y los
+  // de más puntos mandan, como en todo el holandés. No es el mínimo de la
+  // ronda entera: un grupo alto puede evitar un roto a cambio de varios más
+  // abajo. Sacar ese mínimo pediría un emparejamiento de coste mínimo global
+  // que el procedimiento FIDE no contempla (spec, "Rondas", precisión del
+  // 2026-12-04; caso fijado en holandes.test.ts).
+  //
   // Entrada nueva (objetos nuevos) para el reintento: grupo.ts guarda cálculos
   // en una caché indexada por la entrada, y así no se mezclan las pasadas.
   const relajada: EntradaHolandes = { ...e, jugadores: [...e.jugadores] };
@@ -108,6 +116,8 @@ function salida(e: EntradaHolandes, p: Pasada, relajoC3: boolean): SalidaHolande
     ok: true,
     pares,
     descansa: p.descansa,
+    // Incluye también los cruces LEGALES de topscorers en la última ronda: el
+    // "era eso o repetir rival" del aviso solo vale si `relajoC3`.
     violacionesColor: violacionesDeColor(pares, e.jugadores),
     relajoC3,
     aproximado: p.aproximado,

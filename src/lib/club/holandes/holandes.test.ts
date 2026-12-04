@@ -328,4 +328,58 @@ describe("emparejarHolandes: C3 relajado", () => {
       { ficha: "b", color: "blancas", motivo: "diferencia_mayor_que_dos" },
     ]);
   });
+
+  it("el mínimo de colores rotos se busca grupo a grupo, no en la ronda entera", () => {
+    // Decisión fijada en el spec ("Rondas", precisión del 2026-12-04): con C3
+    // relajado, cada grupo minimiza SUS colores rotos antes que nada, de
+    // arriba abajo, como el resto del holandés (los grupos de más puntos
+    // mandan). Un mínimo de la ronda entera pediría un emparejamiento de coste
+    // mínimo global que el procedimiento FIDE no contempla.
+    //
+    // Este caso (del revisor de la Task 6) enseña la diferencia. Grupo de 3
+    // puntos: t1 y t2 sin choque; t3 y t4 con absoluta por blancas y ya
+    // jugaron contra t1, t2, l3 y l4. Grupo de 2 puntos: l1 y l2 con absoluta
+    // por blancas; l3 y l4 con absoluta por negras.
+    //  - Grupo a grupo (lo que sale): arriba, t3-t4 rompería un color, así que
+    //    t3 y t4 bajan; abajo solo pueden jugar contra l1 y l2 (blancas contra
+    //    blancas) y l3-l4 (negras contra negras): 3 rotos.
+    //  - Mínimo de la ronda entera: t1-t2, t3-t4, l1-l3, l2-l4, con 1 roto.
+    //
+    // Historial coherente (ronda: pareja, blancas primero). Las fichas z* e y*
+    // son jugadores ya retirados del torneo: no están en la entrada.
+    //   R1: t3-t1, t4-t2   R2: t3-l3, t4-l4   R3: t1-t4, l4-t3   R4: t2-t3, l3-t4
+    // y el resto de partidas, contra retirados.
+    const W: Color = "blancas";
+    const K: Color = "negras";
+    const js = [
+      jug("t1", 1, 3, { rivales: ["t3", "z1", "t4", "z2"], colores: [K, W, W, K] }),
+      jug("t2", 2, 3, { rivales: ["t4", "z3", "z4", "t3"], colores: [K, W, K, W] }),
+      jug("t3", 3, 3, { rivales: ["t1", "l3", "l4", "t2"], colores: [W, W, K, K] }),
+      jug("t4", 4, 3, { rivales: ["t2", "l4", "t1", "l3"], colores: [W, W, K, K] }),
+      jug("l1", 5, 2, { rivales: ["z5", "z6", "z7", "z8"], colores: [W, W, K, K] }),
+      jug("l2", 6, 2, { rivales: ["z9", "y1", "y2", "y3"], colores: [W, W, K, K] }),
+      jug("l3", 7, 2, { rivales: ["y4", "t3", "y5", "t4"], colores: [K, K, W, W] }),
+      jug("l4", 8, 2, { rivales: ["y6", "t4", "t3", "y7"], colores: [K, K, W, W] }),
+    ];
+    // La ronda de 1 roto existe y es legal (C1): nadie repite rival.
+    const rivales = new Map(js.map((j) => [j.ficha, j.rivales]));
+    for (const [x, y] of [
+      ["t1", "t2"],
+      ["t3", "t4"],
+      ["l1", "l3"],
+      ["l2", "l4"],
+    ]) {
+      expect(rivales.get(x)).not.toContain(y);
+    }
+
+    const s = exito(emparejarHolandes(entrada(js, 5, 7)));
+    expect(s.relajoC3).toBe(true);
+    expect(texto(s.pares)).toEqual(["t1-t2", "t3-l1", "t4-l2", "l4-l3"]);
+    expect(s.descansa).toBeNull();
+    expect(s.violacionesColor).toEqual([
+      { ficha: "l1", color: "negras", motivo: "tercera_seguida" },
+      { ficha: "l2", color: "negras", motivo: "tercera_seguida" },
+      { ficha: "l4", color: "blancas", motivo: "tercera_seguida" },
+    ]);
+  });
 });
