@@ -39,6 +39,7 @@ export const GUIA: readonly SeccionGuia[] = [
     que: "Lo que está pasando en el club, de un vistazo.",
     puntos: [
       "Próximas jornadas y torneos",
+      "«Estás convocado»: si te han puesto en una convocatoria, con tu equipo, tablero y hora",
       "Torneos del club en marcha",
       "Accesos a lo que tengas pendiente",
     ],
@@ -221,8 +222,10 @@ export const GUIA: readonly SeccionGuia[] = [
     que: "La gestión del club entera, solo para el administrador.",
     puntos: [
       "Orden de fuerza, calendario y actas: importar y sincronizar",
+      "Abrir la temporada nueva del Interclubs (ELO de los socios), con el número del calendario de la FACV",
       "Vinculaciones de cuentas, roles y código de acceso",
-      "Equipos y capitanes de la temporada",
+      "Equipos y capitanes de la temporada; «Editar equipo» para cambiar nombre, categoría, margen o tableros",
+      "«Pedir disponibilidad ahora» para las jornadas de los próximos 7 días, sin esperar al lunes",
       "Actualización de ELO, notificaciones y datos de uso",
     ],
   },

@@ -195,6 +195,7 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 ## Fuerza del jugador
 
 - **Fuerza del jugador** = `force_order.elo_oficial` (orden de fuerza oficial FACV, sincronizado de `of_publico.php?id=56`); fallback `max(FEDA, FIDE)` (RGC art. 52.1). IDs de club/temporada FACV en `src/lib/import/facv-config.ts` (actualizar cada temporada).
+  - **Sustituido en el Interclubs 2027**: en `facv-config.ts` solo queda `CLUB_ID_FACV = 56` (página del orden de fuerza y ranking de ELO, no cambia). El id del calendario de cada temporada vive en `seasons.calendario_id_facv` y lo pone el admin; sin él no se sincroniza nada de Interclubs y ya no hay id de respaldo en código. Ver [El calendario de cada temporada y la fecha de inicio](#el-calendario-de-cada-temporada-y-la-fecha-de-inicio).
 
 ## Validador RGC
 
@@ -203,6 +204,7 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 ## Publicar convocatoria
 
 - **Publicar convocatoria**: única puerta = server action con re-validación completa + escritura service_role (trigger de blindaje en migración 0007). El cliente valida en vivo solo como ayuda.
+  - **Completado en la 0055** (escrita, pendiente de aplicar): fuera del service_role solo se insertan convocatorias en borrador, una publicada no se borra y sus tableros no se tocan. Ver [Blindaje de convocatorias de la 0055](#blindaje-de-convocatorias-de-la-0055).
 
 ## Acta por tableros
 
@@ -230,6 +232,7 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 ## fide.com bloquea IPs de datacenter
 
 - **fide.com bloquea IPs de datacenter** (Vercel Y GitHub Actions): el ELO FIDE en vivo es cosmético — botón manual en local o `scripts/actualizar-elo-fide.mjs`. El cron de Vercel es único (`/api/cron/director`, diario a las 9:00 UTC, multiplexado por día: **domingo sync FACV, lunes sync otra vez + pedir disponibilidad, jueves recordar**). **HAY UN SEGUNDO PROGRAMADOR Y NO ESTÁ EN VERCEL (2026-08-11): pg_cron dentro de Supabase**, cada 5 min, llamando a `/api/cron/rondas` con el mismo `CRON_SECRET` (se crea en la migración 0037 con `cron.schedule` + `net.http_post`). El motivo es que el plan **Hobby de Vercel solo permite una ejecución al día**, y el aviso de "tu ronda empieza en una hora" tiene que salir una hora antes de una hora cualquiera; la alternativa era Vercel Pro (~20 $/mes para el club). Si algún día hay que cambiar la URL o rotar el secreto, se vuelve a ejecutar el bloque `do $ejecutar$` de la 0037 (es idempotente: `unschedule` y vuelve a programar). Para ver si corre: `select * from cron.job` y `select * from cron.job_run_details order by start_time desc limit 10`. **La sync del viernes son TRES en cadena y el orden es una dependencia, no un gusto** (`src/lib/import/sync-semanal.ts`): orden de fuerza → resultados y clasificación → actas por tablero. El orden de fuerza crea las fichas y los dos siguientes cruzan nombres contra ellas; las actas necesitan que las jornadas existan ya. Medido: 17,6 s las tres. **El orden de fuerza estaba FUERA del cron hasta el 2026-08-06** y eso era un agujero: quien entra al club a mitad de temporada aparece en el orden de la FACV con un número "bis", y hasta que alguien pulsaba el botón a mano ese socio no existía para la app — no podía vincular su cuenta (la lista de `/vincular` sale del orden de fuerza), no salía en el ranking y sus partidas del acta se quedaban sin ficha. Cuando aparecen fichas nuevas se avisa por push a admin y junta. Y en `/club/admin/orden-fuerza` sale un aviso con los nombres que han jugado y NO cruzan con ninguna ficha: son las filas del acta con `nuestro_player_id` null, así que no hace falta guardar nada nuevo para monitorizarlo.
+  - **Actualizado (Interclubs 2027)**: la sync completa ya no es del viernes ni son tres pasos. Corre el **domingo y el lunes** (cron director) y son siete, en este orden (`sincronizarSemanalCore`): (1) orden de fuerza, (2) calendario de Interclubs (el único que crea jornadas), (3) resultados y clasificación, (4) actas por tablero, (5) ELO actual, (6) calendario de torneos FACV, (7) enlaces de cada torneo. La pasada corta del sábado 22:00, sábado 23:55 y domingo 14:00 (pg_cron, `?forzar=resultados`) hace solo resultados y actas.
 
 ## Errores, con monitorización propia
 
@@ -387,3 +390,46 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 - **Recorrido del caballo más amplio (mismo día, petición del propietario: "más amplio y variado, sin caer nunca en el icono")**: 10 saltos de caballo reales, c3 → b5 → d4 → b3 → d2 → c4 → e5 → f3 → g5 → e4 → c3, en 20 s. Sale de una búsqueda por programa: todas las columnas y filas que se ven, saltos en todas direcciones, nunca en e3 y ningún tramo a menos de 0,75 casillas de la chincheta. Comprobado muestreando la animación real: para en las 10 casillas y nunca pasa a menos de 0,9 casillas de la chincheta.
 - **Fuera la tarjeta de Noticias de Inicio (dentro de la app)**, añadida el 2026-12-01 y retirada por el propietario: dentro de la app `/club/noticias` es solo para proponer y revisar, y las publicadas no se ven allí. Se sigue entrando desde Perfil, y las noticias se leen en la web pública.
 
+
+## Interclubs 2027: lo que quedó decidido
+
+Spec `docs/superpowers/specs/2026-12-03-interclubs-2027-design.md`, plan del mismo día. La migración **0055** está escrita y **pendiente de aplicar**: el código que lee sus columnas se despliega DESPUÉS de aplicarla, o esas consultas fallan en producción.
+
+### Un orden de fuerza viejo no entra en una temporada nueva
+
+- **La regla (revisión final, 2026-12-04)**: si lo que enseña la página de la FACV (`of_publico.php`) es igual al orden de fuerza de una temporada anterior (`esOrdenDeOtraTemporada` = `mismoOrden` contra cada una de las 3 más recientes, sin fichas de prueba), **no se importa nada**: la sincronización (botón y cron) devuelve "La FACV aún enseña el orden de la temporada pasada; no se ha importado nada", y "Abrir temporada nueva" deja la temporada **abierta y activa con el orden vacío** (y vacía su `force_order` por si acaso).
+- **Por qué**: la FACV publica el calendario el 4 de enero y los órdenes el 5. Abriendo la temporada el 4 (lo natural, para importar el calendario), antes se traía el orden de 2026 con un aviso. Y la sincronización **nunca borra filas**: quien se fue del club se quedaba con su número y su bis, el que llegaba a ese número chocaba con 23505 cada semana para siempre, y las bajas viejas movían `calcularIndices` (las bajas cuentan en el validador desde la tarea 2). No había pantalla para borrar filas del orden.
+- Con la temporada vacía, el día que la FACV publica el nuevo entra entero y sin choques. Si no se puede leer el orden de las temporadas anteriores, tampoco se importa (error, no aviso): sin comparar no se sabe si sería el viejo.
+- Mientras la temporada no tiene orden: la convocatoria dice "El orden de fuerza de esta temporada aún no está publicado" (pantalla, guardar y publicar), `/club/orden-fuerza` y la plantilla ya tenían su estado vacío, y `/vincular` enseña la lista de la temporada anterior. Una ficha creada a mano en ese hueco va al **1bis** de la franja manual (`BIS_MANUAL_DESDE`), nunca al 1 de verdad, que lo ocupará la FACV.
+- **Doble toque en "Abrir temporada"**: el botón se bloquea en el mismo toque (`useRef`) y la acción reconoce una temporada con el mismo nombre creada hace menos de un minuto (`peticionRepetida`): no desactiva nada. Antes la segunda petición, al chocar con el nombre único, reactivaba la temporada vieja y dejaba desactivada la nueva. Además ya solo desactiva las temporadas que leyó activas, no "todas las activas".
+
+### El calendario de cada temporada y la fecha de inicio
+
+- `seasons.calendario_id_facv` y `seasons.inicio` (0055). El id lo pone el admin al abrir la temporada o en Admin → Equipos y capitanes (vale el número o la URL entera); ya no hay que desplegar.
+- **Sin id no se sincroniza nada de Interclubs** (calendario, resultados ni actas) y se avisa "Falta el id del calendario FACV de la temporada; ponlo en Admin → Equipos y capitanes" (`idCalendarioFACV` devuelve `null`). **Sustituye** al respaldo en código `TEMPORADA_ID_FACV = 1428`, que se ha quitado (revisión final): con una temporada 2027 sin id, resultados y actas pedían el calendario de 2026 y casaban sus filas con las jornadas 2027 solo por equipo y ronda, así que una jornada creada a mano se llevaba el marcador de 2026 y quedaba "jugada".
+- **Filtro de inicio**: el calendario descarta las jornadas anteriores a `inicio` (o a `created_at` si no lo tiene) y lo avisa: es la red contra un id que se ha quedado en el del año pasado.
+- **Defensa en profundidad en resultados y actas**: una fila cuyo rival no es el de la jornada guardada (`mismoRival`: sin mayúsculas, acentos ni puntuación, pero el nombre entero; "Sueca" no es "Sueca B") se salta, cuenta en `omitidos` y se nombra en un aviso (`avisoRivalDistinto`). Las filas del calendario FACV y del acta de chess-results no traen fecha, así que el filtro de inicio no se les puede aplicar; el rival hace ese papel.
+- En `src/lib/import/facv-config.ts` solo queda `CLUB_ID_FACV = 56`: el id del club en la página pública del orden de fuerza (`of_publico.php?id=56`) y en el ranking de ELO de la FACV. No cambia entre temporadas.
+
+### Una sola temporada activa
+
+- Índices `seasons_una_activa` (único parcial: a lo sumo una fila con `activa = true`) y `seasons_nombre_unico` (sobre `lower(nombre)`), 0055. Todo el código lee "la activa" con `maybeSingle()`: con dos, esa lectura falla y los importadores (cron incluido) se paran. Las acciones traducen el 23505 a castellano.
+
+### Equipos de prueba y el ensayo
+
+- `teams.de_prueba` (0055), mismo patrón que `players.de_prueba` (0040). El ensayo general del Interclubs se hace **en la app real** con un equipo ENSAYO, fichas `PRUEBA Ensayo 1…10` en los números 901-910 y tres cuentas de prueba (`scripts/ensayo-interclubs.mjs`, guía en `docs/referencia/ensayo-interclubs.md`).
+- Solo lo ven admins y cuentas de prueba; queda fuera de Inicio, disponibilidad, "¿Puedes jugar?", recordatorio, crónica y sincronizaciones. **Lo esconde la app, no la base**: el ensayo se crea solo con el código ya desplegado (`--desplegado`), dura una tarde y se quita con `quitar`, **siempre antes de abrir la temporada nueva**.
+- **El ensayo y lo de verdad no se mezclan** (`equiposDelMismoMundo`, `ordenDelMismoMundo`): el validador de un equipo de verdad no ve ni equipos ni fichas de prueba (ENSAYO iría delante de "Fomento de Gandia" por orden alfabético y movería los bloques), y el de ENSAYO solo admite fichas de prueba. Lo mismo al cambiar el número de tableros de un equipo (las convocatorias publicadas del ensayo no lo bloquean), al colocar una ficha manual (nunca junto a una de prueba) y en el aviso "ya no aparece en la página FACV" (las de prueba no se avisan). Si no se puede leer qué equipos son de prueba, no se valida ni se sincroniza: la convocatoria dice "No se pudo comprobar qué equipos son de prueba. Prueba otra vez en un momento.".
+
+### Las bajas conservan su puesto en el validador
+
+- `ordenDesdeFilas` (`src/lib/convocatorias/orden.ts`) devuelve el orden **completo**, bajas incluidas y marcadas `deBaja`. Los bloques A/B/C (arts. 51.1/51.4), los topes 18/28 del 51.5.c y el equipo de origen del 50 % se cuentan por posición en el documento de la FACV, que no cambia porque alguien se dé de baja. Antes se quitaban y todos los de detrás subían un puesto (con el nº5 de baja, el nº9 pasaba a titular del A). La baja solo deja de ser elegible: error "<Nombre> está de baja en el club" y el editor no la ofrece. Se confirma con las bases de la FACV (Bloque 2 de la spec).
+
+### Blindaje de convocatorias de la 0055
+
+- Completa el de la 0007 (y la 0027 en tableros): `blindar_lineups()` actúa también al INSERTAR y **fuera del service_role solo deja insertar convocatorias en 'borrador'**; **no deja borrar una 'publicada'** (la app la retira con `despublicarConvocatoria`); `blindar_lineup_boards()` no deja tocar tableros de una convocatoria publicada; la jornada jugada se mira en la fila vieja y en la nueva.
+- **Limpiezas a mano en el SQL Editor**: corre como `postgres`, NO como service_role, así que tocar una convocatoria publicada o sus tableros falla con el mensaje del blindaje. Hay que hacerlo dentro de `begin; set local role service_role; … commit;`.
+
+### Coches para las jornadas fuera de casa
+
+- Las jornadas que se juegan **fuera** tienen coches, con las mismas reglas que los de torneos (`src/lib/torneos/coches.ts`, reutilizadas por `src/lib/coches/jornada.ts`). Pueden ofrecer coche o coger plaza los convocados de la convocatoria **publicada** y los capitanes del equipo; sin convocatoria publicada no hay coches. Quien sale de la convocatoria pierde su plaza; el conductor que sale pierde su coche si va vacío y, si lleva gente, se le avisa. Avisos con `coche_jornada` (grupo Interclubs). Un coche por conductor y evento (índices únicos de la 0055). La sede de la jornada se puede escribir a mano y enlaza al mapa.

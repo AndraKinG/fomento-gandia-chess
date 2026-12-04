@@ -13,7 +13,7 @@ es saltar al segundo antes de necesitarlo.
 
 | Qué | Dónde | Coste de generalizar |
 | --- | --- | --- |
-| Id del club y temporada FACV | `facv-config.ts` (CLUB_ID_FACV=56) | Bajo: ya es config |
+| Id del club y calendario FACV | club: `facv-config.ts` (CLUB_ID_FACV=56); calendario: `seasons.calendario_id_facv` | Bajo: ya es config |
 | Nombre, logo, colores | Textos, `logo-club.jpg`, tokens gandiblues | Bajo: extraer a config |
 | "Ser socio" = tener ficha | RLS `esta_vinculado()`, profiles 1:1 player | **Alto**: es el corazón de las 63 policies |
 | La web pública en `/` | `page.tsx`, `/unirse` | Medio: por club sería subdominio |

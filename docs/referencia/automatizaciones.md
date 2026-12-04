@@ -110,10 +110,12 @@ llaman a mano con el secreto): `elo-fide`. Ver por qué no está programado abaj
 
 ## Qué es manual a propósito
 
-- **Arranque de temporada** (una vez al año, 4 pasos): cambiar `TEMPORADA_ID_FACV`
-  en `facv-config.ts` (código + deploy), importar el orden de fuerza nuevo desde
-  Admin, dar de alta los equipos, importar calendario. Automatizar algo anual no
-  sale a cuenta: el coste de mantener el automatismo supera al de los 4 pasos.
+- **Arranque de temporada** (una vez al año, desde el Interclubs 2027 sin código ni
+  deploy): "Abrir temporada nueva" en Admin con el id del calendario y la fecha de
+  inicio, dar de alta los equipos y capitanes, importar calendario y pedir
+  disponibilidad. Después el calendario, los resultados, las actas y el orden de
+  fuerza se sincronizan solos (domingo y lunes). Pasos en la skill `arrancar-temporada`.
+  Automatizar algo anual no sale a cuenta.
 - **Aplicar migraciones SQL** (gate del propietario, regla de trabajo).
 - **Marcar a qué torneos va el club**: es una decisión, no una tarea.
 
