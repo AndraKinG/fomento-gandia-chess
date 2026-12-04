@@ -1,0 +1,172 @@
+import { PUNTOS_POR_DESCANSO } from "@/lib/club/clasificacion";
+import {
+  avisoDeSuizo,
+  calendarioLiguilla,
+  rondaLiguillaPorCalendario,
+  rondasMaximasSuizo,
+  repiteEnfrentamiento,
+  siguienteRondaLiguilla,
+  type Emparejamiento,
+} from "@/lib/club/emparejar";
+import { emparejarHolandes, type EntradaHolandes, type SalidaHolandes } from "@/lib/club/holandes";
+import { derivarEstado } from "@/lib/club/holandes/estado";
+import type { ViolacionColor } from "@/lib/club/holandes/tipos";
+import type { TorneoInterno } from "./datos";
+
+/**
+ * Qué ronda sale, o por qué no sale ninguna. Módulo PURO: sin base, sin red y sin azar.
+ *
+ * VIVE FUERA DE `actions.ts` A PROPÓSITO: en un fichero "use server" todo lo exportado se
+ * puede llamar desde el navegador (lección de CLAUDE.md), y esto tiene que exportarse
+ * para probarlo. La acción `generarRonda` lee el torneo, le pone el TPN y el sorteo de
+ * color (pasos 4 y 5 del plan, que escriben en la base), llama aquí y solo guarda si de
+ * aquí sale una ronda. Todo lo que sale de aquí con `error` deja la base como estaba.
+ *
+ * El torneo tiene que llegar con el TPN de todos y con `colorInicial`: si falta algo es
+ * un fallo de quien llama, y se trata como cualquier otro fallo de cálculo.
+ */
+
+export type DecisionRonda =
+  | { error: string }
+  | { emparejamientos: Emparejamiento[]; descansa: string | null; aviso?: string };
+
+export type Emparejador = (e: EntradaHolandes) => SalidaHolandes;
+
+const FALLO = "No se ha podido calcular la ronda y no se ha guardado nada. Avisa al administrador.";
+const SIN_EMPAREJAMIENTO =
+  "No hay emparejamiento posible sin repetir rival: el torneo termina aquí. Ciérralo con «Cerrar el torneo».";
+const PRESUPUESTO =
+  "El emparejamiento era demasiado largo de calcular y no se ha guardado nada. Avisa al administrador.";
+const REVANCHA = "Este emparejamiento repetía una partida y no se ha guardado. Avisa al administrador.";
+
+/**
+ * Decide la ronda `numero` del torneo.
+ *
+ * `emparejar` existe solo para las pruebas (p. ej. un emparejador que devuelve una
+ * revancha, para ver que la guarda la corta); en producción es el holandés.
+ */
+export function decidirRonda(
+  torneo: TorneoInterno,
+  numero: number,
+  emparejar: Emparejador = emparejarHolandes
+): DecisionRonda {
+  const n = torneo.inscritos.length;
+
+  if (torneo.sistema === "suizo") {
+    // FIDE C.04.1 art. 1: las rondas de un suizo se declaran antes de empezar.
+    if (torneo.rondasTotales === null) {
+      return { error: "Elige cuántas rondas tendrá el suizo antes de empezar." };
+    }
+    // El tope solo se impone al EMPEZAR. Un torneo viejo ya en curso por encima del tope
+    // no se recorta: sigue, y si una ronda no tiene emparejamiento lo dice el motor.
+    if (numero === 1 && torneo.rondasTotales > rondasMaximasSuizo(n)) {
+      return { error: avisoDeSuizo(n, torneo.rondasTotales) ?? FALLO };
+    }
+    if (numero > torneo.rondasTotales) {
+      return { error: `Este suizo es de ${torneo.rondasTotales} rondas.` };
+    }
+  } else if (numero > calendarioLiguilla(torneo.inscritos.map((i) => i.ficha)).length) {
+    return { error: "La liguilla ya tiene todas sus rondas." };
+  }
+
+  const inscritos: { ficha: string; tpn: number; nombre: string }[] = [];
+  for (const i of torneo.inscritos) {
+    if (i.tpn === null) return { error: FALLO };
+    inscritos.push({ ficha: i.ficha, tpn: i.tpn, nombre: i.nombre });
+  }
+
+  let ronda: { emparejamientos: Emparejamiento[]; descansa: string | null; aviso?: string } | { error: string };
+  // CUALQUIER EXCEPCIÓN ES "NO SE GUARDA NADA": el motor lanza si se rompe un invariante
+  // suyo, y una ronda calculada a medias no puede llegar a la base.
+  try {
+    ronda =
+      torneo.sistema === "suizo"
+        ? rondaSuiza(torneo, numero, inscritos, emparejar)
+        : rondaLiguilla(torneo, inscritos);
+  } catch (e) {
+    console.error("[torneo] decidirRonda", torneo.id, numero, e);
+    return { error: FALLO };
+  }
+  if ("error" in ronda) return ronda;
+
+  // RED DE SEGURIDAD, venga la ronda de donde venga: cada inscrito exactamente una vez
+  // (en una mesa o descansando) y nadie de fuera. Si no, se guardaría una ronda a medias.
+  const vistos = ronda.emparejamientos.flatMap((e) => [e.blancas, e.negras]);
+  if (ronda.descansa !== null) vistos.push(ronda.descansa);
+  const fichas = new Set(inscritos.map((i) => i.ficha));
+  if (vistos.length !== fichas.size || new Set(vistos).size !== vistos.length || vistos.some((f) => !fichas.has(f))) {
+    console.error("[torneo] decidirRonda: ronda incompleta o con fichas de fuera", torneo.id, numero);
+    return { error: FALLO };
+  }
+
+  // NUNCA UNA REVANCHA (spec, "Guarda en los dos sistemas"): aparte del motor, para que
+  // no pueda entrar por ningún camino.
+  if (repiteEnfrentamiento(torneo.rondas, ronda.emparejamientos)) return { error: REVANCHA };
+
+  return ronda;
+}
+
+function rondaSuiza(
+  torneo: TorneoInterno,
+  numero: number,
+  inscritos: { ficha: string; tpn: number; nombre: string }[],
+  emparejar: Emparejador
+): DecisionRonda {
+  if (torneo.colorInicial === null || torneo.rondasTotales === null) return { error: FALLO };
+
+  const salida = emparejar({
+    jugadores: derivarEstado(torneo.rondas, inscritos, PUNTOS_POR_DESCANSO),
+    ronda: numero,
+    rondasTotales: torneo.rondasTotales,
+    colorInicial: torneo.colorInicial,
+    puntosBye: PUNTOS_POR_DESCANSO,
+  });
+  if (!salida.ok) {
+    return { error: salida.motivo === "presupuesto" ? PRESUPUESTO : SIN_EMPAREJAMIENTO };
+  }
+
+  const nombres = new Map(inscritos.map((i) => [i.ficha, i.nombre]));
+  const frases: string[] = [];
+  // SOLO SI SE RELAJÓ C3. Sin relajar, `violacionesColor` puede traer cruces de
+  // topscorers en la última ronda, que la FIDE permite (C.04.3 art. 1.8): ahí no se rompió
+  // nada y decir "era eso o repetir rival" sería falso.
+  if (salida.relajoC3) {
+    for (const v of salida.violacionesColor) frases.push(fraseDeColor(v, nombres.get(v.ficha) ?? "Un jugador"));
+  }
+  // La ronda cumple C1–C4, pero no está demostrado que sea la del reglamento: vale, y se dice.
+  if (salida.aproximado) {
+    frases.push(
+      "Es un emparejamiento válido y sin revanchas, pero el cálculo completo era demasiado largo y puede no ser exactamente el del reglamento."
+    );
+  }
+
+  return {
+    // Ya vienen en orden de mesa (C.04.2 3.6): la mesa es el índice + 1.
+    emparejamientos: salida.pares.map((p) => ({ blancas: p.blancas, negras: p.negras })),
+    descansa: salida.descansa,
+    ...(frases.length > 0 ? { aviso: `Ronda ${numero} generada. ${frases.join(" ")}` } : {}),
+  };
+}
+
+function fraseDeColor(v: ViolacionColor, nombre: string): string {
+  return v.motivo === "tercera_seguida"
+    ? `${nombre} lleva ${v.color} por tercera vez seguida: era eso o repetir rival.`
+    : `${nombre} lleva tres ${v.color} más que del otro color: era eso o repetir rival.`;
+}
+
+/**
+ * La liguilla, SIEMPRE EN ORDEN DE TPN: el método del círculo reparte los cruces según
+ * el orden de la lista, y con otro orden saldría otro calendario (el fallo de las
+ * liguillas antiguas, que lo recalculaban con un orden que Postgres no garantiza). Si lo
+ * jugado no sale del calendario (liguillas viejas), se completa sin repetir.
+ */
+function rondaLiguilla(
+  torneo: TorneoInterno,
+  inscritos: { ficha: string; tpn: number }[]
+): DecisionRonda {
+  const porTpn = [...inscritos].sort((a, b) => a.tpn - b.tpn).map((i) => i.ficha);
+  const ronda =
+    rondaLiguillaPorCalendario(porTpn, torneo.rondas) ?? siguienteRondaLiguilla(porTpn, torneo.rondas);
+  if (!ronda) return { error: SIN_EMPAREJAMIENTO };
+  return { emparejamientos: ronda.emparejamientos, descansa: ronda.descansa };
+}

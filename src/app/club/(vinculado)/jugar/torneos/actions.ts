@@ -22,15 +22,14 @@ import {
   type Valor,
 } from "@/lib/torneos/resultado-jugadores";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
-import {
-  calendarioLiguilla,
-  emparejarSuizo,
-  rondasRecomendadas,
-} from "@/lib/club/emparejar";
-import { estadoParaEmparejar, rondaCompleta } from "@/lib/club/clasificacion";
+import { calendarioLiguilla } from "@/lib/club/emparejar";
+import { rondaCompleta } from "@/lib/club/clasificacion";
+import { ordenInicial } from "@/lib/club/siembra";
 import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { difundirTorneo } from "@/lib/vivo/difundir";
-import { leerTorneo } from "./datos";
+import { leerTorneo, type TorneoInterno } from "./datos";
+import { decidirRonda } from "./decidir-ronda";
+import { leerFuerzaParaSiembra } from "./siembra-bd";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
 
 type Resultado = {
@@ -38,10 +37,25 @@ type Resultado = {
   id?: string;
   /**
    * Un aviso que NO es un error: la cosa se ha hecho, pero hay algo que decir. Nació
-   * para las revanchas del suizo, que hasta el 2026-08-26 pasaban en silencio.
+   * para las revanchas del suizo (hasta el 2026-08-26 pasaban en silencio); desde el
+   * holandés (2026-12-04) ya no hay revanchas, y lo usan el color que se rompió para no
+   * repetir rival y el emparejamiento aproximado.
    */
   aviso?: string;
 };
+
+/**
+ * Tope de rondas que se deja elegir en un suizo. No es el tope sin repetir (`ceil(N/2)`,
+ * que depende de cuántos se apunten y se mira al generar la ronda 1): es solo un límite
+ * de cordura para lo que llega del navegador.
+ */
+const RONDAS_MAXIMAS = 15;
+const ELIGE_RONDAS = `Elige cuántas rondas tendrá el suizo (de 1 a ${RONDAS_MAXIMAS}).`;
+
+/** Lo que llega del navegador no es de fiar: entero de 1 a RONDAS_MAXIMAS, o nada. */
+function rondasValidas(rondas: unknown): rondas is number {
+  return typeof rondas === "number" && Number.isInteger(rondas) && rondas >= 1 && rondas <= RONDAS_MAXIMAS;
+}
 
 function refrescar(id?: string): void {
   revalidatePath("/club/jugar/torneos");
@@ -61,6 +75,11 @@ export async function crearTorneoInterno(datos: {
   organizadoEn?: string;
   /** La página pública del torneo en ChessPairings, si se organiza allí. */
   urlPublica?: string;
+  /**
+   * Rondas del suizo, obligatorias si se juega en la app (FIDE C.04.1 art. 1: se
+   * declaran antes de empezar). En liguilla salen solas; en ChessPairings, allí.
+   */
+  rondas?: number;
 }): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
@@ -83,6 +102,11 @@ export async function crearTorneoInterno(datos: {
   // DÓNDE SE ORGANIZA (migración 0050). 'app' por defecto: un torneo sin decir nada es
   // de los de siempre, que se juegan aquí.
   const organizadoEn = datos.organizadoEn === "chesspairings" ? "chesspairings" : "app";
+  let rondasTotales: number | null = null;
+  if (datos.sistema === "suizo" && organizadoEn === "app") {
+    if (!rondasValidas(datos.rondas)) return { error: ELIGE_RONDAS };
+    rondasTotales = datos.rondas;
+  }
   const url = datos.urlPublica?.trim() || null;
   // LA MISMA PUERTA QUE AL CAMBIAR EL ENLACE (`ponerUrlPublica`): solo ChessPairings, y
   // el atajo que reparte su botón de compartir se resuelve ya al crear. Antes aquí bastaba
@@ -111,6 +135,7 @@ export async function crearTorneoInterno(datos: {
       creado_por: sesion.userId,
       base_min: baseMin,
       incremento_s: incrementoS,
+      rondas_totales: rondasTotales,
     })
     .select("id")
     .single();
@@ -118,6 +143,58 @@ export async function crearTorneoInterno(datos: {
 
   refrescar();
   return { id: data.id };
+}
+
+/**
+ * Cambia el sistema (suizo o liguilla) y, en suizo, las rondas. Solo antes de la ronda 1
+ * y solo en los torneos que se juegan en la app: con una ronda jugada, cambiar de sistema
+ * dejaría lo jugado sin sentido, y en ChessPairings el formato lo lleva ChessPairings.
+ *
+ * En liguilla `rondas_totales` vuelve a null: sale sola al generar la ronda 1 (N−1 o N).
+ */
+export async function cambiarFormato(
+  tournamentId: string,
+  datos: { sistema: "suizo" | "liguilla"; rondas?: number }
+): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.esJunta) return { error: "No autorizado" };
+
+  const YA_EMPEZADO = "El torneo ya ha empezado: el formato ya no se puede cambiar.";
+  const supabase = await createServerSupabase();
+  const { data: torneo, error: errorLeer } = await supabase
+    .from("club_tournaments")
+    .select("estado, organizado_en")
+    .eq("id", tournamentId)
+    .maybeSingle();
+  if (errorLeer) return { error: errorLeer.message };
+  if (!torneo) return { error: "Ese torneo no existe." };
+  if (torneo.organizado_en !== "app") return { error: "Este torneo se lleva en ChessPairings." };
+  if (torneo.estado !== "inscripcion") return { error: YA_EMPEZADO };
+
+  // Lo que llega del navegador no es de fiar, tampoco el sistema.
+  const sistema = datos?.sistema;
+  if (sistema !== "suizo" && sistema !== "liguilla") return { error: "Elige el sistema de juego." };
+  let rondasTotales: number | null = null;
+  if (sistema === "suizo") {
+    if (!rondasValidas(datos.rondas)) return { error: ELIGE_RONDAS };
+    rondasTotales = datos.rondas;
+  }
+
+  // CONDICIONADO A QUE SIGA EN INSCRIPCIÓN: si otro de la junta genera la ronda 1 entre
+  // la lectura y aquí, no se cambia el formato de un torneo ya empezado.
+  const { data: escrito, error } = await supabase
+    .from("club_tournaments")
+    .update({ sistema, rondas_totales: rondasTotales })
+    .eq("id", tournamentId)
+    .eq("estado", "inscripcion")
+    .eq("organizado_en", "app")
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!escrito) return { error: YA_EMPEZADO };
+
+  refrescar(tournamentId);
+  return {};
 }
 
 /**
@@ -176,12 +253,20 @@ export async function cambiarInscripcion(
 /**
  * Genera la ronda siguiente.
  *
- * En liguilla se calcula el calendario completo la primera vez y se van creando
- * las rondas de ese calendario; en suizo cada ronda se empareja con los
- * resultados de las anteriores, que es lo que hace suizo a un suizo.
+ * QUÉ RONDA SALE lo decide `decidirRonda` (`decidir-ronda.ts`, puro y probado): el suizo
+ * con el holandés FIDE y la liguilla con el calendario por TPN. Aquí se lee, se prepara
+ * el torneo (TPN y sorteo de color) y se guarda.
  *
- * No deja generar si la ronda anterior tiene partidas sin resultado: emparejar
- * con datos a medias daría un cruce que habría que deshacer.
+ * NO SE ESCRIBE NADA HASTA SABER QUE HAY RONDA. El TPN y el sorteo se calculan en
+ * memoria, se le pasan a `decidirRonda` y solo si sale una ronda se guardan, en este
+ * orden: TPN, color, ronda, emparejamientos. Si algo falla a medias:
+ * - con el TPN o el color ya guardados, la siguiente llamada los reutiliza (o, si falta
+ *   algún TPN, los recalcula todos) y decide la misma ronda;
+ * - si fallan los emparejamientos, se borra la ronda recién creada: no queda una ronda
+ *   a medias.
+ *
+ * No deja generar si la ronda anterior tiene partidas sin resultado: emparejar con datos
+ * a medias daría un cruce que habría que deshacer.
  */
 export async function generarRonda(tournamentId: string): Promise<Resultado> {
   const sesion = await sesionVerificada();
@@ -190,6 +275,8 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   const supabase = await createServerSupabase();
   const torneo = await leerTorneo(supabase, tournamentId);
   if (!torneo) return { error: "Ese torneo no existe." };
+  // En ChessPairings las rondas las hace ChessPairings: aquí son de solo lectura.
+  if (torneo.organizadoEn !== "app") return { error: "Este torneo se lleva en ChessPairings." };
   if (torneo.estado === "terminado") return { error: "El torneo ya ha terminado." };
   if (torneo.inscritos.length < 2) {
     return { error: "Hacen falta al menos dos inscritos." };
@@ -203,77 +290,124 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   const numero = torneo.rondas.length + 1;
   const fichas = torneo.inscritos.map((i) => i.ficha);
 
-  let repetidas = 0;
-  let emparejamientos: { blancas: string; negras: string }[];
-  let descansa: string | null;
-
-  if (torneo.sistema === "liguilla") {
-    const calendario = calendarioLiguilla(fichas);
-    if (numero > calendario.length) {
-      return { error: "La liguilla ya tiene todas sus rondas." };
-    }
-    const ronda = calendario[numero - 1];
-    emparejamientos = ronda.emparejamientos;
-    descansa = ronda.descansa;
-  } else {
-    const tope = torneo.rondasTotales ?? rondasRecomendadas(fichas.length);
-    if (numero > tope) return { error: `Este suizo es de ${tope} rondas.` };
-    const estado = estadoParaEmparejar(torneo.rondas, torneo.inscritos);
-    const ronda = emparejarSuizo(estado, numero);
-    emparejamientos = ronda.emparejamientos;
-    descansa = ronda.descansa;
-    // LAS REVANCHAS SE DICEN. `emparejarSuizo` repite el enfrentamiento más cercano en
-    // puntos cuando alguien ya ha jugado contra todos los que quedan —es lo correcto en
-    // un torneo de club, mejor una revancha que una ronda imposible— pero esa lista
-    // llevaba meses calculándose sin que nadie la mirara. Un emparejamiento repetido en
-    // silencio es de las cosas que descubre el jugador, no el organizador.
-    if (ronda.repeticiones.length > 0) {
-      repetidas = ronda.repeticiones.length;
+  // ORDEN INICIAL (TPN). Solo se puede inscribir en 'inscripcion', así que o lo tienen
+  // todos o no lo tiene nadie (los torneos de antes de la 0058, que entran aquí con la
+  // fuerza de hoy). Si falta alguno, se recalculan TODOS.
+  let siembra: { ficha: string; tpn: number; eloSiembra: number | null }[] | null = null;
+  if (torneo.inscritos.some((i) => i.tpn === null)) {
+    siembra = ordenInicial(await leerFuerzaParaSiembra(supabase, fichas));
+    if (siembra.length !== fichas.length) {
+      return { error: "No se ha podido leer la ficha de todos los inscritos. Prueba otra vez." };
     }
   }
 
+  // SORTEO DE COLOR (C.04.3 5.1): lo único aleatorio de todo el sistema. Se guarda para
+  // que el resto sea reproducible.
+  const colorSorteado: "blancas" | "negras" | null =
+    torneo.colorInicial === null ? (Math.random() < 0.5 ? "blancas" : "negras") : null;
+
+  // El torneo tal como quedará guardado, para decidir con él sin releerlo.
+  const porFicha = new Map((siembra ?? []).map((s) => [s.ficha, s]));
+  const preparado: TorneoInterno = {
+    ...torneo,
+    colorInicial: torneo.colorInicial ?? colorSorteado,
+    inscritos: siembra
+      ? torneo.inscritos.map((i) => ({
+          ...i,
+          tpn: porFicha.get(i.ficha)?.tpn ?? null,
+          eloSiembra: porFicha.get(i.ficha)?.eloSiembra ?? null,
+        }))
+      : torneo.inscritos,
+  };
+
+  const decision = decidirRonda(preparado, numero);
+  if ("error" in decision) return { error: decision.error };
+
+  if (siembra) {
+    // EL UNIQUE (tournament_id, tpn) NO ES DIFERIBLE: escribir encima de un TPN viejo
+    // podría chocar con otro que aún no se ha movido. Primero todos a null, luego uno a uno.
+    const { error: errorLimpiar } = await supabase
+      .from("club_tournament_players")
+      .update({ tpn: null, elo_siembra: null })
+      .eq("tournament_id", tournamentId);
+    if (errorLimpiar) return { error: errorLimpiar.message };
+    const escritos = await Promise.all(
+      siembra.map((s) =>
+        supabase
+          .from("club_tournament_players")
+          .update({
+            tpn: s.tpn,
+            elo_siembra: s.eloSiembra === null ? null : Math.round(s.eloSiembra),
+          })
+          .eq("tournament_id", tournamentId)
+          .eq("player_id", s.ficha)
+      )
+    );
+    const fallo = escritos.find((r) => r.error)?.error;
+    if (fallo) return { error: fallo.message };
+  }
+
+  if (colorSorteado) {
+    // Solo si sigue sin sortear: dos de la junta pulsando a la vez no pueden dejar
+    // guardado un sorteo y haber emparejado con el otro.
+    const { data: sorteado, error: errorColor } = await supabase
+      .from("club_tournaments")
+      .update({ color_inicial: colorSorteado })
+      .eq("id", tournamentId)
+      .is("color_inicial", null)
+      .select("id")
+      .maybeSingle();
+    if (errorColor) return { error: errorColor.message };
+    if (!sorteado) {
+      refrescar(tournamentId);
+      return { error: HA_CAMBIADO };
+    }
+  }
+
+  // unique (tournament_id, numero): si otro ha generado esta ronda a la vez, esto falla.
   const { data: rondaCreada, error: errorRonda } = await supabase
     .from("club_rounds")
-    .insert({ tournament_id: tournamentId, numero, descansa_id: descansa })
+    .insert({ tournament_id: tournamentId, numero, descansa_id: decision.descansa })
     .select("id")
     .single();
   if (errorRonda) return { error: errorRonda.message };
 
+  // La mesa es el orden que da quien decide (en suizo, el de C.04.2 3.6).
   const { error: errorPares } = await supabase.from("club_pairings").insert(
-    emparejamientos.map((e, i) => ({
+    decision.emparejamientos.map((e, i) => ({
       round_id: rondaCreada.id,
       mesa: i + 1,
       blancas_id: e.blancas,
       negras_id: e.negras,
     }))
   );
-  if (errorPares) return { error: errorPares.message };
+  if (errorPares) {
+    // Una ronda sin sus partidas no se puede quedar: se deshace.
+    const { error: errorDeshacer } = await supabase.from("club_rounds").delete().eq("id", rondaCreada.id);
+    if (errorDeshacer) {
+      console.error("[torneo] ronda a medias sin deshacer", tournamentId, numero, errorDeshacer.message);
+    }
+    return { error: errorPares.message };
+  }
 
-  // La primera ronda arranca el torneo, y a partir de ahí la lista de inscritos
-  // queda cerrada.
+  // La primera ronda arranca el torneo, y a partir de ahí la lista de inscritos queda
+  // cerrada. En liguilla las rondas salen solas; en suizo se eligieron antes y no se tocan.
   if (torneo.estado === "inscripcion") {
-    await supabase
+    const { error: errorEstado } = await supabase
       .from("club_tournaments")
-      .update({
-        estado: "en_curso",
-        rondas_totales:
-          torneo.sistema === "liguilla"
-            ? calendarioLiguilla(fichas).length
-            : (torneo.rondasTotales ?? rondasRecomendadas(fichas.length)),
-      })
+      .update(
+        torneo.sistema === "liguilla"
+          ? { estado: "en_curso", rondas_totales: calendarioLiguilla(fichas).length }
+          : { estado: "en_curso" }
+      )
       .eq("id", tournamentId);
+    if (errorEstado) {
+      console.error("[torneo] no se pudo pasar a en_curso", tournamentId, errorEstado.message);
+    }
   }
 
   refrescar(tournamentId);
-  if (repetidas > 0) {
-    return {
-      aviso:
-        repetidas === 1
-          ? `Ronda ${numero} generada, pero una partida es una revancha: ya no quedaban rivales nuevos para todos.`
-          : `Ronda ${numero} generada, pero ${repetidas} partidas son revanchas: ya no quedaban rivales nuevos para todos.`,
-    };
-  }
-  return {};
+  return decision.aviso ? { aviso: decision.aviso } : {};
 }
 
 /**
@@ -748,15 +882,27 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
   if (error) return { error: error.message };
 
   // Si no queda ninguna ronda, el torneo vuelve a admitir inscripciones.
+  //
+  // Y SE OLVIDAN EL ORDEN INICIAL Y EL SORTEO: al generar otra vez la ronda 1 se
+  // recalculan, porque entre medias pueden cambiar los inscritos o sus ELO. Se acepta que
+  // eso permita repetir el sorteo de color (spec 2026-12-04).
   const { count } = await supabase
     .from("club_rounds")
     .select("id", { count: "exact", head: true })
     .eq("tournament_id", tournamentId);
   if ((count ?? 0) === 0) {
-    await supabase
-      .from("club_tournaments")
-      .update({ estado: "inscripcion" })
-      .eq("id", tournamentId);
+    const [{ error: errorTorneo }, { error: errorInscritos }] = await Promise.all([
+      supabase
+        .from("club_tournaments")
+        .update({ estado: "inscripcion", color_inicial: null })
+        .eq("id", tournamentId),
+      supabase
+        .from("club_tournament_players")
+        .update({ tpn: null, elo_siembra: null })
+        .eq("tournament_id", tournamentId),
+    ]);
+    const fallo = errorTorneo ?? errorInscritos;
+    if (fallo) return { error: fallo.message };
   }
 
   refrescar(tournamentId);
