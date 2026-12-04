@@ -100,16 +100,28 @@ export default async function VincularPage({
     .from("seasons")
     .select("id, activa")
     .order("created_at", { ascending: false });
-  const temporada = (temporadas ?? []).find((t) => t.activa) ?? (temporadas ?? [])[0] ?? null;
+  const activa = (temporadas ?? []).find((t) => t.activa) ?? null;
+  const candidatas = [
+    ...(activa ? [activa] : []),
+    ...(temporadas ?? []).filter((t) => t !== activa),
+  ].slice(0, 2);
 
-  const { data: censo } = temporada
-    ? await admin
-        .from("force_order")
-        .select("numero, bis_index, elo_oficial, players(id, nombre, activo, de_prueba)")
-        .eq("season_id", temporada.id)
-        .order("numero")
-        .order("bis_index")
-    : { data: [] };
+  // Y SI LA ACTIVA AÚN NO TIENE ORDEN, LA ANTERIOR (revisión final del Interclubs 2027):
+  // la temporada se abre el 4 de enero con el orden vacío y la FACV lo publica el 5.
+  // Esos días la lista saldría vacía, que es justo el fallo del 2026-09-23 otra vez.
+  const leerCenso = (idTemporada: string) =>
+    admin
+      .from("force_order")
+      .select("numero, bis_index, elo_oficial, players(id, nombre, activo, de_prueba)")
+      .eq("season_id", idTemporada)
+      .order("numero")
+      .order("bis_index");
+  let censo: Awaited<ReturnType<typeof leerCenso>>["data"] = [];
+  for (const candidata of candidatas) {
+    const { data } = await leerCenso(candidata.id as string);
+    censo = data ?? [];
+    if (censo.length > 0) break;
+  }
 
   const [{ data: vinculados }, { data: pendientes }] = await Promise.all([
     admin.from("profiles").select("player_id").not("player_id", "is", null),
