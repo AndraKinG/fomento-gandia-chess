@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import {
+  emparejamientoMaximo,
+  esTopscorer,
+  hayEmparejamientoCompleto,
+  puedeDescansar,
+  puedenJugar,
+} from "./legalidad";
+import type { Color, EntradaHolandes, JugadorHolandes } from "./tipos";
+
+function jug(ficha: string, extra: Partial<JugadorHolandes> = {}): JugadorHolandes {
+  return {
+    ficha,
+    tpn: 1,
+    puntos: 0,
+    rivales: [],
+    colores: [],
+    haTenidoBye: false,
+    flotantes: [],
+    ...extra,
+  };
+}
+
+function entrada(
+  jugadores: JugadorHolandes[],
+  ronda = 3,
+  rondasTotales = 5
+): EntradaHolandes {
+  return { jugadores, ronda, rondasTotales, colorInicial: "blancas", puntosBye: 0.5 };
+}
+
+const dosBlancas: Color[] = ["blancas", "blancas"]; // preferencia absoluta por negras
+const dosNegras: Color[] = ["negras", "negras"]; // preferencia absoluta por blancas
+
+function pares(n: number, m: number[]): number {
+  return m.filter((x, i) => x > i).length;
+}
+
+describe("emparejamientoMaximo (Edmonds)", () => {
+  it("un triángulo da 1 par", () => {
+    const m = emparejamientoMaximo(3, [[0, 1], [1, 2], [0, 2]]);
+    expect(pares(3, m)).toBe(1);
+  });
+
+  it("un ciclo de 5 con una cuerda da 2 pares", () => {
+    const m = emparejamientoMaximo(5, [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 2]]);
+    expect(pares(5, m)).toBe(2);
+  });
+
+  it("Petersen da 5 pares (rompe a los codiciosos)", () => {
+    const aristas: [number, number][] = [];
+    for (let i = 0; i < 5; i++) {
+      aristas.push([i, (i + 1) % 5]); // exterior
+      aristas.push([i, i + 5]); // radios
+      aristas.push([5 + i, 5 + ((i + 2) % 5)]); // estrella interior
+    }
+    const m = emparejamientoMaximo(10, aristas);
+    expect(pares(10, m)).toBe(5);
+    // coherencia: la pareja de mi pareja soy yo
+    m.forEach((p, i) => expect(m[p]).toBe(i));
+  });
+
+  it("un grafo vacío da todo -1", () => {
+    expect(emparejamientoMaximo(4, [])).toEqual([-1, -1, -1, -1]);
+  });
+
+  it("es determinista", () => {
+    const a: [number, number][] = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2]];
+    expect(emparejamientoMaximo(4, a)).toEqual(emparejamientoMaximo(4, a));
+  });
+});
+
+describe("esTopscorer (Art. 1.8)", () => {
+  it("solo en la última ronda y con más de la mitad", () => {
+    const j = jug("a", { puntos: 2 });
+    expect(esTopscorer(j, entrada([j], 3, 3))).toBe(true);
+    expect(esTopscorer(j, entrada([j], 2, 3))).toBe(false);
+    expect(esTopscorer(jug("b", { puntos: 1.5 }), entrada([], 3, 3))).toBe(false);
+  });
+});
+
+describe("puedenJugar", () => {
+  it("falla si ya jugaron (C1)", () => {
+    const a = jug("a", { rivales: ["b"] });
+    const b = jug("b", { rivales: ["a"] });
+    expect(puedenJugar(a, b, entrada([a, b]), false)).toBe(false);
+    expect(puedenJugar(a, b, entrada([a, b]), true)).toBe(false);
+  });
+
+  it("C3: misma preferencia absoluta y ninguno topscorer no juegan; relajando sí", () => {
+    const a = jug("a", { colores: dosBlancas, puntos: 1 });
+    const b = jug("b", { colores: dosBlancas, puntos: 1 });
+    const e = entrada([a, b], 3, 5);
+    expect(puedenJugar(a, b, e, false)).toBe(false);
+    expect(puedenJugar(a, b, e, true)).toBe(true);
+  });
+
+  it("C3: en la última ronda, con topscorers, sí pueden", () => {
+    const a = jug("a", { colores: dosNegras, puntos: 2 });
+    const b = jug("b", { colores: dosNegras, puntos: 2 });
+    expect(puedenJugar(a, b, entrada([a, b], 3, 3), false)).toBe(true);
+  });
+
+  it("C3 (2.1): basta con que UNO sea topscorer", () => {
+    const a = jug("a", { colores: dosNegras, puntos: 2 });
+    const b = jug("b", { colores: dosNegras, puntos: 1 });
+    expect(puedenJugar(a, b, entrada([a, b], 3, 3), false)).toBe(true);
+  });
+
+  it("C3: preferencias absolutas contrarias o no absolutas no chocan", () => {
+    const a = jug("a", { colores: dosBlancas });
+    const b = jug("b", { colores: dosNegras });
+    const c = jug("c", { colores: ["blancas"] });
+    const d = jug("d", { colores: ["blancas"] });
+    const e = entrada([a, b, c, d]);
+    expect(puedenJugar(a, b, e, false)).toBe(true);
+    expect(puedenJugar(c, d, e, false)).toBe(true);
+  });
+});
+
+describe("puedeDescansar (C2)", () => {
+  it("solo quien no ha tenido bye", () => {
+    expect(puedeDescansar(jug("a"))).toBe(true);
+    expect(puedeDescansar(jug("a", { haTenidoBye: true }))).toBe(false);
+  });
+});
+
+describe("hayEmparejamientoCompleto (C4)", () => {
+  it("caso ChessPairings de 2026-08-26: dos sin bye que ya jugaron a los tres con bye → false", () => {
+    const a = jug("a", { rivales: ["c", "d", "e"] });
+    const b = jug("b", { rivales: ["c", "d", "e"] });
+    const c = jug("c", { haTenidoBye: true, rivales: ["a", "b"] });
+    const d = jug("d", { haTenidoBye: true, rivales: ["a", "b"] });
+    const e = jug("e", { haTenidoBye: true, rivales: ["a", "b"] });
+    const js = [a, b, c, d, e];
+    expect(hayEmparejamientoCompleto(js, entrada(js), false)).toBe(false);
+  });
+
+  it("variante factible: b no ha jugado a e → a descansa, b-e, c-d", () => {
+    // Misma situación, pero b solo ha jugado a c y d. Hay un emparejamiento legal:
+    // a descansa (sin bye gastado), b-e (no se han visto) y c-d (no se han visto).
+    const a = jug("a", { rivales: ["c", "d", "e"] });
+    const b = jug("b", { rivales: ["c", "d"] });
+    const c = jug("c", { haTenidoBye: true, rivales: ["a", "b"] });
+    const d = jug("d", { haTenidoBye: true, rivales: ["a", "b"] });
+    const e = jug("e", { haTenidoBye: true, rivales: ["a"] });
+    const js = [a, b, c, d, e];
+    expect(hayEmparejamientoCompleto(js, entrada(js), false)).toBe(true);
+  });
+
+  it("par de jugadores: sin bye posible, todos deben emparejarse", () => {
+    const a = jug("a", { rivales: ["b"] });
+    const b = jug("b", { rivales: ["a"] });
+    const js = [a, b];
+    expect(hayEmparejamientoCompleto(js, entrada(js), false)).toBe(false);
+    expect(hayEmparejamientoCompleto([jug("a"), jug("b")], entrada([]), false)).toBe(true);
+  });
+
+  it("C3 puede impedir la completitud y relajarlo la devuelve", () => {
+    const a = jug("a", { colores: dosBlancas, puntos: 1 });
+    const b = jug("b", { colores: dosBlancas, puntos: 1 });
+    const js = [a, b];
+    expect(hayEmparejamientoCompleto(js, entrada(js, 3, 5), false)).toBe(false);
+    expect(hayEmparejamientoCompleto(js, entrada(js, 3, 5), true)).toBe(true);
+  });
+});
