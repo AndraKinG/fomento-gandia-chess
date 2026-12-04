@@ -168,10 +168,10 @@ describe("buscarFichaDelOrden", () => {
     { id: "manual", nombre: "Borja Gregori Olivares", fide_id: null },
     { id: "otro", nombre: "Pedro Aalbersberg Kroon", fide_id: "999" },
     { id: "jairo", nombre: "Jairo Manuel Hernández González", fide_id: null },
-    { id: "mote", nombre: "Ximo Ferrer Sanchis", alias: "Joaquim", fide_id: null },
-    { id: "lluis1", nombre: "Lluís Ortolà Mas", fide_id: null },
-    { id: "lluis2", nombre: "Lluís Ortolà Mas Pellicer", fide_id: null },
-    { id: "federado", nombre: "Vicent Andrés Climent Boix", fide_id: "777" },
+    { id: "mote", nombre: "Pepe Inventado Ficticio", alias: "Josep", fide_id: null },
+    { id: "lluis1", nombre: "Lluís Imaginà Fals", fide_id: null },
+    { id: "lluis2", nombre: "Lluís Imaginà Fals Supòsit", fide_id: null },
+    { id: "federado", nombre: "Vicent Andrés Ficció Irreal", fide_id: "777" },
   ];
   const indice = indicePorNombre(fichas);
   const fides = new Map(fichas.map((f) => [f.id, f.fide_id]));
@@ -199,18 +199,18 @@ describe("buscarFichaDelOrden", () => {
   });
 
   it("con FIDE en la línea, cruza por el alias de la ficha (aproximada)", () => {
-    expect(buscarFichaDelOrden("Ferrer Sanchis, Joaquim", "123", indice, fides)).toEqual({
+    expect(buscarFichaDelOrden("Inventado Ficticio, Josep", "123", indice, fides)).toEqual({
       id: "mote",
       aproximada: true,
     });
   });
 
   it("con FIDE en la línea y DOS fichas que casarían, ninguna: se crea ficha nueva", () => {
-    expect(buscarFichaDelOrden("Ortola, Lluis", "123", indice, fides)).toBeNull();
+    expect(buscarFichaDelOrden("Imagina, Lluis", "123", indice, fides)).toBeNull();
   });
 
   it("con FIDE en la línea, la pasada tolerante NO acepta una ficha con OTRO FIDE", () => {
-    expect(buscarFichaDelOrden("Climent Boix, Vicent", "123", indice, fides)).toBeNull();
+    expect(buscarFichaDelOrden("Ficcio Irreal, Vicent", "123", indice, fides)).toBeNull();
   });
 
   it("con FIDE en la línea, NO acepta una ficha que tiene OTRO FIDE (aunque el nombre sea exacto)", () => {

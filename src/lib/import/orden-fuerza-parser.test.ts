@@ -13,7 +13,7 @@ describe("parseOrdenFuerza", () => {
     ]);
   });
   it("soporta numeros bis, incluido 0bis (RGC art. 50.2)", () => {
-    const r = parseOrdenFuerza("0bis; Vidal, Marc\n7bis; Soler, Pau; 55555555");
+    const r = parseOrdenFuerza("0bis; Vidal, Marc\n7bis; Imaginari, Pau; 55555555");
     expect(r.filas[0]).toMatchObject({ numero: 0, bisIndex: 1, nombre: "Vidal, Marc" });
     expect(r.filas[1]).toMatchObject({ numero: 7, bisIndex: 1, fideId: "55555555", fedaId: null });
   });
@@ -43,7 +43,7 @@ describe("parseOrdenFuerza", () => {
   });
   it("lee el ELO del orden de fuerza en la quinta columna, si la línea lo trae", () => {
     const r = parseOrdenFuerza(
-      "1; Perez Lopez, Ana; 11111111; ; 2105\n2; Garcia Ruiz, Luis; ; ; \n3\tSoler, Pau\t\t\t1850"
+      "1; Perez Lopez, Ana; 11111111; ; 2105\n2; Garcia Ruiz, Luis; ; ; \n3\tImaginari, Pau\t\t\t1850"
     );
     expect(r.errores).toEqual([]);
     expect(r.filas.map((f) => f.eloOficial)).toEqual([2105, null, 1850]);
