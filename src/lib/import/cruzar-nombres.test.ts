@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buscarFicha,
+  avisoCruceAproximado,
   buscarFichaDelOrden,
   claveNombre,
   fideCompatible,
@@ -167,20 +168,49 @@ describe("buscarFichaDelOrden", () => {
     { id: "manual", nombre: "Borja Gregori Olivares", fide_id: null },
     { id: "otro", nombre: "Pedro Aalbersberg Kroon", fide_id: "999" },
     { id: "jairo", nombre: "Jairo Manuel Hernández González", fide_id: null },
+    { id: "mote", nombre: "Ximo Ferrer Sanchis", alias: "Joaquim", fide_id: null },
+    { id: "lluis1", nombre: "Lluís Ortolà Mas", fide_id: null },
+    { id: "lluis2", nombre: "Lluís Ortolà Mas Pellicer", fide_id: null },
+    { id: "federado", nombre: "Vicent Andrés Climent Boix", fide_id: "777" },
   ];
   const indice = indicePorNombre(fichas);
   const fides = new Map(fichas.map((f) => [f.id, f.fide_id]));
 
-  it("sin FIDE en la línea, cruza también con la pasada tolerante", () => {
-    expect(buscarFichaDelOrden("Hernandez Gonzalez, Jairo", null, indice, fides)).toBe("jairo");
+  it("sin FIDE en la línea, cruza también con la pasada tolerante (sin marcarla)", () => {
+    expect(buscarFichaDelOrden("Hernandez Gonzalez, Jairo", null, indice, fides)).toEqual({
+      id: "jairo",
+      aproximada: false,
+    });
   });
 
   it("con FIDE en la línea y la ficha sin FIDE, acepta la clave EXACTA", () => {
-    expect(buscarFichaDelOrden("Gregori Olivares, Borja", "123", indice, fides)).toBe("manual");
+    expect(buscarFichaDelOrden("Gregori Olivares, Borja", "123", indice, fides)).toEqual({
+      id: "manual",
+      aproximada: false,
+    });
   });
 
-  it("con FIDE en la línea, NO acepta la pasada tolerante", () => {
-    expect(buscarFichaDelOrden("Hernandez Gonzalez, Jairo", "123", indice, fides)).toBeNull();
+  it("con FIDE en la línea, acepta la pasada tolerante si UNA sola ficha sin FIDE casa, y la marca como aproximada", () => {
+    // El nombre de pila que la FACV no publica ("Manuel"): antes acababa en ficha duplicada.
+    expect(buscarFichaDelOrden("Hernandez Gonzalez, Jairo", "123", indice, fides)).toEqual({
+      id: "jairo",
+      aproximada: true,
+    });
+  });
+
+  it("con FIDE en la línea, cruza por el alias de la ficha (aproximada)", () => {
+    expect(buscarFichaDelOrden("Ferrer Sanchis, Joaquim", "123", indice, fides)).toEqual({
+      id: "mote",
+      aproximada: true,
+    });
+  });
+
+  it("con FIDE en la línea y DOS fichas que casarían, ninguna: se crea ficha nueva", () => {
+    expect(buscarFichaDelOrden("Ortola, Lluis", "123", indice, fides)).toBeNull();
+  });
+
+  it("con FIDE en la línea, la pasada tolerante NO acepta una ficha con OTRO FIDE", () => {
+    expect(buscarFichaDelOrden("Climent Boix, Vicent", "123", indice, fides)).toBeNull();
   });
 
   it("con FIDE en la línea, NO acepta una ficha que tiene OTRO FIDE (aunque el nombre sea exacto)", () => {
@@ -188,11 +218,22 @@ describe("buscarFichaDelOrden", () => {
   });
 
   it("sin FIDE en la línea, una ficha con FIDE se sigue aceptando por nombre", () => {
-    expect(buscarFichaDelOrden("Aalbersberg Kroon, Pedro", null, indice, fides)).toBe("otro");
+    expect(buscarFichaDelOrden("Aalbersberg Kroon, Pedro", null, indice, fides)).toEqual({
+      id: "otro",
+      aproximada: false,
+    });
   });
 
   it("nadie con ese nombre: null", () => {
     expect(buscarFichaDelOrden("Nadie Ninguno, Fulano", "123", indice, fides)).toBeNull();
     expect(buscarFichaDelOrden("Nadie Ninguno, Fulano", null, indice, fides)).toBeNull();
+  });
+});
+
+describe("avisoCruceAproximado", () => {
+  it("dice la línea de la FACV y la ficha a la que se ha unido", () => {
+    expect(avisoCruceAproximado("Hernandez Gonzalez, Jairo", "Jairo Manuel Hernández González")).toBe(
+      "Hernandez Gonzalez, Jairo se ha unido por nombre aproximado a la ficha Jairo Manuel Hernández González: compruébalo."
+    );
   });
 });

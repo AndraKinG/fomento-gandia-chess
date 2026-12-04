@@ -6,7 +6,12 @@ import { esAdmin, esJunta } from "@/lib/auth/es-admin";
 import { actualizarEloActualCore } from "@/lib/import/facv-elo-actual-apply";
 import { parseOrdenFuerza } from "@/lib/import/orden-fuerza-parser";
 import { sincronizarOrdenFuerzaFACVCore } from "@/lib/import/facv-of-apply";
-import { buscarFicha, buscarFichaDelOrden, indicePorNombre } from "@/lib/import/cruzar-nombres";
+import {
+  avisoCruceAproximado,
+  buscarFicha,
+  buscarFichaDelOrden,
+  indicePorNombre,
+} from "@/lib/import/cruzar-nombres";
 import { colocarFichaManual, eloOficialDe } from "@/lib/elo/colocar-ficha";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
@@ -44,6 +49,39 @@ function mensajeAltaTemporada(error: { code?: string; message: string }): string
     return "Ya hay otra temporada activa: solo puede haber una. Recarga la página y vuelve a probar.";
   }
   return error.message;
+}
+
+/**
+ * Deja las temporadas como estaban tras un alta a medias: borra la nueva (si llegó a
+ * crearse) y reactiva las de antes. Devuelve null si lo consiguió, o el texto que hay que
+ * enseñar si no — y en ese caso ya lo ha mandado a Admin → Errores. Lo usan "Abrir
+ * temporada nueva" y la importación manual. Sin exportar: en un fichero "use server" todo
+ * lo exportado es una acción llamable desde el navegador.
+ */
+async function deshacerAltaTemporada(
+  admin: ReturnType<typeof createAdminClient>,
+  idNueva: string | null,
+  idsPrevios: readonly string[],
+  quien: string
+): Promise<string | null> {
+  const fallos: string[] = [];
+  if (idNueva) {
+    const { error } = await admin.from("seasons").delete().eq("id", idNueva);
+    if (error) fallos.push(`borrar la temporada nueva (${error.message})`);
+  }
+  if (idsPrevios.length > 0) {
+    const { error } = await admin
+      .from("seasons").update({ activa: true }).in("id", [...idsPrevios]);
+    if (error) fallos.push(`reactivar la temporada anterior (${error.message})`);
+  }
+  if (fallos.length === 0) return null;
+  const detalle = fallos.join("; ");
+  await registrarError({
+    origen: "servidor",
+    mensaje: `${quien}: no se pudo deshacer el cambio a medias: ${detalle}`,
+    ruta: "/club/admin/orden-fuerza",
+  });
+  return `No se pudo dejar todo como estaba: ${detalle}. Revisa las temporadas en Supabase.`;
 }
 
 export type ResultadoAbrirTemporada = {
@@ -109,30 +147,8 @@ export async function abrirTemporada(
   if (lecturaErr) return { ...vacio, error: lecturaErr.message };
   const idsPrevios = (previamenteActivas ?? []).map((s) => s.id as string);
 
-  /**
-   * Deja las temporadas como estaban: borra la nueva (si llegó a crearse) y reactiva las
-   * de antes. Devuelve null si lo consiguió, o el texto que hay que enseñar si no — en
-   * cuyo caso ya lo ha mandado a Admin → Errores.
-   */
-  async function dejarComoEstaba(idNueva: string | null): Promise<string | null> {
-    const fallos: string[] = [];
-    if (idNueva) {
-      const { error } = await admin.from("seasons").delete().eq("id", idNueva);
-      if (error) fallos.push(`borrar la temporada nueva (${error.message})`);
-    }
-    if (idsPrevios.length > 0) {
-      const { error } = await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
-      if (error) fallos.push(`reactivar la temporada anterior (${error.message})`);
-    }
-    if (fallos.length === 0) return null;
-    const detalle = fallos.join("; ");
-    await registrarError({
-      origen: "servidor",
-      mensaje: `Abrir temporada: no se pudo deshacer el cambio a medias: ${detalle}`,
-      ruta: "/club/admin/orden-fuerza",
-    });
-    return `No se pudo dejar todo como estaba: ${detalle}. Revisa las temporadas en Supabase.`;
-  }
+  const dejarComoEstaba = (idNueva: string | null) =>
+    deshacerAltaTemporada(admin, idNueva, idsPrevios, "Abrir temporada");
 
   /** El error que se enseña, con la vuelta atrás ya intentada y contada con verdad. */
   async function fallarYDeshacer(
@@ -175,22 +191,23 @@ export async function abrirTemporada(
   // ¿Ha traído la FACV el orden de la temporada pasada? Se compara con la anterior más
   // reciente (no con "la que estaba activa": fuera de temporada no hay ninguna).
   const avisos = [...(resultado.avisos ?? [])];
-  const { data: anterior } = await admin
+  const { data: anterior, error: anteriorErr } = await admin
     .from("seasons")
     .select("id")
     .neq("id", nueva.id)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (anterior) {
+  if (anteriorErr) {
+    avisos.push(`No se pudo comparar con la temporada anterior: ${anteriorErr.message}`);
+  } else if (anterior) {
     const [{ data: ordenNuevo, error: e1 }, { data: ordenViejo, error: e2 }] = await Promise.all([
       admin.from("force_order").select("player_id, numero, bis_index").eq("season_id", nueva.id),
       admin.from("force_order").select("player_id, numero, bis_index").eq("season_id", anterior.id),
     ]);
-    if (e1 || e2) {
-      avisos.push(
-        "No se pudo comparar el orden nuevo con el de la temporada anterior: revisa a mano que sea el nuevo."
-      );
+    const ordenErr = e1 ?? e2;
+    if (ordenErr) {
+      avisos.push(`No se pudo comparar con la temporada anterior: ${ordenErr.message}`);
     } else if (mismoOrden(ordenNuevo ?? [], ordenViejo ?? [])) {
       avisos.unshift(AVISO_ORDEN_REPETIDO);
     }
@@ -228,13 +245,23 @@ export async function importarOrdenFuerza(
   // que la sincronización con la FACV: en `players` conviven "Apellidos, Nombre" y
   // "Nombre Apellidos", y con nombre exacto una ficha hecha a mano se quedaba sin
   // reconocer y el respaldo creaba una SEGUNDA ficha de la misma persona.
-  const { data: todasLasFichas } = await admin.from("players").select("id, nombre, fide_id");
+  const { data: todasLasFichas } = await admin
+    .from("players").select("id, nombre, alias, fide_id");
   const indice = indicePorNombre(
-    (todasLasFichas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string }))
+    (todasLasFichas ?? []).map((p) => ({
+      id: p.id as string,
+      nombre: p.nombre as string,
+      alias: (p.alias as string | null) ?? null,
+    }))
   );
   const fidePorFicha = new Map(
     (todasLasFichas ?? []).map((p) => [p.id as string, (p.fide_id as string | null) ?? null])
   );
+  const nombrePorFicha = new Map(
+    (todasLasFichas ?? []).map((p) => [p.id as string, p.nombre as string])
+  );
+  // Cada cruce por nombre aproximado se avisa, para que el admin lo compruebe.
+  const avisosCruce: string[] = [];
   const resueltos: {
     playerId: string;
     numero: number;
@@ -257,10 +284,17 @@ export async function importarOrdenFuerza(
     }
     // Sin id, o con un id que ninguna ficha tiene todavía (la hecha a mano antes de
     // federarse): por nombre. El índice descarta las claves ambiguas, así que esto
-    // nunca elige entre dos fichas. Con FIDE en la línea, solo la clave exacta y nunca
-    // una ficha con OTRO FIDE (`buscarFichaDelOrden`): justo debajo se le estampa.
+    // nunca elige entre dos fichas. Con FIDE en la línea: clave exacta, o aproximada si
+    // UNA sola ficha sin FIDE casa (y se avisa), nunca una ficha con OTRO FIDE
+    // (`buscarFichaDelOrden`) — justo debajo se le estampa.
     if (!playerId) {
-      playerId = buscarFichaDelOrden(fila.nombre, fila.fideId, indice, fidePorFicha);
+      const cruce = buscarFichaDelOrden(fila.nombre, fila.fideId, indice, fidePorFicha);
+      playerId = cruce?.id ?? null;
+      if (cruce?.aproximada) {
+        avisosCruce.push(
+          avisoCruceAproximado(fila.nombre, nombrePorFicha.get(cruce.id) ?? cruce.id)
+        );
+      }
       // Reconocida por nombre y con un ID FIDE que la ficha no tenía: se le guarda, como
       // hace la sincronización, para que la próxima vez se cruce por id.
       if (playerId && fila.fideId) {
@@ -291,8 +325,10 @@ export async function importarOrdenFuerza(
   // orden de fuerza en una sola llamada. Si el insert masivo falla, se
   // revierte manualmente el alta de la temporada y se restauran las
   // temporadas que estaban activas antes de empezar.
-  const { data: previamenteActivas } = await admin
+  const { data: previamenteActivas, error: previasErr } = await admin
     .from("seasons").select("id").eq("activa", true);
+  if (previasErr) return { error: previasErr.message };
+  const idsPrevios = (previamenteActivas ?? []).map((s) => s.id as string);
 
   const { error: deactivateErr } = await admin
     .from("seasons").update({ activa: false }).eq("activa", true);
@@ -305,11 +341,8 @@ export async function importarOrdenFuerza(
   if (seasonErr) {
     // Con los índices de la 0055 esto choca, por ejemplo, con un nombre repetido: hay
     // que volver a activar las de antes, o el club se queda sin temporada en curso.
-    const idsPrevios = (previamenteActivas ?? []).map((s) => s.id);
-    if (idsPrevios.length > 0) {
-      await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
-    }
-    return { error: mensajeAltaTemporada(seasonErr) };
+    const fallo = await deshacerAltaTemporada(admin, null, idsPrevios, "Importación manual");
+    return { error: [mensajeAltaTemporada(seasonErr), fallo].filter(Boolean).join(". ") };
   }
 
   const { error: orderErr } = await admin.from("force_order").insert(
@@ -322,16 +355,21 @@ export async function importarOrdenFuerza(
     }))
   );
   if (orderErr) {
-    await admin.from("seasons").delete().eq("id", season.id);
-    const idsPrevios = (previamenteActivas ?? []).map((s) => s.id);
-    if (idsPrevios.length > 0) {
-      await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
-    }
-    return { error: orderErr.message };
+    const fallo = await deshacerAltaTemporada(
+      admin,
+      season.id as string,
+      idsPrevios,
+      "Importación manual"
+    );
+    return { error: [orderErr.message, fallo].filter(Boolean).join(". ") };
   }
 
   revalidatePath("/club/admin/orden-fuerza");
-  return { ok: `Importados ${filas.length} jugadores en "${seasonNombre}"` };
+  return {
+    ok:
+      `Importados ${filas.length} jugadores en "${seasonNombre}"` +
+      (avisosCruce.length > 0 ? `. Revisa: ${avisosCruce.join(" ")}` : ""),
+  };
 }
 
 /** Número opcional de un formulario: null si viene vacío, NaN si no es un número. */
@@ -353,9 +391,13 @@ function enteroOpcional(valor: FormDataEntryValue | null): number | null | undef
  *
  * LO IMPORTANTE ES QUE LUEGO SE FUNDA, no que se cree. Cuando la FACV lo publique,
  * `sincronizarOrdenFuerzaFACVCore` tiene que reconocer ESTA ficha y no crear una
- * segunda: lo hace cruzando el nombre por conjunto de palabras, así que da igual si aquí
- * se escribió "Nombre Apellidos" y la FACV lo publica como "Apellidos, Nombre". Si se
- * conoce el ID FIDE, mejor ponerlo: entonces el cruce es por id y no depende del nombre.
+ * segunda. Si se conoce el ID FIDE, ponlo: entonces el cruce es por id y no depende del
+ * nombre. Si no, la FACV lo publica con su FIDE y el cruce es por nombre
+ * (`buscarFichaDelOrden`): con las mismas palabras —da igual "Nombre Apellidos" o
+ * "Apellidos, Nombre"— se funde sola; con un nombre aproximado (un nombre de pila de
+ * más, una palabra que solo está en el `alias`) se funde solo si es la ÚNICA ficha que
+ * casa, y la sincronización lo avisa para comprobarlo. Si dos fichas casarían, se crea
+ * una nueva y habrá que fundirlas a mano.
  */
 export async function crearFichaManual(formData: FormData): Promise<{
   ok?: string;

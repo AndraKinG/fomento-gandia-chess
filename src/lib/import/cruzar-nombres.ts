@@ -131,30 +131,51 @@ export function fideCompatible(fideLinea: string | null, fideFicha: string | nul
   return !fideLinea || !fideFicha || fideLinea === fideFicha;
 }
 
+/** Ficha encontrada para una línea del orden de fuerza, y si fue por nombre aproximado. */
+export type CruceDelOrden = { id: string; aproximada: boolean };
+
 /**
  * Ficha para una línea del ORDEN DE FUERZA que no se encontró por id (sincronización con
  * la FACV e importación manual de respaldo).
  *
- * MÁS ESTRICTO QUE `buscarFicha` cuando la línea trae ID FIDE (revisión de la tarea 4a de
- * Interclubs 2027): quien llama le estampa luego ese FIDE a la ficha, así que un cruce
+ * MÁS ESTRICTO QUE `buscarFicha` cuando la línea trae ID FIDE (revisiones de la tarea 4a
+ * de Interclubs 2027): quien llama le estampa luego ese FIDE a la ficha, así que un cruce
  * equivocado no solo enlazaba la fila a otra persona, sino que dejaba a esa persona con
  * un FIDE ajeno para siempre. Por eso, con FIDE en la línea:
- *   - solo vale la clave EXACTA del nombre (no la pasada tolerante, que acepta nombres
- *     truncados y de pila que faltan);
- *   - y nunca una ficha que ya tenga OTRO FIDE.
+ *   - la clave EXACTA del nombre vale si la ficha no tiene OTRO FIDE;
+ *   - la pasada tolerante (nombres de pila que faltan, truncados, palabras del `alias`)
+ *     vale solo si UNA ÚNICA ficha de todas casa y esa ficha no tiene OTRO FIDE. Se
+ *     devuelve con `aproximada: true` para que quien llama lo AVISE
+ *     (`avisoCruceAproximado`): es justo el caso de la ficha hecha a mano antes de
+ *     federarse, que hay que fundir, pero el admin tiene que poder comprobarlo;
+ *   - nunca una ficha que ya tenga OTRO FIDE: eso prueba que son dos personas.
  * Si no cuadra, se devuelve null y quien llama crea una ficha nueva: un duplicado se
  * funde a mano, un socio con la ficha de otro no se ve.
  *
- * Sin FIDE en la línea, lo de siempre: `buscarFicha` con su pasada tolerante.
+ * Sin FIDE en la línea, lo de siempre: `buscarFicha` con su pasada tolerante, sin marcar.
  */
 export function buscarFichaDelOrden(
   nombre: string,
   fideId: string | null,
   indice: IndiceFichas,
   fidePorFicha: ReadonlyMap<string, string | null>
-): string | null {
-  if (!fideId) return buscarFicha(nombre, indice);
+): CruceDelOrden | null {
+  if (!fideId) {
+    const id = buscarFicha(nombre, indice);
+    return id ? { id, aproximada: false } : null;
+  }
+  const compatible = (id: string) => fideCompatible(fideId, fidePorFicha.get(id) ?? null);
+
   const exacta = indice.exacto.get(claveNombre(nombre));
-  if (!exacta) return null;
-  return fideCompatible(fideId, fidePorFicha.get(exacta) ?? null) ? exacta : null;
+  if (exacta) return compatible(exacta) ? { id: exacta, aproximada: false } : null;
+
+  // Sin clave exacta, `buscarFicha` va directa a la pasada tolerante y solo devuelve una
+  // ficha si es la ÚNICA que casa entre todas.
+  const aproximada = buscarFicha(nombre, indice);
+  return aproximada && compatible(aproximada) ? { id: aproximada, aproximada: true } : null;
+}
+
+/** El aviso de un cruce aproximado, para que el admin lo compruebe ficha a ficha. */
+export function avisoCruceAproximado(lineaFacv: string, nombreFicha: string): string {
+  return `${lineaFacv} se ha unido por nombre aproximado a la ficha ${nombreFicha}: compruébalo.`;
 }

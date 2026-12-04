@@ -103,50 +103,6 @@ alter table public.seasons add column if not exists calendario_id_facv integer;
 alter table public.seasons add column if not exists inicio date;
 
 -- ---------------------------------------------------------------------------
--- 5. Una sola temporada activa y nombres sin repetir (ver punto 5 de la cabecera)
--- ---------------------------------------------------------------------------
--- Si los datos de hoy ya no lo cumplen, el `create unique index` fallaría con un error
--- poco claro. Se avisa antes, diciendo cuáles, para arreglarlo a mano y volver a ejecutar.
-do $$
-declare
-  v_activas integer;
-  v_detalle text;
-begin
-  select count(*), string_agg(s.nombre || ' (' || s.id::text || ')', '; ')
-    into v_activas, v_detalle
-    from public.seasons s
-   where s.activa;
-  if v_activas > 1 then
-    raise exception 'Hay % temporadas activas a la vez: %. Deja activa solo una (update public.seasons set activa = false where id = ...) antes de crear el índice.', v_activas, v_detalle;
-  end if;
-end $$;
-
-do $$
-declare
-  v_repetidos integer;
-  v_detalle text;
-begin
-  select count(*), string_agg(t.clave, '; ')
-    into v_repetidos, v_detalle
-    from (
-      select lower(s.nombre) || ' (' || count(*)::text || ' temporadas)' as clave
-        from public.seasons s
-       group by lower(s.nombre)
-      having count(*) > 1
-    ) t;
-  if v_repetidos > 0 then
-    raise exception 'Hay % nombre(s) de temporada repetidos (sin mirar mayúsculas): %. Renombra las sobrantes antes de crear el índice.', v_repetidos, v_detalle;
-  end if;
-end $$;
-
-create unique index if not exists seasons_una_activa
-  on public.seasons ((true))
-  where activa;
-
-create unique index if not exists seasons_nombre_unico
-  on public.seasons (lower(nombre));
-
--- ---------------------------------------------------------------------------
 -- 3a. Blindaje de `lineups`: ahora también al insertar
 -- ---------------------------------------------------------------------------
 -- Igual que la 0007, con estos cambios:
@@ -331,6 +287,50 @@ create unique index if not exists cars_un_coche_por_torneo
 create unique index if not exists cars_un_coche_por_jornada
   on public.cars (match_id, conductor_id)
   where match_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- 5. Una sola temporada activa y nombres sin repetir (ver punto 5 de la cabecera)
+-- ---------------------------------------------------------------------------
+-- Si los datos de hoy ya no lo cumplen, el `create unique index` fallaría con un error
+-- poco claro. Se avisa antes, diciendo cuáles, para arreglarlo a mano y volver a ejecutar.
+do $$
+declare
+  v_activas integer;
+  v_detalle text;
+begin
+  select count(*), string_agg(s.nombre || ' (' || s.id::text || ')', '; ')
+    into v_activas, v_detalle
+    from public.seasons s
+   where s.activa;
+  if v_activas > 1 then
+    raise exception 'Hay % temporadas activas a la vez: %. Deja activa solo una (update public.seasons set activa = false where id = ...) antes de crear el índice.', v_activas, v_detalle;
+  end if;
+end $$;
+
+do $$
+declare
+  v_repetidos integer;
+  v_detalle text;
+begin
+  select count(*), string_agg(t.clave, '; ')
+    into v_repetidos, v_detalle
+    from (
+      select lower(s.nombre) || ' (' || count(*)::text || ' temporadas)' as clave
+        from public.seasons s
+       group by lower(s.nombre)
+      having count(*) > 1
+    ) t;
+  if v_repetidos > 0 then
+    raise exception 'Hay % nombre(s) de temporada repetidos (sin mirar mayúsculas): %. Renombra las sobrantes antes de crear el índice.', v_repetidos, v_detalle;
+  end if;
+end $$;
+
+create unique index if not exists seasons_una_activa
+  on public.seasons ((true))
+  where activa;
+
+create unique index if not exists seasons_nombre_unico
+  on public.seasons (lower(nombre));
 
 -- ---------------------------------------------------------------------------
 -- Verificación

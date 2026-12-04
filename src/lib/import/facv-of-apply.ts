@@ -1,7 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseOrdenFuerzaFACV, URL_OF_CLUB } from "@/lib/import/facv-orden-fuerza";
 import { fetchConLimite, motivoHttp } from "@/lib/import/red";
-import { buscarFichaDelOrden, fideCompatible, indicePorNombre } from "@/lib/import/cruzar-nombres";
+import {
+  avisoCruceAproximado,
+  buscarFichaDelOrden,
+  fideCompatible,
+  indicePorNombre,
+} from "@/lib/import/cruzar-nombres";
 
 /**
  * Lógica interna (sin gate de autorización) que descarga la página pública
@@ -81,9 +86,19 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
     // reconocer en cuanto la FACV lo publicaba: el importador creaba una SEGUNDA ficha
     // y ese socio acababa con dos, una con su cuenta vinculada y sus partidas y otra en
     // el orden de fuerza. Con el índice se funden solas.
-    const { data: todasLasFichas } = await admin.from("players").select("id, nombre, fide_id");
+    // Con el `alias` (migración 0035): sus palabras cuentan al cruzar, igual que en las
+    // actas — la ficha hecha a mano puede ir con el nombre de uso y la FACV con el de pila.
+    const { data: todasLasFichas } = await admin
+      .from("players").select("id, nombre, alias, fide_id");
     const indicePorPalabras = indicePorNombre(
-      (todasLasFichas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string }))
+      (todasLasFichas ?? []).map((p) => ({
+        id: p.id as string,
+        nombre: p.nombre as string,
+        alias: (p.alias as string | null) ?? null,
+      }))
+    );
+    const nombrePorFicha = new Map(
+      (todasLasFichas ?? []).map((p) => [p.id as string, p.nombre as string])
     );
     // El FIDE de cada ficha, para no cruzar por nombre con una que ya tiene OTRO FIDE
     // (ver `buscarFichaDelOrden`).
@@ -93,6 +108,8 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
 
     let creados = 0;
     let actualizados = 0;
+    // Cada cruce por nombre aproximado se avisa, para que el admin lo compruebe.
+    const avisosCruce: string[] = [];
 
     // Paso 1: resolver (o crear) el jugador de cada fila de la página FACV.
     // Se separa del upsert de force_order (paso 2, dos fases) para poder
@@ -135,10 +152,17 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
       }
       // c. Por conjunto de palabras del nombre, que reconoce el otro formato. El
       // índice ya descarta las claves ambiguas, así que esto nunca elige entre dos. Con
-      // FIDE en la fila solo vale la clave exacta y nunca una ficha con otro FIDE
-      // (`buscarFichaDelOrden`): justo debajo se le estampa ese FIDE a la ficha.
+      // FIDE en la fila: clave exacta, o aproximada si UNA sola ficha sin FIDE casa (y
+      // se avisa), nunca una ficha con otro FIDE (`buscarFichaDelOrden`) — justo debajo
+      // se le estampa ese FIDE a la ficha.
       if (!playerId) {
-        playerId = buscarFichaDelOrden(fila.nombre, fila.fideId, indicePorPalabras, fidePorFicha);
+        const cruce = buscarFichaDelOrden(fila.nombre, fila.fideId, indicePorPalabras, fidePorFicha);
+        playerId = cruce?.id ?? null;
+        if (cruce?.aproximada) {
+          avisosCruce.push(
+            avisoCruceAproximado(fila.nombre, nombrePorFicha.get(cruce.id) ?? cruce.id)
+          );
+        }
       }
       if (!playerId) {
         const { data: creado, error: createErr } = await admin
@@ -258,7 +282,7 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
 
     // c. Avisar (sin borrar) de las filas de la temporada que ya no aparecen
     // en la página FACV: decisión humana sobre qué hacer con esos jugadores.
-    const avisos: string[] = [];
+    const avisos: string[] = [...avisosCruce];
     for (const [playerId, fila] of existentesPorJugador) {
       if (vistos.has(playerId)) continue;
       const jugador = fila.players as unknown as { nombre: string } | null;
