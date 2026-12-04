@@ -181,6 +181,9 @@ export function GestionTorneo({
   // Lo que se lleva por delante borrarla, para poder avisarlo ANTES de borrar.
   const ultima = rondas[rondas.length - 1] ?? null;
   const resultadosQueSePierden = ultima?.pares.filter((p) => p.resultado !== null).length ?? 0;
+  // Lo apuntado por un jugador y aún sin confirmar también se pierde al borrar.
+  const propuestasQueSePierden =
+    ultima?.pares.filter((p) => p.resultado === null && p.propuesto !== null).length ?? 0;
   const partidasEnlazadas = ultima?.pares.filter((p) => p.gameId !== null).length ?? 0;
   const quedanRondas = rondasTotales === null || rondasHechas < rondasTotales;
   const rondaActual =
@@ -723,6 +726,10 @@ export function GestionTorneo({
                       ` Se pierden ${resultadosQueSePierden} resultado${
                         resultadosQueSePierden === 1 ? "" : "s"
                       } y el ranking del club cambia.`}
+                    {propuestasQueSePierden > 0 &&
+                      ` Se pierde${propuestasQueSePierden === 1 ? "" : "n"} también ${propuestasQueSePierden} resultado${
+                        propuestasQueSePierden === 1 ? "" : "s"
+                      } apuntado${propuestasQueSePierden === 1 ? "" : "s"} sin confirmar.`}
                     {partidasEnlazadas > 0 &&
                       ` ${partidasEnlazadas} partida${
                         partidasEnlazadas === 1 ? "" : "s"

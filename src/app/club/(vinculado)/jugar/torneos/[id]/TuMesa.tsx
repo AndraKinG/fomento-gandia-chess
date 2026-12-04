@@ -59,6 +59,21 @@ export function TuMesa({ vista }: { vista: TuMesaVista }) {
   const [pendiente, startTransition] = useTransition();
   const router = useRouter();
 
+  // Cuando llega un estado distinto (el rival contestó, se retiró la propuesta…) los
+  // avisos de antes ya no hablan de esta tarjeta: "Esto ha cambiado, mira otra vez"
+  // no debe quedarse encima de una tarjeta ya al día. Se ajusta durante el render (el
+  // patrón de React para esto) y no en un efecto, que pintaría primero el aviso viejo.
+  const firmaEstado =
+    "descansa" in vista
+      ? "descansa"
+      : `${vista.estado.tipo}:${"propuesto" in vista.estado ? vista.estado.propuesto : ""}`;
+  const [firmaVista, setFirmaVista] = useState(firmaEstado);
+  if (firmaVista !== firmaEstado) {
+    setFirmaVista(firmaEstado);
+    setError(null);
+    setAviso(null);
+  }
+
   /**
    * Mismo patrón que `ejecutar` de GestionTorneo: el `try` está para que una acción
    * que LANZA (corte de red) diga algo en vez de dejar el botón mudo, que desde fuera

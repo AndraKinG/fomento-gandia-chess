@@ -698,10 +698,14 @@ export async function responderPropuesta(
     const rivalId = puede.rivalId;
     after(async () => {
       try {
-        const [{ data: perfilProponente }, quienRechaza] = await Promise.all([
+        const [{ data: perfilProponente, error: errorProponente }, quienRechaza] = await Promise.all([
           db.from("profiles").select("id").eq("player_id", rivalId).maybeSingle(),
           nombreDeFicha(db, yo),
         ]);
+        // Sin esto, un fallo de lectura se confunde con "el proponente no usa la app".
+        if (errorProponente) {
+          console.error("[torneo] no se pudo leer el perfil del proponente", pairingId, errorProponente.message);
+        }
         const { ids, tambienJunta } = destinatariosRechazo({
           proponente: (perfilProponente?.id as string | undefined) ?? null,
           creador: leido.creadoPor,

@@ -79,8 +79,10 @@ export function quePuede(par: ParaDecidir, miFicha: string | null): QuePuede {
   if (par.resultadoPropuesto === null || par.propuestoPor === null) return { tipo: "proponer", color, rivalId };
   if (par.propuestoPor === miFicha) return { tipo: "esperando", color, rivalId, propuesto: par.resultadoPropuesto };
   if (par.propuestoPor === rivalId) return { tipo: "responder", color, rivalId, propuesto: par.resultadoPropuesto };
-  // Una propuesta de alguien que no juega esta partida no debería existir; se
-  // ignora y se deja proponer de nuevo en vez de dejar la mesa atascada.
+  // Una propuesta de alguien que no juega esta partida hoy no puede existir: solo
+  // las acciones escriben `propuesto_por` y siempre con uno de los dos jugadores.
+  // Si algún día pasara, aquí se enseña "proponer" pero las acciones no la pisan
+  // (solo reescriben la propia o una vacía): la resolvería la junta desde la gestión.
   return { tipo: "proponer", color, rivalId };
 }
 

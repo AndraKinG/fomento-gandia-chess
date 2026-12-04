@@ -151,7 +151,13 @@ export default async function TorneoInternoPage({
             ronda, y abajo tendría que encontrar su fila entre todas las demás. Solo en
             los torneos de la app: en los de ChessPairings el resultado lo pone allí el
             árbitro. */}
-        {torneo.organizadoEn === "app" && tuMesa && <TuMesa vista={tuMesa} />}
+        {torneo.organizadoEn === "app" && tuMesa && (
+          // `key` con la mesa: así los avisos de error de una ronda no pasan a la siguiente.
+          <TuMesa
+            key={"descansa" in tuMesa ? `descansa-${tuMesa.ronda}` : tuMesa.pairingId}
+            vista={tuMesa}
+          />
+        )}
         {torneo.estado === "terminado" && (
           <Banner tipo="ok">
             Torneo terminado.
