@@ -8,6 +8,8 @@ import {
   indicePorNombre,
 } from "@/lib/import/cruzar-nombres";
 import { avisosBajasEnOrden } from "@/lib/import/bajas-en-orden";
+import { leerOrdenesAnteriores } from "@/lib/import/ordenes-anteriores";
+import { AVISO_FACV_ORDEN_VIEJO, esOrdenDeOtraTemporada } from "@/lib/temporada-nueva";
 
 /**
  * Lógica interna (sin gate de autorización) que descarga la página pública
@@ -16,6 +18,12 @@ import { avisosBajasEnOrden } from "@/lib/import/bajas-en-orden";
  * actualiza número/bis/elo_oficial de los que ya estén en la temporada y
  * avisa (sin borrar) de los que ya no aparecen en la página.
  *
+ * SI LA FACV ENSEÑA EL ORDEN DE UNA TEMPORADA ANTERIOR, NO SE APLICA NADA y se devuelve
+ * `ordenDeOtraTemporada: true` con `AVISO_FACV_ORDEN_VIEJO` (revisión final del
+ * Interclubs 2027, ver `esOrdenDeOtraTemporada`). Esta sincronización nunca borra filas,
+ * así que un orden viejo metido en la temporada nueva se quedaba para siempre. Con la
+ * temporada vacía, el día que la FACV publique el nuevo entra entero, sin choques.
+ *
  * NO exportar directamente desde una acción de servidor sin comprobar antes
  * que quien invoca es admin (ver `src/app/admin/orden-fuerza/actions.ts`).
  */
@@ -23,6 +31,8 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
   creados: number;
   actualizados: number;
   avisos?: string[];
+  /** La FACV aún enseña el orden de una temporada anterior: no se ha tocado nada. */
+  ordenDeOtraTemporada?: boolean;
   error?: string;
 }> {
   try {
@@ -70,7 +80,7 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
     // player_id, para poder decidir insert vs. update sin una consulta por fila.
     const { data: existentes } = await admin
       .from("force_order")
-      .select("id, player_id, numero, bis_index, elo_oficial, players(nombre)")
+      .select("id, player_id, numero, bis_index, elo_oficial, players(nombre, de_prueba)")
       .eq("season_id", season.id);
     const existentesPorJugador = new Map(
       (existentes ?? []).map((e) => [e.player_id as string, e])
@@ -192,6 +202,29 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
       resueltas.push({ fila, playerId: idJugador, existente: existentesPorJugador.get(idJugador) });
     }
 
+    // Paso 1b: ¿es el orden de una temporada anterior? Entonces la FACV aún no ha
+    // publicado el nuevo y NO SE APLICA NADA (ver la cabecera). Si no se puede comparar,
+    // tampoco: sin saberlo, se podría meter el orden viejo. Las fichas que el paso 1
+    // haya reconocido son todas de antes (un orden viejo no trae a nadie nuevo).
+    const anteriores = await leerOrdenesAnteriores(admin, season.id as string);
+    if ("error" in anteriores) {
+      return {
+        creados,
+        actualizados,
+        error:
+          `No se pudo comparar con el orden de las temporadas anteriores (${anteriores.error}); ` +
+          "no se ha importado nada",
+      };
+    }
+    const deLaPagina = resueltas.map((r) => ({
+      player_id: r.playerId,
+      numero: r.fila.numero,
+      bis_index: r.fila.bisIndex,
+    }));
+    if (esOrdenDeOtraTemporada(deLaPagina, anteriores.ordenes)) {
+      return { creados: 0, actualizados: 0, avisos: [AVISO_FACV_ORDEN_VIEJO], ordenDeOtraTemporada: true };
+    }
+
     // Paso 2, fase 1: liberar posiciones. Existe una restricción
     // unique(season_id, numero, bis_index) DEFERRABLE, pero cada llamada a
     // PostgREST es su propia transacción, así que la deferencia no ayuda: un
@@ -299,9 +332,12 @@ export async function sincronizarOrdenFuerzaFACVCore(): Promise<{
     );
     // d. Avisar (sin borrar) de las filas de la temporada que ya no aparecen
     // en la página FACV: decisión humana sobre qué hacer con esos jugadores.
+    // Sin las fichas de prueba (las del ensayo, 901-910): la FACV nunca las trae, y
+    // avisar cada semana de que "ya no aparecen" sería ruido.
     for (const [playerId, fila] of existentesPorJugador) {
       if (vistos.has(playerId)) continue;
-      const jugador = fila.players as unknown as { nombre: string } | null;
+      const jugador = fila.players as unknown as { nombre: string; de_prueba?: boolean | null } | null;
+      if (jugador?.de_prueba === true) continue;
       const posicion = `${fila.numero}${fila.bis_index ? "bis" : ""}`;
       avisos.push(
         `${jugador?.nombre ?? "Jugador desconocido"} (nº ${posicion}) ya no aparece en la página FACV`

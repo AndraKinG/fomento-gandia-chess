@@ -35,6 +35,8 @@ export type FilaOrden = {
   numero: number;
   bisIndex: number;
   eloOficial: number | null;
+  /** Ficha de prueba (`players.de_prueba`, las del ensayo): no cuenta para colocar. */
+  dePrueba?: boolean;
 };
 
 export type Colocacion = { numero: number; bisIndex: number };
@@ -48,12 +50,18 @@ export function colocarFichaManual(
   orden: readonly FilaOrden[],
   elos: ElosJugador
 ): Colocacion {
-  // Con el orden vacío, la ficha abre la lista: no hay ningún número publicado al que
-  // no se pueda adelantar.
-  if (orden.length === 0) return { numero: 1, bisIndex: 0 };
+  // Las fichas de prueba (ensayo, números 901-910) no son del orden de verdad: una ficha
+  // real nunca se coloca "detrás" de una de ellas. El bis libre se busca igualmente
+  // entre TODAS las filas, para no chocar con ninguna.
+  const deVerdad = orden.filter((f) => !f.dePrueba);
+
+  // Con el orden vacío (temporada abierta antes de que la FACV publique el suyo), la
+  // ficha abre la lista, PERO en la franja manual: el número 1 "de verdad" (bis 0) lo
+  // ocupará la FACV, y una ficha manual ahí haría chocar la sincronización (23505).
+  if (deVerdad.length === 0) return { numero: 1, bisIndex: primerBisLibre(orden, 1) };
 
   const elo = fuerza(elos);
-  const porPosicion = [...orden].sort(
+  const porPosicion = [...deVerdad].sort(
     (a, b) => a.numero - b.numero || a.bisIndex - b.bisIndex
   );
 

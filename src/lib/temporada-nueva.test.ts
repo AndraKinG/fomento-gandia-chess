@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  AVISO_ORDEN_REPETIDO,
+  AVISO_FACV_ORDEN_VIEJO,
+  AVISO_TEMPORADA_SIN_ORDEN,
+  esOrdenDeOtraTemporada,
+  filasDeVerdad,
   mismoOrden,
   nombreConfirmado,
+  peticionRepetida,
   validarTemporadaNueva,
 } from "./temporada-nueva";
 
@@ -104,7 +108,97 @@ describe("mismoOrden", () => {
     expect(mismoOrden([], [])).toBe(false);
   });
 
-  it("el aviso dice qué revisar", () => {
-    expect(AVISO_ORDEN_REPETIDO).toContain("igual al de la temporada anterior");
+});
+
+describe("filasDeVerdad", () => {
+  it("quita las filas de fichas de prueba (ensayo, 0040) y deja las demás", () => {
+    expect(
+      filasDeVerdad([
+        { player_id: "a", numero: 1, bis_index: 0, de_prueba: false },
+        { player_id: "p", numero: 901, bis_index: 0, de_prueba: true },
+        { player_id: "b", numero: 2, bis_index: 0, de_prueba: null },
+        { player_id: "c", numero: 3, bis_index: 0 },
+      ])
+    ).toEqual([
+      { player_id: "a", numero: 1, bis_index: 0 },
+      { player_id: "b", numero: 2, bis_index: 0 },
+      { player_id: "c", numero: 3, bis_index: 0 },
+    ]);
+  });
+});
+
+describe("esOrdenDeOtraTemporada", () => {
+  const ordenDe2026 = [
+    { player_id: "a", numero: 1, bis_index: 0 },
+    { player_id: "b", numero: 2, bis_index: 0 },
+  ];
+  const ordenDe2025 = [
+    { player_id: "x", numero: 1, bis_index: 0 },
+    { player_id: "a", numero: 2, bis_index: 0 },
+  ];
+
+  it("la FACV enseña el de la temporada pasada: sí", () => {
+    expect(esOrdenDeOtraTemporada([...ordenDe2026].reverse(), [ordenDe2026, ordenDe2025])).toBe(true);
+  });
+
+  it("vale con cualquiera de las anteriores, no solo la última", () => {
+    expect(esOrdenDeOtraTemporada(ordenDe2025, [ordenDe2026, ordenDe2025])).toBe(true);
+  });
+
+  it("un orden nuevo (alguien cambia de número): no", () => {
+    expect(
+      esOrdenDeOtraTemporada(
+        [
+          { player_id: "b", numero: 1, bis_index: 0 },
+          { player_id: "a", numero: 2, bis_index: 0 },
+        ],
+        [ordenDe2026, ordenDe2025]
+      )
+    ).toBe(false);
+  });
+
+  it("sin temporadas anteriores, o con órdenes vacíos: no", () => {
+    expect(esOrdenDeOtraTemporada(ordenDe2026, [])).toBe(false);
+    expect(esOrdenDeOtraTemporada(ordenDe2026, [[]])).toBe(false);
+    expect(esOrdenDeOtraTemporada([], [[]])).toBe(false);
+  });
+});
+
+describe("avisos del orden de la temporada pasada", () => {
+  it("la sincronización dice que no ha importado nada", () => {
+    expect(AVISO_FACV_ORDEN_VIEJO).toContain(
+      "La FACV aún enseña el orden de la temporada pasada; no se ha importado nada"
+    );
+  });
+
+  it("abrir temporada dice que está abierta, que el calendario vale y cuándo llega el orden", () => {
+    expect(AVISO_TEMPORADA_SIN_ORDEN).toContain("temporada pasada");
+    expect(AVISO_TEMPORADA_SIN_ORDEN).toContain("abierta");
+    expect(AVISO_TEMPORADA_SIN_ORDEN).toContain("calendario");
+    expect(AVISO_TEMPORADA_SIN_ORDEN).toContain("Sincronizar con la FACV");
+  });
+});
+
+describe("peticionRepetida (doble toque en Abrir temporada)", () => {
+  const ahora = new Date("2027-01-04T10:00:30Z");
+
+  it("una temporada con ese nombre creada hace menos de un minuto: es la misma petición", () => {
+    const t = { id: "t1", nombre: "Interclubs 2027", created_at: "2027-01-04T10:00:00Z" };
+    expect(peticionRepetida([t], " interclubs  2027 ", ahora)).toEqual(t);
+  });
+
+  it("creada hace más de un minuto: no (eso es un nombre repetido, otro mensaje)", () => {
+    const t = { id: "t1", nombre: "Interclubs 2027", created_at: "2027-01-04T09:58:00Z" };
+    expect(peticionRepetida([t], "Interclubs 2027", ahora)).toBeNull();
+  });
+
+  it("con otro nombre: no", () => {
+    const t = { id: "t1", nombre: "Interclubs 2026", created_at: "2027-01-04T10:00:00Z" };
+    expect(peticionRepetida([t], "Interclubs 2027", ahora)).toBeNull();
+  });
+
+  it("una fecha que no se entiende: no", () => {
+    const t = { id: "t1", nombre: "Interclubs 2027", created_at: "ayer" };
+    expect(peticionRepetida([t], "Interclubs 2027", ahora)).toBeNull();
   });
 });

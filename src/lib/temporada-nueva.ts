@@ -93,10 +93,9 @@ export type FilaOrdenFuerza = { player_id: string; numero: number; bis_index: nu
  * ¿Son el mismo orden de fuerza? Mismas personas en los mismos números (y bis), sin
  * mirar el ELO ni el orden de las filas.
  *
- * PARA QUÉ: la FACV no avisa de si ya ha publicado el orden nuevo. Si se abre la
- * temporada antes, la sincronización trae el de la temporada pasada sin ningún error, y
- * nadie lo notaría hasta la primera convocatoria. Dos órdenes vacíos no cuentan: no hay
- * nada repetido que avisar.
+ * PARA QUÉ: la FACV no avisa de si ya ha publicado el orden nuevo. Si se pregunta antes,
+ * su página enseña el de la temporada pasada sin ningún error. Dos órdenes vacíos no
+ * cuentan: no hay nada repetido.
  */
 export function mismoOrden(
   nuevo: readonly FilaOrdenFuerza[],
@@ -108,7 +107,77 @@ export function mismoOrden(
   return nuevo.every((f) => claves.has(clave(f)));
 }
 
-export const AVISO_ORDEN_REPETIDO =
-  "El orden de fuerza que hay ahora en la FACV es igual al de la temporada anterior: " +
-  "puede que la FACV aún no haya publicado el nuevo. Revísalo y vuelve a pulsar " +
-  "Sincronizar cuando salga.";
+/**
+ * Las filas de fichas de verdad: fuera las de prueba (`players.de_prueba`, las del
+ * ensayo en los números 901-910). La FACV nunca las trae, así que con ellas dentro una
+ * temporada vieja nunca sería "igual" a lo que enseña la FACV.
+ */
+export function filasDeVerdad(
+  filas: readonly (FilaOrdenFuerza & { de_prueba?: boolean | null })[]
+): FilaOrdenFuerza[] {
+  return filas
+    .filter((f) => f.de_prueba !== true)
+    .map(({ player_id, numero, bis_index }) => ({ player_id, numero, bis_index }));
+}
+
+/**
+ * ¿Es lo que enseña la FACV el orden de alguna temporada anterior? (`mismoOrden` contra
+ * cada una.)
+ *
+ * LA REGLA (revisión final del Interclubs 2027): si lo es, NO SE IMPORTA NADA. La FACV
+ * publica el calendario el 4 de enero y los órdenes el 5; abriendo la temporada el 4 se
+ * traía el de 2026, y como la sincronización nunca borra filas, quien se fue del club se
+ * quedaba con su número para siempre y el que llegaba a ese número chocaba (23505) cada
+ * semana. Se mira contra TODAS las anteriores que se pasen, no solo la última: una
+ * temporada de pruebas vacía en medio no debe tapar la de verdad.
+ */
+export function esOrdenDeOtraTemporada(
+  nuevo: readonly FilaOrdenFuerza[],
+  anteriores: readonly (readonly FilaOrdenFuerza[])[]
+): boolean {
+  return anteriores.some((anterior) => mismoOrden(nuevo, anterior));
+}
+
+/** Lo que dice la sincronización (botón y cron) cuando la FACV enseña un orden viejo. */
+export const AVISO_FACV_ORDEN_VIEJO =
+  "La FACV aún enseña el orden de la temporada pasada; no se ha importado nada. " +
+  "Cuando publique el nuevo, entrará solo con la sincronización semanal (o pulsando " +
+  "Sincronizar con la FACV).";
+
+/** Lo que dice "Abrir temporada nueva" cuando la FACV enseña aún el orden viejo. */
+export const AVISO_TEMPORADA_SIN_ORDEN =
+  "La FACV todavía enseña el orden de fuerza de la temporada pasada, así que no se ha " +
+  "importado. La temporada está abierta y activa, y el calendario ya se puede usar " +
+  "(Equipos y capitanes). El orden de fuerza entrará solo con la sincronización semanal " +
+  "cuando la FACV lo publique (el 5 de enero), o antes si pulsas Sincronizar con la FACV " +
+  "en esta página.";
+
+/** Una temporada tal como se lee para detectar un doble toque. */
+export type TemporadaReciente = { id: string; nombre: string; created_at: string };
+
+/** Cuánto vale una temporada recién creada como "la misma petición" (un doble toque). */
+export const VENTANA_DOBLE_TOQUE_MS = 60_000;
+
+/**
+ * La temporada con ese nombre creada hace menos de un minuto, o null.
+ *
+ * PARA QUÉ: dos toques seguidos en "Abrir temporada" son dos peticiones a la vez. La
+ * segunda, al chocar con el nombre único, deshacía su alta y REACTIVABA la temporada
+ * vieja, dejando desactivada la nueva que acababa de crear la primera. Con esto la
+ * segunda se reconoce como repetida y no toca nada.
+ */
+export function peticionRepetida(
+  temporadas: readonly TemporadaReciente[],
+  nombre: string,
+  ahora: Date
+): TemporadaReciente | null {
+  const buscado = limpiarNombre(nombre).toLowerCase();
+  return (
+    temporadas.find((t) => {
+      if (limpiarNombre(String(t.nombre)).toLowerCase() !== buscado) return false;
+      const creada = new Date(t.created_at).getTime();
+      if (Number.isNaN(creada)) return false;
+      return ahora.getTime() - creada < VENTANA_DOBLE_TOQUE_MS;
+    }) ?? null
+  );
+}

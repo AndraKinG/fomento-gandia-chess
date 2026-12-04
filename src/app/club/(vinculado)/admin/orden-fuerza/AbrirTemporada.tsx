@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { abrirTemporada, type ResultadoAbrirTemporada } from "./actions";
 import { nombreConfirmado } from "@/lib/temporada-nueva";
 import { parsearIdCalendario } from "@/lib/import/facv-config";
@@ -18,7 +18,12 @@ const CAMPO =
  * se la puede llamar sin pasar por aquí).
  *
  * El resumen de la sincronización se pinta aquí mismo: es lo único que dice si el orden
- * de fuerza nuevo ha entrado entero (fichas creadas, actualizadas y avisos).
+ * de fuerza nuevo ha entrado entero (fichas creadas, actualizadas y avisos), o si la
+ * temporada se ha abierto sin orden porque la FACV aún enseñaba el del año pasado.
+ *
+ * UN SOLO ENVÍO: el botón se desactiva mientras trabaja, pero un doble toque rápido llega
+ * antes de que React lo pinte desactivado; `enMarcha` lo para en el mismo toque. La
+ * acción además reconoce la petición repetida (`peticionRepetida`).
  */
 export function AbrirTemporada() {
   const [nombre, setNombre] = useState("");
@@ -27,17 +32,24 @@ export function AbrirTemporada() {
   const [confirmacion, setConfirmacion] = useState("");
   const [resultado, setResultado] = useState<ResultadoAbrirTemporada | null>(null);
   const [pendiente, empezar] = useTransition();
+  const enMarcha = useRef(false);
 
   const idCalendario = parsearIdCalendario(idTexto);
   const idValido = idCalendario !== undefined;
   const listo = nombreConfirmado(nombre, confirmacion) && idValido && inicio !== "";
 
   function abrir() {
+    if (enMarcha.current) return;
+    enMarcha.current = true;
     setResultado(null);
     empezar(async () => {
-      const r = await abrirTemporada(nombre, idCalendario ?? null, inicio);
-      setResultado(r);
-      if (!r.error) setConfirmacion("");
+      try {
+        const r = await abrirTemporada(nombre, idCalendario ?? null, inicio);
+        setResultado(r);
+        if (!r.error) setConfirmacion("");
+      } finally {
+        enMarcha.current = false;
+      }
     });
   }
 
@@ -56,8 +68,9 @@ export function AbrirTemporada() {
         <p className="text-tinta-suave">
           Cierra la temporada en curso (si la hay), abre la nueva y trae su orden de fuerza de
           la FACV. <b className="font-semibold">Si la FACV no contesta, no se cambia
-          nada.</b> Si todavía no ha publicado el orden nuevo, traerá el de la temporada
-          pasada: en ese caso te avisamos al terminar. Las temporadas anteriores siguen
+          nada.</b> Si todavía enseña el orden de la temporada pasada, no se importa: la
+          temporada se abre con el orden vacío (el calendario ya se puede usar) y el orden
+          entra solo cuando la FACV publique el nuevo. Las temporadas anteriores siguen
           consultables.
         </p>
 
@@ -131,12 +144,18 @@ export function AbrirTemporada() {
         {resultado?.error && <Banner tipo="error">{resultado.error}</Banner>}
         {resultado && !resultado.error && (
           <Banner tipo="ok">
-            Temporada abierta. Orden de fuerza: {resultado.creados} en el orden,{" "}
-            {resultado.actualizados} actualizados.
+            {resultado.ordenPendiente ? (
+              "Temporada abierta, todavía sin orden de fuerza."
+            ) : (
+              <>
+                Temporada abierta. Orden de fuerza: {resultado.creados} en el orden,{" "}
+                {resultado.actualizados} actualizados.
+              </>
+            )}
           </Banner>
         )}
-        {/* Los avisos aparte y en ámbar: el de "el orden es igual al de la temporada
-            anterior" no es un éxito, y dentro del verde se leía como uno. */}
+        {/* Los avisos aparte y en ámbar: el de "la FACV aún enseña el orden de la
+            temporada pasada" no es un éxito, y dentro del verde se leía como uno. */}
         {resultado && !resultado.error && resultado.avisos?.length ? (
           <Banner tipo="aviso">
             <ul className="list-disc space-y-0.5 pl-4">

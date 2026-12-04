@@ -13,9 +13,15 @@ import {
   indicePorNombre,
 } from "@/lib/import/cruzar-nombres";
 import { colocarFichaManual, eloOficialDe } from "@/lib/elo/colocar-ficha";
+import { fichaEsDePrueba } from "@/lib/club/equipos-de-prueba";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
-import { AVISO_ORDEN_REPETIDO, mismoOrden, validarTemporadaNueva } from "@/lib/temporada-nueva";
+import {
+  AVISO_TEMPORADA_SIN_ORDEN,
+  peticionRepetida,
+  validarTemporadaNueva,
+  type TemporadaReciente,
+} from "@/lib/temporada-nueva";
 import { registrarError } from "@/lib/errores/registrar";
 import { avisosBajasEnOrden } from "@/lib/import/bajas-en-orden";
 
@@ -28,6 +34,7 @@ export async function sincronizarOrdenFuerzaFACV(): Promise<{
   creados: number;
   actualizados: number;
   avisos?: string[];
+  ordenDeOtraTemporada?: boolean;
   error?: string;
 }> {
   if (!(await esAdmin())) {
@@ -89,8 +96,21 @@ export type ResultadoAbrirTemporada = {
   creados: number;
   actualizados: number;
   avisos?: string[];
+  /**
+   * La temporada está abierta pero SIN orden de fuerza: la FACV aún enseñaba el de la
+   * temporada pasada y no se ha importado (ver `AVISO_TEMPORADA_SIN_ORDEN`).
+   */
+  ordenPendiente?: boolean;
   error?: string;
 };
+
+/** Lo que se dice al segundo toque de un doble toque (ver `peticionRepetida`). */
+function mensajeDobleToque(nombre: string): string {
+  return (
+    `"${nombre}" se acaba de abrir con otra petición (¿doble toque?). No se ha hecho nada ` +
+    "más: recarga la página para ver cómo ha quedado."
+  );
+}
 
 /**
  * Abre la temporada nueva del Interclubs: desactiva las activas, crea la nueva ya activa
@@ -101,18 +121,23 @@ export type ResultadoAbrirTemporada = {
  * TODO O NADA: si no se puede crear la temporada o la sincronización falla (la FACV no
  * contesta, cambió su página...), se borra la temporada a medio crear y se
  * vuelven a activar las que lo estaban antes (puede que ninguna: el Interclubs va de enero
- * a marzo). Una temporada nueva activa y vacía dejaría a los importadores y a
- * `/club/vincular` mirando una lista sin nadie. Lo que no se deshace: las fichas que la
- * sincronización llegara a crear antes de fallar. Son personas del orden de fuerza de la
- * FACV, así que no sobran; la siguiente sincronización las reconoce y no las duplica.
- * Si la propia vuelta atrás falla, se dice (y va a Admin → Errores): no se puede prometer
- * "todo sigue como estaba" sin haberlo comprobado.
+ * a marzo). Lo que no se deshace: las fichas que la sincronización llegara a crear antes
+ * de fallar. Son personas del orden de fuerza de la FACV, así que no sobran; la siguiente
+ * sincronización las reconoce y no las duplica. Si la propia vuelta atrás falla, se dice
+ * (y va a Admin → Errores): no se puede prometer "todo sigue como estaba" sin haberlo
+ * comprobado.
  *
- * LO QUE NO SE PUEDE SABER: si la FACV ya ha publicado el orden NUEVO. Su página no lo
- * dice, y si aún enseña el de la temporada pasada la sincronización lo trae sin error. Por
- * eso, al terminar, se compara con el orden de la temporada anterior y, si es idéntico, se
- * avisa (`AVISO_ORDEN_REPETIDO`). La temporada se queda abierta: puede ser de verdad el
- * mismo, y volver a sincronizar cuando salga el nuevo lo arregla.
+ * SI LA FACV AÚN ENSEÑA EL ORDEN DE LA TEMPORADA PASADA (revisión final del Interclubs
+ * 2027): la FACV publica el calendario el 4 de enero y los órdenes el 5, así que abrir la
+ * temporada el 4 es lo normal. La sincronización lo detecta (`ordenDeOtraTemporada`) y no
+ * importa nada; aquí, por si acaso, se vacía el orden de la temporada nueva, y la
+ * temporada SE QUEDA ABIERTA Y ACTIVA con el orden vacío: el calendario ya se puede usar,
+ * y el orden entra solo con la sincronización semanal (o con el botón) cuando la FACV lo
+ * publique. Antes se dejaba el orden viejo con un aviso, y como la sincronización nunca
+ * borra filas, se quedaba para siempre.
+ *
+ * DOBLE TOQUE: si otra petición acaba de crear una temporada con este mismo nombre (menos
+ * de un minuto, `peticionRepetida`), esta se para sin desactivar nada.
  *
  * La confirmación escribiendo el nombre la pide la pantalla; aquí se exige ser admin y se
  * valida todo lo que llega, que a una acción se la puede llamar sin pasar por la pantalla.
@@ -134,9 +159,14 @@ export async function abrirTemporada(
   // Dos temporadas con el mismo nombre se confunden en el selector de las pantallas de
   // consulta: se para antes de tocar nada. Se compara aquí y no con `ilike`, que tomaría
   // un "%" o un "_" del nombre como comodín (y las temporadas son una al año).
-  const { data: temporadas, error: nombresErr } = await admin.from("seasons").select("nombre");
+  const { data: temporadas, error: nombresErr } = await admin
+    .from("seasons").select("id, nombre, created_at");
   if (nombresErr) return { ...vacio, error: nombresErr.message };
-  const repetida = (temporadas ?? []).some(
+  const lista = (temporadas ?? []) as TemporadaReciente[];
+  if (peticionRepetida(lista, datos.nombre, new Date())) {
+    return { ...vacio, error: mensajeDobleToque(datos.nombre) };
+  }
+  const repetida = lista.some(
     (t) => String(t.nombre).trim().toLowerCase() === datos.nombre.toLowerCase()
   );
   if (repetida) {
@@ -165,9 +195,13 @@ export async function abrirTemporada(
     };
   }
 
-  const { error: desactivarErr } = await admin
-    .from("seasons").update({ activa: false }).eq("activa", true);
-  if (desactivarErr) return fallarYDeshacer(null, desactivarErr.message);
+  // Se desactivan SOLO las que estaban activas al leer, no "todas las activas": si otra
+  // petición acaba de crear la suya entre medias, no se le quita.
+  if (idsPrevios.length > 0) {
+    const { error: desactivarErr } = await admin
+      .from("seasons").update({ activa: false }).in("id", idsPrevios);
+    if (desactivarErr) return fallarYDeshacer(null, desactivarErr.message);
+  }
 
   const { data: nueva, error: crearErr } = await admin
     .from("seasons")
@@ -180,6 +214,14 @@ export async function abrirTemporada(
     .select("id")
     .single();
   if (crearErr || !nueva) {
+    // ¿La ha creado otra petición a la vez (doble toque)? Entonces esa manda: no se
+    // reactivan las de antes, que le quitarían el sitio de "la activa".
+    if (crearErr?.code === "23505") {
+      const { data: ahora } = await admin.from("seasons").select("id, nombre, created_at");
+      if (peticionRepetida((ahora ?? []) as TemporadaReciente[], datos.nombre, new Date())) {
+        return { ...vacio, error: mensajeDobleToque(datos.nombre) };
+      }
+    }
     return fallarYDeshacer(
       null,
       crearErr ? mensajeAltaTemporada(crearErr) : "la base no devolvió la temporada creada"
@@ -189,39 +231,30 @@ export async function abrirTemporada(
   const resultado = await sincronizarOrdenFuerzaFACVCore();
   if (resultado.error) return fallarYDeshacer(nueva.id as string, resultado.error);
 
-  // ¿Ha traído la FACV el orden de la temporada pasada? Se compara con la anterior más
-  // reciente (no con "la que estaba activa": fuera de temporada no hay ninguna).
-  const avisos = [...(resultado.avisos ?? [])];
-  const { data: anterior, error: anteriorErr } = await admin
-    .from("seasons")
-    .select("id")
-    .neq("id", nueva.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (anteriorErr) {
-    avisos.push(`No se pudo comparar con la temporada anterior: ${anteriorErr.message}`);
-  } else if (anterior) {
-    const [{ data: ordenNuevo, error: e1 }, { data: ordenViejo, error: e2 }] = await Promise.all([
-      admin.from("force_order").select("player_id, numero, bis_index").eq("season_id", nueva.id),
-      admin.from("force_order").select("player_id, numero, bis_index").eq("season_id", anterior.id),
-    ]);
-    const ordenErr = e1 ?? e2;
-    if (ordenErr) {
-      avisos.push(`No se pudo comparar con la temporada anterior: ${ordenErr.message}`);
-    } else if (mismoOrden(ordenNuevo ?? [], ordenViejo ?? [])) {
-      avisos.unshift(AVISO_ORDEN_REPETIDO);
-    }
-  }
-
   revalidatePath("/club/admin/orden-fuerza");
   revalidatePath("/club/admin/equipos");
   revalidatePath("/club/orden-fuerza");
   revalidatePath("/club/vincular");
+
+  if (resultado.ordenDeOtraTemporada) {
+    // La sincronización no ha metido nada; se vacía igualmente por si acaso: la regla es
+    // que una temporada nueva nunca se queda con el orden de la anterior.
+    const avisos = [AVISO_TEMPORADA_SIN_ORDEN];
+    const { error: vaciarErr } = await admin
+      .from("force_order").delete().eq("season_id", nueva.id);
+    if (vaciarErr) {
+      avisos.push(
+        `No se pudo comprobar que el orden de la temporada nueva está vacío (${vaciarErr.message}). ` +
+          "Míralo en ELO de los socios antes de convocar."
+      );
+    }
+    return { ...vacio, avisos, ordenPendiente: true };
+  }
+
   return {
     creados: resultado.creados,
     actualizados: resultado.actualizados,
-    ...(avisos.length ? { avisos } : {}),
+    ...(resultado.avisos?.length ? { avisos: resultado.avisos } : {}),
   };
 }
 
@@ -533,15 +566,17 @@ export async function crearFichaManual(formData: FormData): Promise<{
 
   // Colocación en el orden: por ELO, y en la franja de bis reservada a las manuales
   // para no chocar nunca con una posición que la FACV vaya a ocupar.
+  // Con `de_prueba`: las fichas del ensayo (901-910) no cuentan para elegir el número.
   const { data: orden } = await admin
     .from("force_order")
-    .select("numero, bis_index, elo_oficial")
+    .select("numero, bis_index, elo_oficial, players(de_prueba)")
     .eq("season_id", season.id);
   const { numero, bisIndex } = colocarFichaManual(
     (orden ?? []).map((f) => ({
       numero: f.numero as number,
       bisIndex: f.bis_index as number,
       eloOficial: f.elo_oficial as number | null,
+      dePrueba: fichaEsDePrueba(f.players),
     })),
     elos
   );
@@ -567,9 +602,12 @@ export async function crearFichaManual(formData: FormData): Promise<{
   // La lista de `/club/vincular` sale del orden de fuerza: sin esto el socio nuevo no
   // se vería a sí mismo para vincularse, que es justo para lo que se crea la ficha.
   revalidatePath("/club/vincular");
-  // `bisIndex` es 0 solo cuando el orden estaba vacío: entonces la ficha abre la lista y
-  // no es un "bis" de nadie, así que el mensaje no debe decirlo.
-  const posicion = bisIndex > 0 ? `${numero}bis` : String(numero);
+  // Siempre es un "bis" de la franja manual; con el orden vacío, del número 1, y se dice
+  // que es provisional: la sincronización la colocará cuando la FACV publique el orden.
+  const vacio = !(orden ?? []).some((f) => !fichaEsDePrueba(f.players));
+  const posicion = vacio
+    ? "1bis (provisional: el orden de fuerza de esta temporada aún no está publicado)"
+    : `${numero}bis`;
   return {
     ok:
       `Ficha creada: ${nombre}, colocada como nº ${posicion} por ELO ${eloOficialDe(elos)}. ` +

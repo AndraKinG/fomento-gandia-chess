@@ -96,7 +96,9 @@ export default async function OrdenFuerzaPage({
     const resultado = await sincronizarOrdenFuerzaFACV();
     const params = new URLSearchParams({
       msg: resultado.error
-        ?? `Sincronizado: ${resultado.creados} creados, ${resultado.actualizados} actualizados`,
+        ?? (resultado.ordenDeOtraTemporada
+          ? "No se ha importado nada"
+          : `Sincronizado: ${resultado.creados} creados, ${resultado.actualizados} actualizados`),
       tipo: resultado.error ? "error" : "ok",
     });
     if (resultado.avisos?.length) {

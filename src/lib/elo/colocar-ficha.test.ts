@@ -68,10 +68,47 @@ describe("colocarFichaManual", () => {
     });
   });
 
-  it("con el orden vacío abre la lista en el número 1", () => {
+  it("con el orden vacío va al 1, PERO en la franja manual (1bis): el 1 lo ocupará la FACV", () => {
+    // Entre el 4 y el 5 de enero la temporada está abierta y sin orden. Una ficha en el
+    // número 1 "de verdad" (bis 0) haría chocar el número 1 de la FACV (23505) en cuanto
+    // la sincronización trajera el orden nuevo.
     expect(colocarFichaManual([], { ...sinElo, eloFide: 1500 })).toEqual({
       numero: 1,
-      bisIndex: 0,
+      bisIndex: BIS_MANUAL_DESDE,
+    });
+  });
+
+  it("con el orden vacío, la segunda ficha manual va al hueco siguiente de la franja", () => {
+    const soloManual: FilaOrden[] = [{ numero: 1, bisIndex: BIS_MANUAL_DESDE, eloOficial: 1500 }];
+    expect(colocarFichaManual(soloManual, { ...sinElo, eloFide: 1400 })).toEqual({
+      numero: 1,
+      bisIndex: BIS_MANUAL_DESDE + 1,
+    });
+  });
+
+  it("las fichas de prueba (ensayo, 901-910) no cuentan para elegir el número", () => {
+    const conEnsayo: FilaOrden[] = [
+      ...ORDEN,
+      { numero: 901, bisIndex: 0, eloOficial: 2500, dePrueba: true },
+      { numero: 902, bisIndex: 0, eloOficial: 1500, dePrueba: true },
+    ];
+    // Más débil que todos los de verdad: detrás del 4, no detrás del 901 de prueba.
+    expect(colocarFichaManual(conEnsayo, { ...sinElo, eloFide: 1400 })).toEqual({
+      numero: 4,
+      bisIndex: BIS_MANUAL_DESDE,
+    });
+    // Y uno de prueba más fuerte (2500) no le arrastra al 901: detrás del 2 de verdad.
+    expect(colocarFichaManual(conEnsayo, { ...sinElo, eloFide: 1875 })).toEqual({
+      numero: 2,
+      bisIndex: BIS_MANUAL_DESDE,
+    });
+  });
+
+  it("con solo fichas de prueba en el orden, es como si estuviera vacío", () => {
+    const soloEnsayo: FilaOrden[] = [{ numero: 901, bisIndex: 0, eloOficial: 1500, dePrueba: true }];
+    expect(colocarFichaManual(soloEnsayo, { ...sinElo, eloFide: 1400 })).toEqual({
+      numero: 1,
+      bisIndex: BIS_MANUAL_DESDE,
     });
   });
 
