@@ -133,6 +133,16 @@ Y un trigger `before update` en `club_pairings`:
   no puede quedarse con la firma del anterior. Las acciones siempre escriben la firma junto
   con el resultado.
 
+- **blindaje** (como `convocados_anteriores` en la 0056): fuera del `service_role`, un
+  INSERT con alguna de las seis columnas no nula, o un UPDATE que cambie alguna
+  (`is distinct from`), se rechaza. Si no, un miembro de la junta podría escribir por REST
+  una firma `rival` falsa, y la firma es justo la constancia de quién dijo qué. Por eso
+  `anotarResultado` pasa a escribir con la clave de servicio (tras comprobar `esJunta`,
+  como hoy). La junta sigue pudiendo cambiar `resultado` con su sesión (RLS de la 0015):
+  entonces la propuesta se borra y la firma queda vacía, que es la verdad — nadie firmó.
+  El orden dentro del trigger importa: primero el blindaje (mira lo que mandó quien
+  escribe) y después lo que borra el propio trigger.
+
 El trigger existente (`blindaje_emparejamiento_interno`) no se toca.
 
 **RLS: sin cambios.** La lectura ya es de cualquier vinculado (ni la propuesta ni la firma
@@ -201,7 +211,7 @@ Lo usan tanto las acciones (para negar) como la pantalla (para decidir qué boto
   el cron no la anula hasta pasada una hora — justo el atasco que esto quiere quitar. Al
   proponer, esa mesa vacía **se anula** (borrado condicionado: `club_pairing_id`,
   `resultado is null` y `jugadas` vacías, igual que hace `atenderAbandonada` con las que
-  no llegaron a empezar) y se difunde a su canal para que quien la tenga abierta salga.
+  no llegaron a empezar, que tampoco difunde nada).
 - **Riesgo aceptado**: la comprobación "no hay partida en vivo" se hace en la acción, leyendo
   antes de escribir, porque está en otra tabla y no cabe en la condición del UPDATE. Si en
   el mismo instante uno propone y el otro hace la primera jugada en la app, podría colarse;
