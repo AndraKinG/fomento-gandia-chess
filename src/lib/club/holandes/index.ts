@@ -9,7 +9,8 @@
  *     `emparejarGrupo`; los que bajan de un grupo son los MDP del siguiente.
  *  3. Del último grupo baja como mucho uno: ese descansa (1.9.1). Con número
  *     impar, antes de empezar se calcula la puntuación más baja con la que
- *     alguien puede descansar (C5) y todos los grupos la respetan.
+ *     alguien puede descansar (C5) y todos los grupos la respetan (solo sin
+ *     relajar C3).
  *  4. Colores pareja a pareja (Art. 5.2) y mesas por C.04.2 3.6.
  *  5. Si en algún grupo no hay candidato legal, se repite la ronda ENTERA
  *     relajando C3 (decisión del propietario, la que 1.9.3 deja al árbitro):
@@ -89,8 +90,13 @@ function pasada(e: EntradaHolandes, relajarC3: boolean): Pasada | null {
   }
 
   // C5 con C4: con número impar, quién puede acabar descansando se sabe ya
-  // aquí, y todos los grupos lo respetan al elegir descendentes.
-  const topeBye = puntosDelDescanso(e.jugadores, e, relajarC3);
+  // aquí, y todos los grupos lo respetan al elegir descendentes. Solo en la
+  // pasada estricta: con C3 relajado manda romper el mínimo de colores
+  // (decisión del propietario), y el tope podría obligar a un grupo de arriba
+  // a romper uno más para que el descanso caiga más abajo. Ahí C5 queda como
+  // antes: en el último grupo y, en el vector de calidad, detrás de C3 (caso
+  // fijado en holandes.test.ts).
+  const topeBye = relajarC3 ? undefined : puntosDelDescanso(e.jugadores, e, false);
   if (topeBye === null) return null;
 
   const pares: Par[] = [];

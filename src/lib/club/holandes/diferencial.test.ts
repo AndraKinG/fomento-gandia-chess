@@ -39,7 +39,10 @@ import { inscritosDe, simularTorneo, type PasoSimulacion } from "./simular";
  * @echecs/swiss"):
  *  - Parejas: ellos cuentan en C14/C16 también a los MDP que vuelven a bajar
  *    (el C.14 de 2017); el texto de 2026 (2.4.9 y 2.4.11) dice "resident
- *    downfloaters". Contándolos como ellos, quedaban 3 rondas de 8734.
+ *    downfloaters". Con su lectura, 336 de las 337 rondas distintas salen
+ *    como las suyas (comprobado sobre la misma historia). La que queda (N=16,
+ *    semilla 5093, ronda 7): ellos pesan C20 en la ronda entera; el
+ *    reglamento decide cada grupo con sus parejas (Art. 3, C8 solo hasta C7).
  *  - Colores: todas las parejas distintas tienen a alguien con un descanso;
  *    ellos comparan las historias ronda a ronda y C.04.2 3.4 (citado en 5.2.3)
  *    manda alinearlas por el final.

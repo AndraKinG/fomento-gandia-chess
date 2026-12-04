@@ -68,6 +68,8 @@ export function puedeRecibirBye(j: JugadorHolandes, topeBye?: number): boolean {
  * (M. Held, versión 2026: "PAB-candidates pool", rondas 6, 8 y 9), y la ronda
  * 8 de ese ejemplo solo sale así (caso fijado en holandes.test.ts). Antes se
  * aplicaba solo en el último grupo y salían las parejas del reglamento viejo.
+ * Solo se usa en la pasada ESTRICTA: con C3 relajado manda romper el mínimo
+ * de colores (index.ts).
  */
 export function puntosDelDescanso(
   jugadores: JugadorHolandes[],

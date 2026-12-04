@@ -533,6 +533,39 @@ describe("discrepancias con @echecs/swiss, resueltas con el reglamento (diferenc
     expect(texto(s.pares)).toEqual(["j3-j4", "j5-j1"]);
   });
 
+  it("con C3 relajado, romper menos colores manda sobre el tope del descanso (decisión del propietario)", () => {
+    // 7 jugadores, ronda 6 de 9 (sin topscorers). Todos con preferencia
+    // absoluta salvo e:
+    //  - f y g (3 puntos, piden blancas) ya jugaron contra todos menos entre
+    //    ellos: f-g es obligatoria y rompe un color. Sin relajar C3 no hay ronda.
+    //  - a y b (2 puntos, piden blancas): a ya jugó contra c y d; b no.
+    //  - c (1, pide negras), d (1, pide blancas), e (0, pide negras, fuerte).
+    // El tope del descanso (C5 con C4, `puntosDelDescanso`) sería 0: descansa
+    // e solo si a-b juega, y a-b rompe OTRO color (2 rotos). Sin tope: a y b
+    // bajan, b-c, a-e y descansa d (1 punto): 1 roto. Con C3 relajado manda
+    // el mínimo de colores rotos, así que la pasada relajada no usa el tope.
+    const W: Color = "blancas";
+    const K: Color = "negras";
+    const pideBlancas: Color[] = [W, K, W, K, K];
+    const pideNegras: Color[] = [K, W, K, W, W];
+    const js = [
+      jug("f", 1, 3, { rivales: ["a", "b", "c", "d", "e"], colores: pideBlancas }),
+      jug("g", 2, 3, { rivales: ["a", "b", "c", "d", "e"], colores: pideBlancas }),
+      jug("a", 3, 2, { rivales: ["f", "g", "c", "d", "z1"], colores: pideBlancas }),
+      jug("b", 4, 2, { rivales: ["f", "g", "z2", "z3", "z4"], colores: pideBlancas }),
+      jug("c", 5, 1, { rivales: ["f", "g", "a", "z5", "z6"], colores: pideNegras }),
+      jug("d", 6, 1, { rivales: ["f", "g", "a", "z7", "z8"], colores: pideBlancas }),
+      jug("e", 7, 0, { rivales: ["f", "g", "z9", "z10", "z11"], colores: [W, K, W, K, W] }),
+    ];
+    const s = exito(emparejarHolandes(entrada(js, 6, 9)));
+    expect(s.relajoC3).toBe(true);
+    expect(s.descansa).toBe("d");
+    expect(texto(s.pares)).toEqual(["f-g", "b-c", "a-e"]);
+    expect(s.violacionesColor).toEqual([
+      { ficha: "g", color: "negras", motivo: "tercera_seguida" },
+    ]);
+  });
+
   it("C14 cuenta solo a los RESIDENTES que vuelven a bajar, no a los MDP del Limbo (Art. 2.4.9)", () => {
     // Caso mínimo del diferencial (N=10, semilla 5708, ronda 5 de 5). Antes de
     // la R5: j1, j2 y j7 con 3 puntos (ya jugaron los tres entre sí), j8 con
@@ -548,6 +581,15 @@ describe("discrepancias con @echecs/swiss, resueltas con el reglamento (diferenc
     //    (con j7-j8 bajan j1 y j2, que ya bajaron; con j2-j8, solo j1), como el
     //    C.14 de 2017 ("players who receive the same downfloat"). Contándolos
     //    así, el diferencial pasa de 92 a 1 discrepancia en 300 torneos.
+    // Por qué el texto de 2026 está bien leído así: 1.3.2 llama "resident
+    // players" a los del propio grupo de puntuación, y 2.4.9 [C14] y 2.4.11
+    // [C16] hablan de "resident downfloaters". Los MDP que vuelven a bajar no
+    // se quedan sin criterio: los cubren C18 y C20, que miden las diferencias
+    // de puntos de los MDP que ya bajaron. El reparto es deliberado. En la
+    // ronda 7 de "Mastering the Dutch" (Held, 2026) se dice de pasada que el
+    // candidato (3-8, 1↓) "violates [C14]", con #1 un MDP; no decide nada,
+    // porque ese candidato era el único legal, y el resumen de C14 del mismo
+    // documento dice "residents".
     const historia: RondaJugada[] = [
       ["j1-j6 1", "j7-j2 0", "j3-j8 0.5", "j9-j4 0", "j5-j10 0.5"],
       ["j2-j1 0", "j4-j3 0", "j8-j5 1", "j10-j7 0", "j6-j9 0"],
@@ -572,6 +614,59 @@ describe("discrepancias con @echecs/swiss, resueltas con el reglamento (diferenc
     const s = exito(emparejarHolandes(e));
     // j7 (absoluta por negras) lleva negras; j1 cae a j10 y j2 a j9.
     expect(texto(s.pares)).toEqual(["j8-j7", "j1-j10", "j9-j2", "j6-j3", "j5-j4"]);
+  });
+
+  it("cada grupo se decide con SUS parejas: C20 no mira lo que pasará en el grupo siguiente (Art. 3, 2.4.3, 2.4.15)", () => {
+    // Caso del diferencial (N=16, semilla 5093, ronda 7 de 8), el único que
+    // no explica C14/C16. Estado al empezar la R7 (flotantes por ronda:
+    // v = abajo, ^ = arriba, . = nada; colores W = blancas, B = negras).
+    // Grupo de 3 puntos: MDP j4, j12 y j14 (3,5); residentes j5, j6 y j11.
+    // Para completar la ronda tienen que bajar dos (j2 y j7 solo pueden jugar
+    // con j3 entre los de abajo). j12 bajó en la R6 y en la R5; j14, solo en la R6.
+    //  - Nosotros: j4-j11, j14-j5; bajan j12 y j6 (y luego j2-j12, j6-j7).
+    //  - @echecs/swiss: j11-j4, j12-j5; bajan j14 y j6 (y luego j14-j2).
+    // En el grupo de 3 puntos los dos candidatos empatan de C5 a C19 y C20
+    // ("score differences of MDPs who received a downfloat two rounds
+    // before") los separa: el nuestro no empareja aquí a ningún MDP que bajara
+    // en la R5 ([]); el suyo empareja a j12 con 0,5 de diferencia ([0,5]). Lo
+    // que pase después con j12 (j2-j12, a 1 punto) se cuenta en el grupo de
+    // 2,5, que se empareja DESPUÉS (Art. 3: grupo a grupo, de arriba abajo), y
+    // el único criterio que mira el grupo siguiente es C8 (2.4.3), que llega
+    // solo hasta C7. Ellos (como bbpPairings) pesan la ronda entera de golpe y
+    // ahorran ese punto de C20 más abajo.
+    const W: Color = "blancas";
+    const K: Color = "negras";
+    const estado: [string, number, string, string, string][] = [
+      ["j1", 4.5, "WBBWBW", "..^.v.", "j9,j12,j3,j8,j13,j4"],
+      ["j13", 4, "BWWBWB", "...v^^", "j5,j10,j12,j4,j1,j14"],
+      ["j16", 4, "WBWWBB", ".v...^", "j8,j2,j4,j10,j5,j12"],
+      ["j4", 3.5, "BWBWBB", "...^..", "j12,j6,j16,j13,j14,j1"],
+      ["j8", 3.5, "BWBBWW", ".^....", "j16,j14,j5,j1,j11,j3"],
+      ["j12", 3.5, "WWBWBW", "....vv", "j4,j1,j13,j14,j3,j16"],
+      ["j14", 3.5, "WBWBWW", ".v...v", "j6,j8,j11,j12,j4,j13"],
+      ["j5", 3, "WBWBWB", "......", "j13,j9,j8,j2,j16,j7"],
+      ["j6", 3, "BBWWBB", "...^^.", "j14,j4,j9,j3,j15,j11"],
+      ["j11", 3, "BWBWBW", "......", "j3,j7,j14,j15,j8,j6"],
+      ["j2", 2.5, "BWBWBW", ".^..v^", "j10,j16,j7,j5,j9,j15"],
+      ["j3", 2.5, "WBWBWB", "..vv^.", "j11,j15,j1,j6,j12,j8"],
+      ["j7", 2, "WBWBWW", "...vv.", "j15,j11,j2,j9,j10,j5"],
+      ["j9", 2, "BWBWWB", "...^^^", "j1,j5,j6,j7,j2,j10"],
+      ["j15", 2, "BWBBWB", "..^.vv", "j7,j3,j10,j11,j6,j2"],
+      ["j10", 1.5, "WBWBBW", "..v.^v", "j2,j13,j15,j16,j7,j9"],
+    ];
+    const js = estado.map(([ficha, puntos, col, flot, riv]) =>
+      jug(ficha, Number(ficha.slice(1)), puntos, {
+        colores: [...col].map((c) => (c === "W" ? W : K)),
+        flotantes: [...flot].map((f) => (f === "v" ? "abajo" : f === "^" ? "arriba" : null)),
+        rivales: riv.split(","),
+      })
+    );
+    const s = exito(emparejarHolandes(entrada(js, 7, 8)));
+    const conjunto = s.pares.map((p) => [p.blancas, p.negras].sort().join("|")).sort();
+    expect(conjunto).toContain("j11|j4");
+    expect(conjunto).toContain("j14|j5");
+    expect(conjunto).toContain("j12|j2");
+    expect(conjunto).not.toContain("j12|j5");
   });
 
   it("5.2.3 compara los colores alineados por el final, sin las rondas no jugadas (C.04.2 3.4)", () => {

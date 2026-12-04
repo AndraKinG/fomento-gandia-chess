@@ -17,10 +17,11 @@ import type { EntradaHolandes, SalidaHolandes } from "./tipos";
 
 const TORNEOS = 300;
 /**
- * Holgura para máquinas lentas: aquí tardan ~3 y ~1,5 s. Si un día pasan de
- * 10 s, se baja el coste de la prueba; los presupuestos del motor no se tocan.
+ * El tope de 10 s del plan, por prueba. Aquí tardan ~3 y ~1,5 s (dentro de
+ * `npm test`, con los demás ficheros a la vez, algo más). Si un día se pasan,
+ * se baja el coste de la prueba; los presupuestos del motor no se tocan.
  */
-const LIMITE_MS = 30_000;
+const LIMITE_MS = 10_000;
 /** Los grandes (17..30) cuestan 10–60 veces más que los pequeños: 3 de cada. */
 const GRANDES = 14 * 3;
 
