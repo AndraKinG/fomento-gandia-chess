@@ -52,5 +52,17 @@ export type SalidaHolandes =
       violacionesColor: ViolacionColor[];
       /** true si la ronda tuvo que emparejarse relajando C3. */
       relajoC3: boolean;
+      /**
+       * true si algún grupo agotó su presupuesto de trabajo: la ronda cumple
+       * C1–C4, pero no está demostrado que sea la del reglamento.
+       */
+      aproximado: boolean;
     }
-  | { ok: false };
+  | {
+      ok: false;
+      /**
+       * "sin_emparejamiento": no hay ronda legal ni relajando C3 (1.9.3:
+       * decide el árbitro). "presupuesto": no se pudo averiguar a tiempo.
+       */
+      motivo: "sin_emparejamiento" | "presupuesto";
+    };
