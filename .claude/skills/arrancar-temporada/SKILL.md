@@ -40,6 +40,21 @@ where table_name = 'seasons' and column_name in ('calendario_id_facv', 'inicio')
 
 Tienen que salir las dos filas.
 
+## 0b. Si se hizo el ensayo: quitarlo ANTES de abrir la temporada
+
+Si se montó el ensayo general (`docs/referencia/ensayo-interclubs.md`), hay que quitarlo
+**antes** de abrir la temporada nueva:
+
+```
+node scripts/ensayo-interclubs.mjs quitar
+```
+
+El ensayo cuelga su equipo y sus fichas (números 901-910) de la temporada más reciente.
+Con él montado al abrir la nueva, sus filas se quedan en la temporada vieja, que es con
+la que la app compara el orden que trae la FACV, y la base es la de producción: mejor
+empezar la temporada limpia. Comprobar con `estado` que dice que no hay ensayo. Si hace
+falta ensayar con la temporada nueva, se vuelve a crear después (paso 1 del documento).
+
 ## 1. Dónde se encuentra el número del calendario
 
 1. Abrir https://www.facv.org/toda-la-informacion-del-interclubs-2027 (cada año cambia
@@ -54,7 +69,8 @@ año pasado. (Si se cuela, la app lo nota: ver el paso 6.)
 
 ## 2. Abrir la temporada nueva
 
-**Mejor a partir del 5 de enero** (cuando la FACV ya ha publicado los órdenes de fuerza).
+**Se puede abrir el 4 de enero**, con el calendario, aunque la FACV aún no haya
+publicado los órdenes de fuerza (los publica el 5).
 
 1. Admin → **ELO de los socios** (`/club/admin/orden-fuerza`).
 2. Desplegar **"Abrir temporada nueva"**.
@@ -65,24 +81,36 @@ año pasado. (Si se cuela, la app lo nota: ver el paso 6.)
    - **Fecha de inicio**: el primer día de la temporada, p. ej. `01/01/2027`. Desde ese
      día se aceptan jornadas del calendario; las de antes se ignoran.
    - Escribir otra vez el nombre para confirmar.
-4. Pulsar **"Abrir temporada"**. Cierra la temporada anterior (sigue consultable), abre
-   la nueva y trae su orden de fuerza de la FACV. Si la FACV no contesta, no cambia nada.
+4. Pulsar **"Abrir temporada"** (una vez: el botón se bloquea mientras trabaja). Cierra la
+   temporada anterior (sigue consultable), abre la nueva y trae su orden de fuerza de la
+   FACV. Si la FACV no contesta, no cambia nada.
 
-## 3. Comprobar el aviso de "orden igual al anterior"
+## 3. Si sale "La FACV todavía enseña el orden de fuerza de la temporada pasada"
 
-Si al terminar sale un aviso en ámbar diciendo que **el orden de fuerza es igual al de
-la temporada anterior**, la FACV todavía enseñaba el del año pasado (se abrió antes del
-5 de enero, o la FACV va con retraso). No hay que deshacer nada: cuando la FACV publique
-el nuevo, pulsar **"Sincronizar con la FACV"** en la misma página (ELO de los socios).
-El cron también lo trae solo el domingo y el lunes, pero la primera ronda no espera.
+Es lo normal si se abre el 4 de enero. **La app NO importa ese orden** (la regla:
+un orden igual al de una temporada anterior nunca se mete en la nueva, porque la
+sincronización no borra filas y se quedaría para siempre). La temporada queda **abierta y
+activa con el orden vacío**:
+
+- El calendario, los equipos y los capitanes se pueden hacer ya (pasos 4 a 7).
+- Las convocatorias dicen "El orden de fuerza de esta temporada aún no está publicado"
+  hasta que llegue. `/vincular` enseña mientras tanto la lista de la temporada anterior.
+- El orden entra **solo** con la sincronización semanal (domingo y lunes) en cuanto la
+  FACV lo publique. Como la primera ronda no espera, el 5 de enero pulsar
+  **"Sincronizar con la FACV"** en la misma página (ELO de los socios). Si vuelve a decir
+  "La FACV aún enseña el orden de la temporada pasada; no se ha importado nada", la FACV
+  todavía no lo ha publicado: probar más tarde.
+
+No hay que deshacer nada ni borrar filas a mano.
 
 ## 4. Admin → Equipos y capitanes: el número del calendario
 
 1. Admin → **Equipos y capitanes** (`/club/admin/equipos`).
 2. En **"Id del calendario FACV de Interclubs 2027"**: poner el número (o confirmar el
-   que se puso al abrir la temporada) y pulsar **"Guardar id"**. Si está vacío, la app
-   usa el de código (`TEMPORADA_ID_FACV` en `src/lib/import/facv-config.ts`), que es el
-   de la temporada pasada.
+   que se puso al abrir la temporada) y pulsar **"Guardar id"**. **Si está vacío, no se
+   sincroniza nada de Interclubs** (ni calendario, ni resultados, ni actas): la app lo
+   dice con "Falta el id del calendario FACV de la temporada". Ya no hay id de respaldo
+   en código.
 
 ## 5. Crear los equipos
 
@@ -142,13 +170,15 @@ Al terminar, comprobar en la app:
 
 - En Supabase, `select nombre, activa, calendario_id_facv, inicio from seasons;` →
   exactamente UNA activa (la base no deja dos desde la 0055), con su número y su fecha.
-- `/club/orden-fuerza` enseña la lista nueva (y no la del año pasado: ver paso 3).
+- `/club/orden-fuerza` enseña la lista nueva (o "Todavía no hay orden de fuerza" si la
+  FACV aún no lo ha publicado: ver paso 3; nunca la del año pasado).
 - `/club/socios` enseña los socios activos.
 - `/club/equipos` enseña los equipos nuevos con capitanes.
 - `/club/equipos/<id>` enseña las jornadas de 2027 (ninguna de 2026).
 - `/club/disponibilidad` enseña la primera ronda.
 - Cada socio puede vincular su cuenta si no está vinculado (la lista de `/vincular`
-  sale del `force_order` de la temporada activa).
+  sale del `force_order` de la temporada activa, o de la anterior mientras la activa
+  no tenga orden).
 
 Contexto completo del porqué en
 [docs/decisiones.md#fuerza-del-jugador](../../../docs/decisiones.md#fuerza-del-jugador)

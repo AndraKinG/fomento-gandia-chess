@@ -88,6 +88,10 @@ recuerda esta lista.
    cuentas). Si algo falla, lo dice y deja el manifiesto: vuelve a lanzarlo. Cuando acaba
    bien, `estado` dice que no hay ensayo.
 
+**Y SIEMPRE ANTES DE ABRIR LA TEMPORADA NUEVA** ("Abrir temporada nueva", 4 de enero):
+el ensayo se cuelga de la temporada más reciente, así que se quita antes de cambiarla. Si
+quieres ensayar con la temporada nueva, vuelve a crearlo después de abrirla.
+
 ## Si algo sale raro
 
 - `crear` dice "NO SE HA CREADO NADA": te falta `--desplegado`. Repasa la lista de
