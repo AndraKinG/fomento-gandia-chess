@@ -111,6 +111,58 @@ describe("decidirRonda: suizo, antes de emparejar", () => {
     expect(decidirRonda(t, 2)).toEqual({ error: "Este suizo es de 1 rondas." });
   });
 
+  it("con un resultado borrado en una ronda VIEJA no empareja, aunque la última esté completa", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d"],
+      rondasTotales: 3,
+      estado: "en_curso",
+      rondas: [
+        ronda(1, [["a", "c", null], ["d", "b", "0"]]),
+        ronda(2, [["b", "a", "0.5"], ["c", "d", "1"]]),
+      ],
+    });
+    const motor = vi.fn();
+    expect(decidirRonda(t, 3, motor)).toEqual({
+      error: "Falta el resultado de alguna partida de la ronda 1: apúntalo antes de generar la siguiente.",
+    });
+    expect(motor).not.toHaveBeenCalled();
+  });
+
+  it("con todas las rondas completas, sigue y llama al motor", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d"],
+      rondasTotales: 3,
+      estado: "en_curso",
+      rondas: [
+        ronda(1, [["a", "c", "1"], ["d", "b", "0"]]),
+        ronda(2, [["b", "a", "0.5"], ["c", "d", "1"]]),
+      ],
+    });
+    const pares = [
+      { blancas: "a", negras: "d" },
+      { blancas: "b", negras: "c" },
+    ];
+    const motor = vi.fn(() => exito({ pares }));
+    expect(decidirRonda(t, 3, motor)).toEqual({ emparejamientos: pares, descansa: null });
+    expect(motor).toHaveBeenCalledTimes(1);
+  });
+
+  it("la liguilla también exige todas las rondas completas", () => {
+    const t = torneo({
+      sistema: "liguilla",
+      rondasTotales: 3,
+      estado: "en_curso",
+      fichas: ["a", "b", "c", "d"],
+      rondas: [
+        ronda(1, [["a", "c", "1"], ["d", "b", "0"]]),
+        ronda(2, [["b", "a", "0.5"], ["c", "d", null]]),
+      ],
+    });
+    expect(decidirRonda(t, 3)).toEqual({
+      error: "Falta el resultado de alguna partida de la ronda 2: apúntalo antes de generar la siguiente.",
+    });
+  });
+
   it("sin TPN o sin color sorteado no empareja (lo hace antes la acción)", () => {
     const sinTpn = torneo({ fichas: ["a", "b"], rondasTotales: 1, tpn: { a: 1, b: null } });
     const sinColor = torneo({ fichas: ["a", "b"], rondasTotales: 1, colorInicial: null });
@@ -178,7 +230,7 @@ describe("decidirRonda: suizo con el holandés", () => {
     const motor = () => ({ ok: false, motivo: "presupuesto" }) as const;
     expect(decidirRonda(t, 1, motor)).toEqual({
       error:
-        "El emparejamiento era demasiado largo de calcular y no se ha guardado nada. Avisa al administrador.",
+        "El emparejamiento era demasiado largo de calcular y no se ha guardado nada. Cierra el torneo con «Cerrar el torneo» y avisa al administrador.",
     });
   });
 

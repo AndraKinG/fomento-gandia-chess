@@ -116,8 +116,9 @@ export default async function TorneoInternoPage({
 
   const tuMesa = await calcularTuMesa(torneo, sesion?.playerId ?? null, nombreDe, supabase);
 
-  // La clasificación se calcula con el MISMO módulo que usa el emparejador, para
-  // que la tabla y los cruces no puedan discrepar sobre quién va primero.
+  // La clasificación (con los desempates FIDE) sale de `clasificar`. El emparejador no
+  // usa este módulo: saca puntos y colores de lo jugado con `derivarEstado`
+  // (`src/lib/club/holandes/estado.ts`), que lee las mismas rondas.
   const tabla = clasificar(torneo.rondas, torneo.inscritos, {
     sistema: torneo.sistema,
     rondasTotales: torneo.rondasTotales,

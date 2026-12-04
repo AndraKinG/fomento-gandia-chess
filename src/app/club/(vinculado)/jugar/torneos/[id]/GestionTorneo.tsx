@@ -110,8 +110,6 @@ export function GestionTorneo({
   // Las mesas propias de un jugador de la junta en las que ha pedido corregir como
   // junta. Por fila: abrir una no enseña los botones de junta en las demás.
   const [corrigiendo, setCorrigiendo] = useState<string[]>([]);
-  const [formatoSuizo, setFormatoSuizo] = useState(sistema === "suizo");
-  const [rondasElegidas, setRondasElegidas] = useState(String(rondasTotales ?? 5));
   const [pendiente, startTransition] = useTransition();
   const router = useRouter();
 
@@ -305,57 +303,17 @@ export function GestionTorneo({
       {/* CAMBIAR EL FORMATO, solo antes de empezar: con una ronda generada el calendario
           ya existe y el servidor lo niega. */}
       {puedeOrganizar && estado === "inscripcion" && (
-        <Tarjeta compacta>
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const n = Number(rondasElegidas);
-              ejecutar(() =>
-                cambiarFormato(
-                  tournamentId,
-                  formatoSuizo ? { sistema: "suizo", rondas: n } : { sistema: "liguilla" }
-                )
-              );
-            }}
-          >
-            <div className="flex flex-col gap-1">
-              <label htmlFor="formato-sistema" className="text-xs font-medium text-tinta">
-                Formato
-              </label>
-              <select
-                id="formato-sistema"
-                value={formatoSuizo ? "suizo" : "liguilla"}
-                onChange={(e) => setFormatoSuizo(e.target.value === "suizo")}
-                disabled={pendiente}
-                className="rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
-              >
-                <option value="suizo">Suizo</option>
-                <option value="liguilla">Liguilla</option>
-              </select>
-            </div>
-            {formatoSuizo && (
-              <div className="flex flex-col gap-1">
-                <label htmlFor="formato-rondas" className="text-xs font-medium text-tinta">
-                  Rondas
-                </label>
-                <input
-                  id="formato-rondas"
-                  type="number"
-                  min={1}
-                  max={15}
-                  value={rondasElegidas}
-                  onChange={(e) => setRondasElegidas(e.target.value)}
-                  disabled={pendiente}
-                  className="w-20 rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
-                />
-              </div>
-            )}
-            <Boton variante="secundario" type="submit" className="text-sm" disabled={pendiente}>
-              Guardar formato
-            </Boton>
-          </form>
-        </Tarjeta>
+        // LA key LO RESINCRONIZA: tras guardar (o si otro de la junta cambia el formato),
+        // `router.refresh()` trae el sistema y las rondas nuevos, y el control se monta
+        // otra vez con ellos en vez de quedarse con lo que había en su estado.
+        <ControlFormato
+          key={`${sistema}-${rondasTotales}`}
+          tournamentId={tournamentId}
+          sistema={sistema}
+          rondasTotales={rondasTotales}
+          pendiente={pendiente}
+          ejecutar={ejecutar}
+        />
       )}
 
       {error && <Banner tipo="error">{error}</Banner>}
@@ -912,5 +870,80 @@ export function GestionTorneo({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Cambiar el formato (sistema y, en suizo, rondas) antes de empezar. Componente aparte
+ * para poder darle `key`: su estado nace de lo guardado y se rehace cuando cambia.
+ */
+function ControlFormato({
+  tournamentId,
+  sistema,
+  rondasTotales,
+  pendiente,
+  ejecutar,
+}: {
+  tournamentId: string;
+  sistema: "liguilla" | "suizo";
+  rondasTotales: number | null;
+  pendiente: boolean;
+  ejecutar: (accion: () => Promise<{ error?: string; aviso?: string }>) => void;
+}) {
+  const [formatoSuizo, setFormatoSuizo] = useState(sistema === "suizo");
+  const [rondasElegidas, setRondasElegidas] = useState(String(rondasTotales ?? 5));
+  return (
+    <Tarjeta compacta>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const n = Number(rondasElegidas);
+          ejecutar(() =>
+            cambiarFormato(
+              tournamentId,
+              formatoSuizo ? { sistema: "suizo", rondas: n } : { sistema: "liguilla" }
+            )
+          );
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <label htmlFor="formato-sistema" className="text-xs font-medium text-tinta">
+            Formato
+          </label>
+          <select
+            id="formato-sistema"
+            value={formatoSuizo ? "suizo" : "liguilla"}
+            onChange={(e) => setFormatoSuizo(e.target.value === "suizo")}
+            disabled={pendiente}
+            className="rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
+          >
+            <option value="suizo">Suizo</option>
+            <option value="liguilla">Liguilla</option>
+          </select>
+        </div>
+        {formatoSuizo && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="formato-rondas" className="text-xs font-medium text-tinta">
+              Rondas
+            </label>
+            <input
+              id="formato-rondas"
+              type="number"
+              min={1}
+              max={15}
+              required
+              value={rondasElegidas}
+              onChange={(e) => setRondasElegidas(e.target.value)}
+              disabled={pendiente}
+              className="w-20 rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
+            />
+          </div>
+        )}
+        <Boton variante="secundario" type="submit" className="text-sm" disabled={pendiente}>
+          Guardar formato
+        </Boton>
+      </form>
+    </Tarjeta>
   );
 }

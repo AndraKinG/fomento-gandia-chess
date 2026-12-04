@@ -23,7 +23,6 @@ import {
 } from "@/lib/torneos/resultado-jugadores";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
 import { calendarioLiguilla } from "@/lib/club/emparejar";
-import { rondaCompleta } from "@/lib/club/clasificacion";
 import { ordenInicial } from "@/lib/club/siembra";
 import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { difundirTorneo } from "@/lib/vivo/difundir";
@@ -55,6 +54,26 @@ const ELIGE_RONDAS = `Elige cuántas rondas tendrá el suizo (de 1 a ${RONDAS_MA
 /** Lo que llega del navegador no es de fiar: entero de 1 a RONDAS_MAXIMAS, o nada. */
 function rondasValidas(rondas: unknown): rondas is number {
   return typeof rondas === "number" && Number.isInteger(rondas) && rondas >= 1 && rondas <= RONDAS_MAXIMAS;
+}
+
+/**
+ * ¿Tiene el torneo alguna ronda? Defensa extra de las acciones que solo valen antes de
+ * empezar: el estado 'inscripcion' debería bastar, pero si alguna vez queda una ronda en
+ * un torneo en inscripción (un fallo a medias), no se cambia ni el formato ni la lista.
+ * Un fallo al leer NO es "no hay rondas": se devuelve el error. Sin exportar: en un
+ * fichero "use server" lo exportado se puede llamar desde el navegador.
+ */
+async function tieneRondas(
+  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
+  tournamentId: string
+): Promise<{ hay: boolean } | { error: string }> {
+  const { count, error } = await supabase
+    .from("club_rounds")
+    .select("id", { count: "exact", head: true })
+    .eq("tournament_id", tournamentId);
+  if (error) return { error: error.message };
+  if (count === null) return { error: "No se ha podido comprobar las rondas del torneo. Prueba otra vez." };
+  return { hay: count > 0 };
 }
 
 function refrescar(id?: string): void {
@@ -170,6 +189,9 @@ export async function cambiarFormato(
   if (!torneo) return { error: "Ese torneo no existe." };
   if (torneo.organizado_en !== "app") return { error: "Este torneo se lleva en ChessPairings." };
   if (torneo.estado !== "inscripcion") return { error: YA_EMPEZADO };
+  const rondas = await tieneRondas(supabase, tournamentId);
+  if ("error" in rondas) return { error: rondas.error };
+  if (rondas.hay) return { error: YA_EMPEZADO };
 
   // Lo que llega del navegador no es de fiar, tampoco el sistema.
   const sistema = datos?.sistema;
@@ -219,9 +241,11 @@ export async function cambiarInscripcion(
     .select("estado")
     .eq("id", tournamentId)
     .single();
-  if (torneo?.estado !== "inscripcion") {
-    return { error: "El torneo ya ha empezado: no se puede cambiar la lista de inscritos." };
-  }
+  const YA_EMPEZADO = "El torneo ya ha empezado: no se puede cambiar la lista de inscritos.";
+  if (torneo?.estado !== "inscripcion") return { error: YA_EMPEZADO };
+  const rondas = await tieneRondas(supabase, tournamentId);
+  if ("error" in rondas) return { error: rondas.error };
+  if (rondas.hay) return { error: YA_EMPEZADO };
 
   if (!inscribir) {
     const { error } = await supabase
@@ -259,14 +283,17 @@ export async function cambiarInscripcion(
  *
  * NO SE ESCRIBE NADA HASTA SABER QUE HAY RONDA. El TPN y el sorteo se calculan en
  * memoria, se le pasan a `decidirRonda` y solo si sale una ronda se guardan, en este
- * orden: TPN, color, ronda, emparejamientos. Si algo falla a medias:
+ * orden: (ronda 1) reclamar el torneo pasándolo a 'en_curso' solo si sigue en
+ * 'inscripcion', TPN, color, ronda, emparejamientos. Si algo falla a medias:
+ * - si no se puede reclamar (otro lo ha empezado), no se escribe nada;
  * - con el TPN o el color ya guardados, la siguiente llamada los reutiliza (o, si falta
- *   algún TPN, los recalcula todos) y decide la misma ronda;
+ *   algún TPN, los recalcula todos) y decide la misma ronda; el torneo reclamado vuelve
+ *   a 'inscripcion';
  * - si fallan los emparejamientos, se borra la ronda recién creada: no queda una ronda
  *   a medias.
  *
- * No deja generar si la ronda anterior tiene partidas sin resultado: emparejar con datos
- * a medias daría un cruce que habría que deshacer.
+ * No deja generar si CUALQUIER ronda jugada tiene partidas sin resultado (lo mira
+ * `decidirRonda`): emparejar con datos a medias daría un cruce que habría que deshacer.
  */
 export async function generarRonda(tournamentId: string): Promise<Resultado> {
   const sesion = await sesionVerificada();
@@ -282,11 +309,8 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     return { error: "Hacen falta al menos dos inscritos." };
   }
 
-  const ultima = torneo.rondas[torneo.rondas.length - 1];
-  if (ultima && !rondaCompleta(ultima)) {
-    return { error: `Faltan resultados de la ronda ${ultima.numero}.` };
-  }
-
+  // Que TODAS las rondas jugadas estén completas lo mira `decidirRonda` (puro y probado):
+  // un resultado borrado en una ronda vieja daría puntos y colores falsos al emparejador.
   const numero = torneo.rondas.length + 1;
   const fichas = torneo.inscritos.map((i) => i.ficha);
 
@@ -323,6 +347,56 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   const decision = decidirRonda(preparado, numero);
   if ("error" in decision) return { error: decision.error };
 
+  // EL TORNEO SE RECLAMA ANTES DE ESCRIBIR LA RONDA 1. Pasar a 'en_curso' condicionado a
+  // que siga en 'inscripcion' cierra a la vez inscripciones y cambio de formato, y hace de
+  // cerrojo: si dos de la junta pulsan a la vez (o el mismo dos veces), solo uno reclama y
+  // el otro no escribe nada (ni TPN, ni sorteo, ni ronda). Antes el paso a 'en_curso' iba
+  // al final y, si fallaba, solo se apuntaba en el log: quedaba una ronda 1 en un torneo
+  // que seguía admitiendo inscritos y cambios de formato.
+  const reclamado = torneo.estado === "inscripcion";
+  if (reclamado) {
+    const { data: enCurso, error: errorReclamar } = await supabase
+      .from("club_tournaments")
+      .update(
+        torneo.sistema === "liguilla"
+          ? { estado: "en_curso", rondas_totales: calendarioLiguilla(fichas).length }
+          : { estado: "en_curso" }
+      )
+      .eq("id", tournamentId)
+      .eq("estado", "inscripcion")
+      .select("id");
+    if (errorReclamar) return { error: errorReclamar.message };
+    if ((enCurso ?? []).length === 0) {
+      refrescar(tournamentId);
+      return { error: HA_CAMBIADO };
+    }
+  }
+
+  /**
+   * Si algo falla DESPUÉS de reclamar, el torneo vuelve a 'inscripcion' (sin ronda no ha
+   * empezado). Lo bien escrito (TPN, sorteo) se queda: la siguiente llamada lo reutiliza.
+   * Es lo mejor que se puede hacer sin transacción; si la vuelta atrás también falla, se
+   * apunta en el log y la junta lo arregla con "Reabrir"/"Borrar última ronda".
+   */
+  const fallar = async (mensaje: string): Promise<Resultado> => {
+    if (reclamado) {
+      const { error: errorVolver } = await supabase
+        .from("club_tournaments")
+        .update(
+          torneo.sistema === "liguilla"
+            ? { estado: "inscripcion", rondas_totales: null }
+            : { estado: "inscripcion" }
+        )
+        .eq("id", tournamentId)
+        .eq("estado", "en_curso");
+      if (errorVolver) {
+        console.error("[torneo] no se pudo volver a inscripcion", tournamentId, errorVolver.message);
+      }
+    }
+    refrescar(tournamentId);
+    return { error: mensaje };
+  };
+
   if (siembra) {
     // EL UNIQUE (tournament_id, tpn) NO ES DIFERIBLE: escribir encima de un TPN viejo
     // podría chocar con otro que aún no se ha movido. Primero todos a null, luego uno a uno.
@@ -330,7 +404,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       .from("club_tournament_players")
       .update({ tpn: null, elo_siembra: null })
       .eq("tournament_id", tournamentId);
-    if (errorLimpiar) return { error: errorLimpiar.message };
+    if (errorLimpiar) return fallar(errorLimpiar.message);
     const escritos = await Promise.all(
       siembra.map((s) =>
         supabase
@@ -344,7 +418,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       )
     );
     const fallo = escritos.find((r) => r.error)?.error;
-    if (fallo) return { error: fallo.message };
+    if (fallo) return fallar(fallo.message);
   }
 
   if (colorSorteado) {
@@ -357,11 +431,8 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       .is("color_inicial", null)
       .select("id")
       .maybeSingle();
-    if (errorColor) return { error: errorColor.message };
-    if (!sorteado) {
-      refrescar(tournamentId);
-      return { error: HA_CAMBIADO };
-    }
+    if (errorColor) return fallar(errorColor.message);
+    if (!sorteado) return fallar(HA_CAMBIADO);
   }
 
   // unique (tournament_id, numero): si otro ha generado esta ronda a la vez, esto falla.
@@ -370,7 +441,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     .insert({ tournament_id: tournamentId, numero, descansa_id: decision.descansa })
     .select("id")
     .single();
-  if (errorRonda) return { error: errorRonda.message };
+  if (errorRonda) return fallar(errorRonda.message);
 
   // La mesa es el orden que da quien decide (en suizo, el de C.04.2 3.6).
   const { error: errorPares } = await supabase.from("club_pairings").insert(
@@ -385,25 +456,14 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     // Una ronda sin sus partidas no se puede quedar: se deshace.
     const { error: errorDeshacer } = await supabase.from("club_rounds").delete().eq("id", rondaCreada.id);
     if (errorDeshacer) {
+      // La ronda sigue ahí: el torneo NO vuelve a inscripción (una ronda en un torneo
+      // abierto a inscritos es justo lo que el cerrojo evita). Queda en curso, y la junta
+      // la quita con "Borrar última ronda".
       console.error("[torneo] ronda a medias sin deshacer", tournamentId, numero, errorDeshacer.message);
+      refrescar(tournamentId);
+      return { error: errorPares.message };
     }
-    return { error: errorPares.message };
-  }
-
-  // La primera ronda arranca el torneo, y a partir de ahí la lista de inscritos queda
-  // cerrada. En liguilla las rondas salen solas; en suizo se eligieron antes y no se tocan.
-  if (torneo.estado === "inscripcion") {
-    const { error: errorEstado } = await supabase
-      .from("club_tournaments")
-      .update(
-        torneo.sistema === "liguilla"
-          ? { estado: "en_curso", rondas_totales: calendarioLiguilla(fichas).length }
-          : { estado: "en_curso" }
-      )
-      .eq("id", tournamentId);
-    if (errorEstado) {
-      console.error("[torneo] no se pudo pasar a en_curso", tournamentId, errorEstado.message);
-    }
+    return fallar(errorPares.message);
   }
 
   refrescar(tournamentId);
@@ -886,15 +946,34 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
   // Y SE OLVIDAN EL ORDEN INICIAL Y EL SORTEO: al generar otra vez la ronda 1 se
   // recalculan, porque entre medias pueden cambiar los inscritos o sus ELO. Se acepta que
   // eso permita repetir el sorteo de color (spec 2026-12-04).
-  const { count } = await supabase
+  //
+  // UN FALLO AL CONTAR NO ES "NO QUEDA NINGUNA": antes se tomaba como 0 y un torneo en
+  // marcha volvía a inscripción perdiendo TPN y sorteo. Solo con un 0 de verdad.
+  const { count, error: errorContar } = await supabase
     .from("club_rounds")
     .select("id", { count: "exact", head: true })
     .eq("tournament_id", tournamentId);
-  if ((count ?? 0) === 0) {
+  if (errorContar) {
+    refrescar(tournamentId);
+    return { error: `Ronda borrada, pero no se ha podido comprobar si quedan más: ${errorContar.message}` };
+  }
+  if (count === 0) {
+    const { data: torneo, error: errorSistema } = await supabase
+      .from("club_tournaments")
+      .select("sistema")
+      .eq("id", tournamentId)
+      .maybeSingle();
+    if (errorSistema) return { error: errorSistema.message };
     const [{ error: errorTorneo }, { error: errorInscritos }] = await Promise.all([
       supabase
         .from("club_tournaments")
-        .update({ estado: "inscripcion", color_inicial: null })
+        // En liguilla las rondas salen solas de los inscritos (se recalculan en la ronda
+        // 1, y la lista vuelve a estar abierta); en suizo se quedan las que se eligieron.
+        .update(
+          torneo?.sistema === "liguilla"
+            ? { estado: "inscripcion", color_inicial: null, rondas_totales: null }
+            : { estado: "inscripcion", color_inicial: null }
+        )
         .eq("id", tournamentId),
       supabase
         .from("club_tournament_players")

@@ -1,4 +1,4 @@
-import { PUNTOS_POR_DESCANSO } from "@/lib/club/clasificacion";
+import { PUNTOS_POR_DESCANSO, rondaCompleta } from "@/lib/club/clasificacion";
 import {
   avisoDeSuizo,
   calendarioLiguilla,
@@ -35,8 +35,9 @@ export type Emparejador = (e: EntradaHolandes) => SalidaHolandes;
 const FALLO = "No se ha podido calcular la ronda y no se ha guardado nada. Avisa al administrador.";
 const SIN_EMPAREJAMIENTO =
   "No hay emparejamiento posible sin repetir rival: el torneo termina aquí. Ciérralo con «Cerrar el torneo».";
+// El motor es determinista: repetir daría lo mismo, así que no se invita a reintentar.
 const PRESUPUESTO =
-  "El emparejamiento era demasiado largo de calcular y no se ha guardado nada. Avisa al administrador.";
+  "El emparejamiento era demasiado largo de calcular y no se ha guardado nada. Cierra el torneo con «Cerrar el torneo» y avisa al administrador.";
 const REVANCHA = "Este emparejamiento repetía una partida y no se ha guardado. Avisa al administrador.";
 
 /**
@@ -51,6 +52,16 @@ export function decidirRonda(
   emparejar: Emparejador = emparejarHolandes
 ): DecisionRonda {
   const n = torneo.inscritos.length;
+
+  // TODAS LAS RONDAS JUGADAS, COMPLETAS, no solo la última. El suizo saca puntos y colores
+  // de todo lo jugado (`derivarEstado`): un resultado borrado en una ronda vieja haría
+  // emparejar con una clasificación falsa, sin que nadie lo notara.
+  const incompleta = [...torneo.rondas].sort((a, b) => a.numero - b.numero).find((r) => !rondaCompleta(r));
+  if (incompleta) {
+    return {
+      error: `Falta el resultado de alguna partida de la ronda ${incompleta.numero}: apúntalo antes de generar la siguiente.`,
+    };
+  }
 
   if (torneo.sistema === "suizo") {
     // FIDE C.04.1 art. 1: las rondas de un suizo se declaran antes de empezar.
