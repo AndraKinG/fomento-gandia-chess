@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { nombreConfirmado, validarTemporadaNueva } from "./temporada-nueva";
+import {
+  AVISO_ORDEN_REPETIDO,
+  mismoOrden,
+  nombreConfirmado,
+  validarTemporadaNueva,
+} from "./temporada-nueva";
 
 describe("validarTemporadaNueva", () => {
   it("acepta nombre, id y fecha, y limpia los espacios del nombre", () => {
@@ -63,5 +68,43 @@ describe("nombreConfirmado", () => {
     expect(nombreConfirmado("Interclubs 2027", "Interclubs")).toBe(false);
     expect(nombreConfirmado("", "")).toBe(false);
     expect(nombreConfirmado("   ", "   ")).toBe(false);
+  });
+});
+
+describe("mismoOrden", () => {
+  const viejo = [
+    { player_id: "a", numero: 1, bis_index: 0 },
+    { player_id: "b", numero: 2, bis_index: 0 },
+    { player_id: "c", numero: 2, bis_index: 1 },
+  ];
+
+  it("igual: mismas personas en los mismos números, da igual el orden de las filas", () => {
+    expect(mismoOrden([...viejo].reverse(), viejo)).toBe(true);
+  });
+
+  it("alguien en otro número ya no es igual", () => {
+    expect(
+      mismoOrden(
+        [
+          { player_id: "a", numero: 2, bis_index: 0 },
+          { player_id: "b", numero: 1, bis_index: 0 },
+          { player_id: "c", numero: 2, bis_index: 1 },
+        ],
+        viejo
+      )
+    ).toBe(false);
+  });
+
+  it("una persona de más o de menos ya no es igual", () => {
+    expect(mismoOrden(viejo.slice(0, 2), viejo)).toBe(false);
+    expect(mismoOrden([...viejo, { player_id: "d", numero: 3, bis_index: 0 }], viejo)).toBe(false);
+  });
+
+  it("dos órdenes vacíos no cuentan como repetidos (no hay nada que comparar)", () => {
+    expect(mismoOrden([], [])).toBe(false);
+  });
+
+  it("el aviso dice qué revisar", () => {
+    expect(AVISO_ORDEN_REPETIDO).toContain("igual al de la temporada anterior");
   });
 });

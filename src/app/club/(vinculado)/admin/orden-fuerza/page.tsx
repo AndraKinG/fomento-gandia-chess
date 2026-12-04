@@ -15,6 +15,15 @@ import { AbrirTemporada } from "./AbrirTemporada";
 
 const SEPARADOR_AVISOS = "||";
 
+/**
+ * 60 SEGUNDOS para las acciones de esta página (en esta versión de Next, el tiempo de las
+ * acciones lo marca la página: ver `maxDuration` en la documentación de route segment
+ * config). "Abrir temporada nueva" descarga el orden de fuerza de la FACV y escribe unas
+ * 50 filas UNA A UNA, más la comparación con la temporada anterior; con el límite por
+ * defecto Vercel podía cortarla a medias, justo entre crear la temporada y deshacerla.
+ */
+export const maxDuration = 60;
+
 export default async function OrdenFuerzaPage({
   searchParams,
 }: {

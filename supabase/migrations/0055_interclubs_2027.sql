@@ -63,8 +63,22 @@
 --    creaba dos coches del mismo conductor para el mismo torneo. Con un índice único
 --    parcial (uno para torneos y otro para jornadas, igual que `car_seats` en la 0010) el
 --    segundo insert choca con 23505 y la acción lo traduce a un mensaje claro.
+-- 5. Una sola temporada activa y nombres de temporada sin repetir (revisión de la tarea
+--    4a). Todo el código lee "la activa" con `maybeSingle()`: con dos activas esa lectura
+--    falla y los importadores (cron incluido) se paran. "Abrir temporada nueva" desactiva
+--    y crea en dos llamadas, así que dos clics a la vez podían dejar dos activas. Y dos
+--    temporadas con el mismo nombre no se distinguen en el selector de las pantallas de
+--    consulta. Ahora lo garantiza la base:
+--    - `seasons_una_activa`: índice único parcial sobre una constante, solo en las filas
+--      activas — a lo sumo UNA fila puede tener `activa = true`.
+--    - `seasons_nombre_unico`: índice único sobre `lower(nombre)` (sin mirar mayúsculas).
+--    Las acciones traducen el 23505 de cualquiera de los dos a un mensaje claro. Antes de
+--    crearlos se comprueba que los datos ya los cumplen y, si no, se para con un mensaje
+--    que dice qué temporadas sobran.
 --
 -- CÓMO DESHACERLO:
+--   drop index if exists public.seasons_una_activa;
+--   drop index if exists public.seasons_nombre_unico;
 --   drop index if exists public.cars_un_coche_por_torneo;
 --   drop index if exists public.cars_un_coche_por_jornada;
 --   -- Blindaje: volver a ejecutar ENTERO el bloque `create or replace function
@@ -87,6 +101,50 @@ alter table public.teams add column if not exists de_prueba boolean not null def
 -- ---------------------------------------------------------------------------
 alter table public.seasons add column if not exists calendario_id_facv integer;
 alter table public.seasons add column if not exists inicio date;
+
+-- ---------------------------------------------------------------------------
+-- 5. Una sola temporada activa y nombres sin repetir (ver punto 5 de la cabecera)
+-- ---------------------------------------------------------------------------
+-- Si los datos de hoy ya no lo cumplen, el `create unique index` fallaría con un error
+-- poco claro. Se avisa antes, diciendo cuáles, para arreglarlo a mano y volver a ejecutar.
+do $$
+declare
+  v_activas integer;
+  v_detalle text;
+begin
+  select count(*), string_agg(s.nombre || ' (' || s.id::text || ')', '; ')
+    into v_activas, v_detalle
+    from public.seasons s
+   where s.activa;
+  if v_activas > 1 then
+    raise exception 'Hay % temporadas activas a la vez: %. Deja activa solo una (update public.seasons set activa = false where id = ...) antes de crear el índice.', v_activas, v_detalle;
+  end if;
+end $$;
+
+do $$
+declare
+  v_repetidos integer;
+  v_detalle text;
+begin
+  select count(*), string_agg(t.clave, '; ')
+    into v_repetidos, v_detalle
+    from (
+      select lower(s.nombre) || ' (' || count(*)::text || ' temporadas)' as clave
+        from public.seasons s
+       group by lower(s.nombre)
+      having count(*) > 1
+    ) t;
+  if v_repetidos > 0 then
+    raise exception 'Hay % nombre(s) de temporada repetidos (sin mirar mayúsculas): %. Renombra las sobrantes antes de crear el índice.', v_repetidos, v_detalle;
+  end if;
+end $$;
+
+create unique index if not exists seasons_una_activa
+  on public.seasons ((true))
+  where activa;
+
+create unique index if not exists seasons_nombre_unico
+  on public.seasons (lower(nombre));
 
 -- ---------------------------------------------------------------------------
 -- 3a. Blindaje de `lineups`: ahora también al insertar
@@ -331,6 +389,13 @@ union all
 select 'blindar_lineup_boards mira convocatoria publicada (esperado true)',
        (pg_get_functiondef('public.blindar_lineup_boards()'::regprocedure)
           like '%l.estado = ''publicada''%')::text
+union all
+select 'índices únicos de temporadas: una activa y nombre sin repetir (esperado 2)', count(*)::text
+  from pg_indexes
+ where schemaname = 'public'
+   and tablename = 'seasons'
+   and indexname in ('seasons_una_activa', 'seasons_nombre_unico')
+   and indexdef ilike 'create unique index%'
 union all
 select 'índices únicos de coches (esperado 2)', count(*)::text
   from pg_indexes

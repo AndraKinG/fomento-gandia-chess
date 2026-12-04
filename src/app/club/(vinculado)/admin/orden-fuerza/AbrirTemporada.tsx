@@ -55,8 +55,10 @@ export function AbrirTemporada() {
       <div className="mt-3 space-y-3 text-sm text-tinta">
         <p className="text-tinta-suave">
           Cierra la temporada en curso (si la hay), abre la nueva y trae su orden de fuerza de
-          la FACV. <b className="font-semibold">Si la FACV no contesta o todavía no lo ha
-          publicado, no se cambia nada.</b> Las temporadas anteriores siguen consultables.
+          la FACV. <b className="font-semibold">Si la FACV no contesta, no se cambia
+          nada.</b> Si todavía no ha publicado el orden nuevo, traerá el de la temporada
+          pasada: en ese caso te avisamos al terminar. Las temporadas anteriores siguen
+          consultables.
         </p>
 
         <label className="block space-y-1">
@@ -129,19 +131,21 @@ export function AbrirTemporada() {
         {resultado?.error && <Banner tipo="error">{resultado.error}</Banner>}
         {resultado && !resultado.error && (
           <Banner tipo="ok">
-            <p>
-              Temporada abierta. Orden de fuerza: {resultado.creados} en el orden,{" "}
-              {resultado.actualizados} actualizados.
-            </p>
-            {resultado.avisos?.length ? (
-              <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                {resultado.avisos.map((a) => (
-                  <li key={a}>{a}</li>
-                ))}
-              </ul>
-            ) : null}
+            Temporada abierta. Orden de fuerza: {resultado.creados} en el orden,{" "}
+            {resultado.actualizados} actualizados.
           </Banner>
         )}
+        {/* Los avisos aparte y en ámbar: el de "el orden es igual al de la temporada
+            anterior" no es un éxito, y dentro del verde se leía como uno. */}
+        {resultado && !resultado.error && resultado.avisos?.length ? (
+          <Banner tipo="aviso">
+            <ul className="list-disc space-y-0.5 pl-4">
+              {resultado.avisos.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          </Banner>
+        ) : null}
       </div>
     </details>
   );

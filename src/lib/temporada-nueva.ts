@@ -85,3 +85,30 @@ export function nombreConfirmado(nombre: string, escrito: string): boolean {
   const esperado = limpiarNombre(nombre).toLowerCase();
   return esperado.length > 0 && limpiarNombre(escrito).toLowerCase() === esperado;
 }
+
+/** Una fila de `force_order`, lo justo para comparar dos órdenes. */
+export type FilaOrdenFuerza = { player_id: string; numero: number; bis_index: number };
+
+/**
+ * ¿Son el mismo orden de fuerza? Mismas personas en los mismos números (y bis), sin
+ * mirar el ELO ni el orden de las filas.
+ *
+ * PARA QUÉ: la FACV no avisa de si ya ha publicado el orden nuevo. Si se abre la
+ * temporada antes, la sincronización trae el de la temporada pasada sin ningún error, y
+ * nadie lo notaría hasta la primera convocatoria. Dos órdenes vacíos no cuentan: no hay
+ * nada repetido que avisar.
+ */
+export function mismoOrden(
+  nuevo: readonly FilaOrdenFuerza[],
+  anterior: readonly FilaOrdenFuerza[]
+): boolean {
+  if (nuevo.length === 0 || nuevo.length !== anterior.length) return false;
+  const clave = (f: FilaOrdenFuerza) => `${f.player_id}/${f.numero}/${f.bis_index}`;
+  const claves = new Set(anterior.map(clave));
+  return nuevo.every((f) => claves.has(clave(f)));
+}
+
+export const AVISO_ORDEN_REPETIDO =
+  "El orden de fuerza que hay ahora en la FACV es igual al de la temporada anterior: " +
+  "puede que la FACV aún no haya publicado el nuevo. Revísalo y vuelve a pulsar " +
+  "Sincronizar cuando salga.";

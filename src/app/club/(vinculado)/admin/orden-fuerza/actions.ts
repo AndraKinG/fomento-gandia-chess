@@ -6,11 +6,12 @@ import { esAdmin, esJunta } from "@/lib/auth/es-admin";
 import { actualizarEloActualCore } from "@/lib/import/facv-elo-actual-apply";
 import { parseOrdenFuerza } from "@/lib/import/orden-fuerza-parser";
 import { sincronizarOrdenFuerzaFACVCore } from "@/lib/import/facv-of-apply";
-import { buscarFicha, indicePorNombre } from "@/lib/import/cruzar-nombres";
+import { buscarFicha, buscarFichaDelOrden, indicePorNombre } from "@/lib/import/cruzar-nombres";
 import { colocarFichaManual, eloOficialDe } from "@/lib/elo/colocar-ficha";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
-import { validarTemporadaNueva } from "@/lib/temporada-nueva";
+import { AVISO_ORDEN_REPETIDO, mismoOrden, validarTemporadaNueva } from "@/lib/temporada-nueva";
+import { registrarError } from "@/lib/errores/registrar";
 
 /**
  * Descarga la página pública del orden de fuerza oficial FACV del club y la
@@ -31,6 +32,20 @@ export async function sincronizarOrdenFuerzaFACV(): Promise<{
   return resultado;
 }
 
+/**
+ * El 23505 de los dos índices de `seasons` de la migración 0055, en castellano. Cualquier
+ * otro error se devuelve tal cual.
+ */
+function mensajeAltaTemporada(error: { code?: string; message: string }): string {
+  if (error.code === "23505" && error.message.includes("seasons_nombre_unico")) {
+    return "Ya hay una temporada con ese nombre (sin mirar mayúsculas). Elige otro.";
+  }
+  if (error.code === "23505" && error.message.includes("seasons_una_activa")) {
+    return "Ya hay otra temporada activa: solo puede haber una. Recarga la página y vuelve a probar.";
+  }
+  return error.message;
+}
+
 export type ResultadoAbrirTemporada = {
   creados: number;
   actualizados: number;
@@ -45,12 +60,20 @@ export type ResultadoAbrirTemporada = {
  * y el ELO del orden de fuerza van incluidos. Devuelve el resumen de esa sincronización.
  *
  * TODO O NADA: si no se puede crear la temporada o la sincronización falla (la FACV no
- * contesta, todavía no ha publicado el orden...), se borra la temporada a medio crear y se
+ * contesta, cambió su página...), se borra la temporada a medio crear y se
  * vuelven a activar las que lo estaban antes (puede que ninguna: el Interclubs va de enero
  * a marzo). Una temporada nueva activa y vacía dejaría a los importadores y a
  * `/club/vincular` mirando una lista sin nadie. Lo que no se deshace: las fichas que la
  * sincronización llegara a crear antes de fallar. Son personas del orden de fuerza de la
  * FACV, así que no sobran; la siguiente sincronización las reconoce y no las duplica.
+ * Si la propia vuelta atrás falla, se dice (y va a Admin → Errores): no se puede prometer
+ * "todo sigue como estaba" sin haberlo comprobado.
+ *
+ * LO QUE NO SE PUEDE SABER: si la FACV ya ha publicado el orden NUEVO. Su página no lo
+ * dice, y si aún enseña el de la temporada pasada la sincronización lo trae sin error. Por
+ * eso, al terminar, se compara con el orden de la temporada anterior y, si es idéntico, se
+ * avisa (`AVISO_ORDEN_REPETIDO`). La temporada se queda abierta: puede ser de verdad el
+ * mismo, y volver a sincronizar cuando salga el nuevo lo arregla.
  *
  * La confirmación escribiendo el nombre la pide la pantalla; aquí se exige ser admin y se
  * valida todo lo que llega, que a una acción se la puede llamar sin pasar por la pantalla.
@@ -86,20 +109,48 @@ export async function abrirTemporada(
   if (lecturaErr) return { ...vacio, error: lecturaErr.message };
   const idsPrevios = (previamenteActivas ?? []).map((s) => s.id as string);
 
-  /** Deja las temporadas como estaban: borra la nueva (si llegó a crearse) y reactiva. */
-  async function dejarComoEstaba(idNueva: string | null) {
-    if (idNueva) await admin.from("seasons").delete().eq("id", idNueva);
-    if (idsPrevios.length > 0) {
-      await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
+  /**
+   * Deja las temporadas como estaban: borra la nueva (si llegó a crearse) y reactiva las
+   * de antes. Devuelve null si lo consiguió, o el texto que hay que enseñar si no — en
+   * cuyo caso ya lo ha mandado a Admin → Errores.
+   */
+  async function dejarComoEstaba(idNueva: string | null): Promise<string | null> {
+    const fallos: string[] = [];
+    if (idNueva) {
+      const { error } = await admin.from("seasons").delete().eq("id", idNueva);
+      if (error) fallos.push(`borrar la temporada nueva (${error.message})`);
     }
+    if (idsPrevios.length > 0) {
+      const { error } = await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
+      if (error) fallos.push(`reactivar la temporada anterior (${error.message})`);
+    }
+    if (fallos.length === 0) return null;
+    const detalle = fallos.join("; ");
+    await registrarError({
+      origen: "servidor",
+      mensaje: `Abrir temporada: no se pudo deshacer el cambio a medias: ${detalle}`,
+      ruta: "/club/admin/orden-fuerza",
+    });
+    return `No se pudo dejar todo como estaba: ${detalle}. Revisa las temporadas en Supabase.`;
+  }
+
+  /** El error que se enseña, con la vuelta atrás ya intentada y contada con verdad. */
+  async function fallarYDeshacer(
+    idNueva: string | null,
+    motivo: string
+  ): Promise<ResultadoAbrirTemporada> {
+    const fallo = await dejarComoEstaba(idNueva);
+    return {
+      ...vacio,
+      error: fallo
+        ? `No se ha abierto la temporada: ${motivo}. ${fallo}`
+        : `No se ha abierto la temporada: ${motivo}. Todo sigue como estaba.`,
+    };
   }
 
   const { error: desactivarErr } = await admin
     .from("seasons").update({ activa: false }).eq("activa", true);
-  if (desactivarErr) {
-    await dejarComoEstaba(null);
-    return { ...vacio, error: desactivarErr.message };
-  }
+  if (desactivarErr) return fallarYDeshacer(null, desactivarErr.message);
 
   const { data: nueva, error: crearErr } = await admin
     .from("seasons")
@@ -112,27 +163,48 @@ export async function abrirTemporada(
     .select("id")
     .single();
   if (crearErr || !nueva) {
-    await dejarComoEstaba(null);
-    return {
-      ...vacio,
-      error: `No se pudo crear la temporada: ${crearErr?.message ?? "sin respuesta"}. No se ha cambiado nada.`,
-    };
+    return fallarYDeshacer(
+      null,
+      crearErr ? mensajeAltaTemporada(crearErr) : "la base no devolvió la temporada creada"
+    );
   }
 
   const resultado = await sincronizarOrdenFuerzaFACVCore();
-  if (resultado.error) {
-    await dejarComoEstaba(nueva.id as string);
-    return {
-      ...vacio,
-      error: `No se ha abierto la temporada: ${resultado.error}. Todo sigue como estaba.`,
-    };
+  if (resultado.error) return fallarYDeshacer(nueva.id as string, resultado.error);
+
+  // ¿Ha traído la FACV el orden de la temporada pasada? Se compara con la anterior más
+  // reciente (no con "la que estaba activa": fuera de temporada no hay ninguna).
+  const avisos = [...(resultado.avisos ?? [])];
+  const { data: anterior } = await admin
+    .from("seasons")
+    .select("id")
+    .neq("id", nueva.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (anterior) {
+    const [{ data: ordenNuevo, error: e1 }, { data: ordenViejo, error: e2 }] = await Promise.all([
+      admin.from("force_order").select("player_id, numero, bis_index").eq("season_id", nueva.id),
+      admin.from("force_order").select("player_id, numero, bis_index").eq("season_id", anterior.id),
+    ]);
+    if (e1 || e2) {
+      avisos.push(
+        "No se pudo comparar el orden nuevo con el de la temporada anterior: revisa a mano que sea el nuevo."
+      );
+    } else if (mismoOrden(ordenNuevo ?? [], ordenViejo ?? [])) {
+      avisos.unshift(AVISO_ORDEN_REPETIDO);
+    }
   }
 
   revalidatePath("/club/admin/orden-fuerza");
   revalidatePath("/club/admin/equipos");
   revalidatePath("/club/orden-fuerza");
   revalidatePath("/club/vincular");
-  return resultado;
+  return {
+    creados: resultado.creados,
+    actualizados: resultado.actualizados,
+    ...(avisos.length ? { avisos } : {}),
+  };
 }
 
 export async function importarOrdenFuerza(
@@ -156,9 +228,12 @@ export async function importarOrdenFuerza(
   // que la sincronización con la FACV: en `players` conviven "Apellidos, Nombre" y
   // "Nombre Apellidos", y con nombre exacto una ficha hecha a mano se quedaba sin
   // reconocer y el respaldo creaba una SEGUNDA ficha de la misma persona.
-  const { data: todasLasFichas } = await admin.from("players").select("id, nombre");
+  const { data: todasLasFichas } = await admin.from("players").select("id, nombre, fide_id");
   const indice = indicePorNombre(
     (todasLasFichas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string }))
+  );
+  const fidePorFicha = new Map(
+    (todasLasFichas ?? []).map((p) => [p.id as string, (p.fide_id as string | null) ?? null])
   );
   const resueltos: {
     playerId: string;
@@ -182,9 +257,10 @@ export async function importarOrdenFuerza(
     }
     // Sin id, o con un id que ninguna ficha tiene todavía (la hecha a mano antes de
     // federarse): por nombre. El índice descarta las claves ambiguas, así que esto
-    // nunca elige entre dos fichas.
+    // nunca elige entre dos fichas. Con FIDE en la línea, solo la clave exacta y nunca
+    // una ficha con OTRO FIDE (`buscarFichaDelOrden`): justo debajo se le estampa.
     if (!playerId) {
-      playerId = buscarFicha(fila.nombre, indice);
+      playerId = buscarFichaDelOrden(fila.nombre, fila.fideId, indice, fidePorFicha);
       // Reconocida por nombre y con un ID FIDE que la ficha no tenía: se le guarda, como
       // hace la sincronización, para que la próxima vez se cruce por id.
       if (playerId && fila.fideId) {
@@ -226,7 +302,15 @@ export async function importarOrdenFuerza(
     .from("seasons")
     .insert({ nombre: seasonNombre, activa: true })
     .select("id").single();
-  if (seasonErr) return { error: seasonErr.message };
+  if (seasonErr) {
+    // Con los índices de la 0055 esto choca, por ejemplo, con un nombre repetido: hay
+    // que volver a activar las de antes, o el club se queda sin temporada en curso.
+    const idsPrevios = (previamenteActivas ?? []).map((s) => s.id);
+    if (idsPrevios.length > 0) {
+      await admin.from("seasons").update({ activa: true }).in("id", idsPrevios);
+    }
+    return { error: mensajeAltaTemporada(seasonErr) };
+  }
 
   const { error: orderErr } = await admin.from("force_order").insert(
     resueltos.map((r) => ({
