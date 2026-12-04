@@ -56,7 +56,7 @@ describe("debePush", () => {
     ).toBe(true);
   });
 
-  it("GRUPO_DE cubre los 20 tipos y ninguno queda sin grupo", () => {
+  it("GRUPO_DE cubre los 22 tipos y ninguno queda sin grupo", () => {
     const tipos: TipoAviso[] = [
       "convocatoria",
       "disponibilidad_peticion",
@@ -64,6 +64,8 @@ describe("debePush", () => {
       "torneo_interes",
       "torneo_primer_apuntado",
       "ronda_hora",
+      "resultado_propuesto",
+      "resultado_rechazado",
       "mote_pedido",
       "mote_resuelto",
       "coche_plaza_libre",
@@ -79,7 +81,7 @@ describe("debePush", () => {
       "noticia_resuelta",
       "cuenta_borrada",
     ];
-    expect(tipos.length).toBe(20);
+    expect(tipos.length).toBe(22);
     for (const tipo of tipos) {
       expect(GRUPO_DE[tipo]).toBeDefined();
     }

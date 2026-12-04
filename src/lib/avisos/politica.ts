@@ -16,6 +16,8 @@ export type TipoAviso =
   | "torneo_interes"
   | "torneo_primer_apuntado"
   | "ronda_hora"
+  | "resultado_propuesto"
+  | "resultado_rechazado"
   | "mote_pedido"
   | "mote_resuelto"
   | "coche_plaza_libre"
@@ -42,6 +44,11 @@ export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
   // `torneos` y no en `partidas` porque lo manda el torneo, no un rival: quien
   // silencia los torneos del club está silenciando también sus horarios.
   ronda_hora: "torneos",
+  // "Confirma el resultado" y "Resultado rechazado": los manda la mesa de un
+  // torneo del club, no un rival fuera de él. Van en `torneos` y no en
+  // `partidas`, igual que ronda_hora.
+  resultado_propuesto: "torneos",
+  resultado_rechazado: "torneos",
   // Los motes son gestión del club: "X pide llamarse Ximo" va a la junta y la
   // respuesta al socio. No es de partidas ni de torneos.
   // "No me encuentro en la lista": lo manda un socio que se ha registrado y no
