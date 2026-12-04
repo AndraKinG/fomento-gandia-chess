@@ -163,7 +163,6 @@ export function declaracionesPara(rango: Rango): Declaracion[] {
   }));
 }
 
-/** Nombre de la temporada activa y su id, que hace falta para casi todo. */
 /**
  * Las jornadas en dos listas, en el orden en que se cuentan (Interclubs 2027, punto 15):
  * las próximas de la más cercana a la más lejana y las ya empezadas de la MÁS RECIENTE
@@ -277,6 +276,7 @@ async function marcadoresDeJornadas(
   return resultado;
 }
 
+/** Nombre de la temporada activa y su id, que hace falta para casi todo. */
 async function temporadaActiva(supabase: Cliente) {
   const { data } = await supabase
     .from("seasons")

@@ -62,10 +62,10 @@ export type ResumenSyncActas = {
  * resultados existentes, no solo añade tableros, y comparar para ahorrar escrituras
  * dejaría los datos viejos si la comparación falla. Son 8 filas por jornada.
  *
- * NO TOCA `matches` ni el marcador. El marcador tiene su propia regla —los tableros
- * del capitán mandan sobre la sync FACV (`marcadorPreferido`)— y meter una tercera
- * fuente en esa decisión sin que nadie lo haya pedido sería cambiarla a escondidas.
- * El acta es información añadida, no una corrección.
+ * NO TOCA `matches` ni el marcador guardado. Quién manda en el marcador que se
+ * enseña lo decide `marcadorPreferido` al pintar (Interclubs 2027, tarea 6): tableros
+ * del capitán completos → acta completa → marcador global FACV → lo parcial. Aquí
+ * solo se guarda el acta; la decisión no se toma en la sincronización.
  *
  * NO exportar directamente desde una acción de servidor sin comprobar antes que
  * quien invoca es admin.
