@@ -7,6 +7,7 @@
  * sí (sistema holandés FIDE) está en `./holandes/`.
  */
 import type { RondaJugada } from "./clasificacion";
+import { emparejamientoMaximo } from "./holandes/legalidad";
 
 export type Color = "blancas" | "negras";
 
@@ -263,6 +264,9 @@ function rondasDeLiguilla(n: number): number {
  * liguillas antiguas, que lo recalculaban con un orden que Postgres no garantiza).
  * Se compara por conjuntos de pares sin color más el descanso, sin mirar el orden de los
  * tableros ni quién lleva blancas.
+ *
+ * Las rondas se cuentan por `rondas.length` y no puede haber huecos. Devuelve a propósito
+ * los colores del propio calendario (equilibrados de punta a punta), no los recalcula.
  */
 export function rondaLiguillaPorCalendario(
   fichasPorTpn: string[],
@@ -287,51 +291,161 @@ export function rondaLiguillaPorCalendario(
   return calendario[rondas.length];
 }
 
+/** Tope de pasos de la búsqueda exacta de `siguienteRondaLiguilla`. */
+const PRESUPUESTO_BUSQUEDA = 50_000;
+
 /**
- * La siguiente ronda de una liguilla ya empezada, sin repetir rival, o null si desde
- * aquí no se puede completar.
+ * La siguiente ronda de una liguilla ya empezada, sin repetir rival, o null si no hay
+ * ninguna que no repita.
  *
  * Sirve para las liguillas en curso cuyo calendario ya no sale del círculo (ver
- * `rondaLiguillaPorCalendario`). Devuelve la primera ronda de un reparto COMPLETO de las
- * rondas que faltan: cada pareja se juega exactamente una vez, y con N impar cada uno
- * descansa exactamente una vez. Nunca devuelve una revancha ni un segundo descanso, y
- * solo devuelve null cuando no existe ningún reparto así desde el estado dado.
+ * `rondaLiguillaPorCalendario`). Las rondas se cuentan por `rondas.length` y NO puede
+ * haber huecos: la que sale es la número `rondas.length + 1`. Dos modos:
  *
- * Vuelta atrás determinista (se prueba en el orden de `fichas`). Con los tamaños de una
- * liguilla de club (≤ ~14) cuesta nada. Los colores, con `colorearEnfrentamiento`.
+ * 1. **Historia limpia** (ninguna pareja repetida y nadie ha descansado dos veces):
+ *    búsqueda exacta con vuelta atrás, determinista (orden de `fichas`). Devuelve la
+ *    primera ronda de un reparto COMPLETO de las que faltan: cada pareja una vez y, con
+ *    N impar, un descanso por cabeza. Antes se comprueba que cada jugador tenga tantos
+ *    rivales sin jugar como partidas le faltan, y la búsqueda tiene un tope de pasos
+ *    (`PRESUPUESTO_BUSQUEDA`): si se agota, se pasa al modo 2.
+ * 2. **Historia sucia** (una pareja ya repetida o alguien descansó dos veces) o búsqueda
+ *    agotada: ya no se puede garantizar el reparto completo, pero el torneo puede seguir
+ *    sin NUEVAS revanchas. Se saca UNA ronda como emparejamiento perfecto de los pares
+ *    aún no jugados (Edmonds). Con N impar descansa quien menos ha descansado (empates,
+ *    por posición en `fichas`), probando candidatos en ese orden hasta que el resto se
+ *    pueda emparejar. Si nadie puede descansar de forma que todos los demás tengan
+ *    rival nuevo, devuelve null: el torneo acaba ahí, como en el suizo.
+ *
+ * Nunca devuelve una revancha. Los colores, con `colorearEnfrentamiento`.
+ * `opciones.presupuesto` solo existe para las pruebas.
  */
 export function siguienteRondaLiguilla(
   fichas: string[],
-  rondas: RondaJugada[]
+  rondas: RondaJugada[],
+  opciones: { presupuesto?: number } = {}
 ): Ronda | null {
   const total = rondasDeLiguilla(fichas.length);
   if (rondas.length >= total) return null;
 
   const impar = fichas.length % 2 === 1;
   const jugados = new Set<string>();
-  const descansaron = new Set<string>();
+  const descansos = new Map<string, number>(fichas.map((f) => [f, 0]));
+  const partidas = new Map<string, number>(fichas.map((f) => [f, 0]));
   const colores = new Map<string, Color[]>(fichas.map((f) => [f, []]));
+  let sucia = false;
   for (const r of [...rondas].sort((x, y) => x.numero - y.numero)) {
-    if (r.descansa !== null) descansaron.add(r.descansa);
+    if (r.descansa !== null) {
+      const veces = (descansos.get(r.descansa) ?? 0) + 1;
+      descansos.set(r.descansa, veces);
+      if (veces > 1) sucia = true;
+    }
     for (const e of r.emparejamientos) {
-      jugados.add(clavePar(e.blancas, e.negras));
+      const k = clavePar(e.blancas, e.negras);
+      if (jugados.has(k)) sucia = true;
+      jugados.add(k);
       colores.get(e.blancas)?.push("blancas");
       colores.get(e.negras)?.push("negras");
+      partidas.set(e.blancas, (partidas.get(e.blancas) ?? 0) + 1);
+      partidas.set(e.negras, (partidas.get(e.negras) ?? 0) + 1);
     }
   }
 
+  const colorear = (pares: [string, string][], descansa: string | null): Ronda => ({
+    numero: rondas.length + 1,
+    descansa,
+    emparejamientos: pares.map(([a, b]) =>
+      colorearEnfrentamiento(
+        { ficha: a, elo: 0, colores: colores.get(a) ?? [] },
+        { ficha: b, elo: 0, colores: colores.get(b) ?? [] }
+      )
+    ),
+  });
+
+  // Modo 1: búsqueda exacta, solo con historia limpia y coherente.
+  if (!sucia) {
+    const quedan = total - rondas.length;
+    const coherente = fichas.every((f) => {
+      const sinJugar = fichas.length - 1 - (partidas.get(f) ?? 0);
+      const faltan = quedan - (impar && descansos.get(f) === 0 ? 1 : 0);
+      return sinJugar === faltan;
+    });
+    if (coherente) {
+      const plan = buscarReparto(fichas, jugados, descansos, quedan, opciones.presupuesto ?? PRESUPUESTO_BUSQUEDA);
+      if (plan === "agotado") {
+        // sigue al modo 2
+      } else if (plan) {
+        return colorear(plan.pares, plan.descansa);
+      } else {
+        return null;
+      }
+    }
+  }
+
+  // Modo 2: una ronda como emparejamiento perfecto de los pares aún no jugados.
+  const candidatos = impar
+    ? fichas
+        .map((f, i) => ({ f, i }))
+        .sort((x, y) => (descansos.get(x.f) ?? 0) - (descansos.get(y.f) ?? 0) || x.i - y.i)
+        .map((x) => x.f)
+    : [null];
+  for (const descansa of candidatos) {
+    const libres = fichas.filter((f) => f !== descansa);
+    const indice = new Map(libres.map((f, i) => [f, i]));
+    const aristas: [number, number][] = [];
+    for (let i = 0; i < libres.length; i++) {
+      for (let j = i + 1; j < libres.length; j++) {
+        if (!jugados.has(clavePar(libres[i], libres[j]))) aristas.push([i, j]);
+      }
+    }
+    const pareja = emparejamientoMaximo(libres.length, aristas);
+    if (pareja.some((p) => p === -1)) continue;
+    const pares: [string, string][] = [];
+    for (const f of libres) {
+      const p = libres[pareja[indice.get(f)!]];
+      if (f < p) pares.push([f, p]);
+    }
+    // Orden de tableros por posición en `fichas`, no alfabético.
+    pares.sort(
+      (x, y) => fichas.indexOf(x[0]) - fichas.indexOf(y[0])
+    );
+    return colorear(
+      pares.map(([a, b]) => (fichas.indexOf(a) < fichas.indexOf(b) ? [a, b] : [b, a])),
+      descansa
+    );
+  }
+  return null;
+}
+
+/**
+ * Búsqueda con vuelta atrás de un reparto completo de las `quedan` rondas que faltan.
+ * Devuelve su primera ronda, null si no existe, o "agotado" si se acaba el presupuesto.
+ */
+function buscarReparto(
+  fichas: string[],
+  jugadosInicial: Set<string>,
+  descansosInicial: Map<string, number>,
+  quedan: number,
+  presupuesto: number
+): { pares: [string, string][]; descansa: string | null } | null | "agotado" {
+  const impar = fichas.length % 2 === 1;
+  const jugados = new Set(jugadosInicial);
+  const descansaron = new Set([...descansosInicial].filter(([, v]) => v > 0).map(([f]) => f));
+  let pasos = 0;
+  const AGOTADO = Symbol("agotado");
+  const gastar = () => {
+    if (++pasos > presupuesto) throw AGOTADO;
+  };
+
   // Todos los emparejamientos perfectos de `libres` con pares aún no jugados, en orden
   // estable: el primero libre se casa con cada rival posible por orden de `fichas`.
-  function* cruces(
-    libres: string[],
-    pares: [string, string][]
-  ): Generator<[string, string][]> {
+  function* cruces(libres: string[], pares: [string, string][]): Generator<[string, string][]> {
     if (libres.length === 0) {
       yield [...pares];
       return;
     }
     const [a, ...resto] = libres;
     for (let i = 0; i < resto.length; i++) {
+      gastar();
       const b = resto[i];
       if (jugados.has(clavePar(a, b))) continue;
       pares.push([a, b]);
@@ -346,15 +460,16 @@ export function siguienteRondaLiguilla(
   type Plan = { pares: [string, string][]; descansa: string | null };
 
   // Las rondas que faltan, completas, o null si desde aquí no hay reparto.
-  function completar(quedan: number): Plan[] | null {
-    if (quedan === 0) return [];
+  function completar(faltan: number): Plan[] | null {
+    if (faltan === 0) return [];
+    gastar();
     const candidatos = impar ? fichas.filter((f) => !descansaron.has(f)) : [null];
     for (const descansa of candidatos) {
       const libres = fichas.filter((f) => f !== descansa);
       if (descansa !== null) descansaron.add(descansa);
       for (const pares of cruces(libres, [])) {
         for (const [a, b] of pares) jugados.add(clavePar(a, b));
-        const resto = completar(quedan - 1);
+        const resto = completar(faltan - 1);
         for (const [a, b] of pares) jugados.delete(clavePar(a, b));
         if (resto) {
           if (descansa !== null) descansaron.delete(descansa);
@@ -366,17 +481,13 @@ export function siguienteRondaLiguilla(
     return null;
   }
 
-  const plan = completar(total - rondas.length);
-  if (!plan) return null;
-
-  const { pares, descansa } = plan[0];
-  const emparejamientos = pares.map(([a, b]) =>
-    colorearEnfrentamiento(
-      { ficha: a, elo: 0, colores: colores.get(a) ?? [] },
-      { ficha: b, elo: 0, colores: colores.get(b) ?? [] }
-    )
-  );
-  return { numero: rondas.length + 1, emparejamientos, descansa };
+  try {
+    const plan = completar(quedan);
+    return plan ? plan[0] : null;
+  } catch (e) {
+    if (e === AGOTADO) return "agotado";
+    throw e;
+  }
 }
 
 /**

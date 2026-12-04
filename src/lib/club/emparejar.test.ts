@@ -477,6 +477,18 @@ describe("siguienteRondaLiguilla", () => {
       }
       if (repetido) continue;
 
+      // Con un descanso repetido ya no hay reparto completo posible: solo se exige
+      // que cada ronda que salga no sea una revancha (ver "historias sucias").
+      const descansos = jugadas.map((r) => r.descansa).filter((d) => d !== null);
+      if (new Set(descansos).size < descansos.length) {
+        const sucias = [...jugadas];
+        for (let r = siguienteRondaLiguilla(fichas, sucias); r; r = siguienteRondaLiguilla(fichas, sucias)) {
+          expect(repiteEnfrentamiento(sucias, r.emparejamientos)).toBeNull();
+          sucias.push(jugada(r));
+        }
+        continue;
+      }
+
       const siguiente = siguienteRondaLiguilla(fichas, jugadas);
       if (siguiente) {
         conRonda++;
@@ -488,5 +500,133 @@ describe("siguienteRondaLiguilla", () => {
       }
     }
     expect(conRonda + sinRonda).toBeGreaterThan(0);
+  });
+});
+
+describe("siguienteRondaLiguilla con historias sucias o grandes", () => {
+  const LIMITE_MS = 500;
+
+  /** Historia limpia de pares con los descansos dados (aleatoria con semilla). */
+  function historiaConDescansos(fichas: string[], byes: string[], seed: number): RondaJugada[] {
+    const azar = semilla(seed);
+    const jugados = new Set<string>();
+    return byes.map((bye, i) => {
+      const libres = barajar(
+        fichas.filter((f) => f !== bye),
+        azar
+      );
+      const pares: [string, string][] = [];
+      const buscar = (rest: string[]): boolean => {
+        if (rest.length === 0) return true;
+        const [a, ...resto] = rest;
+        for (let k = 0; k < resto.length; k++) {
+          const c = clave(a, resto[k]);
+          if (jugados.has(c)) continue;
+          jugados.add(c);
+          pares.push([a, resto[k]]);
+          if (buscar(resto.filter((_, j) => j !== k))) return true;
+          pares.pop();
+          jugados.delete(c);
+        }
+        return false;
+      };
+      expect(buscar(libres), `ronda ${i + 1} bye ${bye}`).toBe(true);
+      return {
+        numero: i + 1,
+        descansa: bye,
+        emparejamientos: pares.map(([blancas, negras]) => ({ blancas, negras, resultado: "1" as const })),
+      };
+    });
+  }
+
+  function conTiempo(fichas: string[], rondas: RondaJugada[], opciones?: { presupuesto?: number }) {
+    const t0 = performance.now();
+    const r = siguienteRondaLiguilla(fichas, rondas, opciones);
+    expect(performance.now() - t0).toBeLessThan(LIMITE_MS);
+    return r;
+  }
+
+  it("N=11, 5 rondas con un segundo descanso (j5 dos veces): responde rápido y sin revancha", () => {
+    const fichas = fichasDe(11);
+    const rondas = historiaConDescansos(fichas, ["j5", "j3", "j9", "j6", "j5"], 11);
+    const r = conTiempo(fichas, rondas);
+    expect(r).not.toBeNull();
+    expect(r!.numero).toBe(6);
+    expect(repiteEnfrentamiento(rondas, r!.emparejamientos)).toBeNull();
+    expect(r!.descansa).not.toBe("j5");
+  });
+
+  it("N=15, 3 rondas con j3 descansando dos veces: responde rápido y sin revancha", () => {
+    const fichas = fichasDe(15);
+    const rondas = historiaConDescansos(fichas, ["j3", "j11", "j3"], 15);
+    const r = conTiempo(fichas, rondas);
+    expect(r).not.toBeNull();
+    expect(repiteEnfrentamiento(rondas, r!.emparejamientos)).toBeNull();
+    expect(r!.descansa).not.toBe("j3");
+    expect(r!.descansa).not.toBe("j11");
+  });
+
+  it.each([10, 12, 14, 16])("N=%i con una revancha ya en la historia: una ronda sin NUEVA revancha", (n) => {
+    const fichas = fichasDe(n);
+    const cal = calendarioLiguilla(fichas);
+    // La ronda 3 repite los pares de la 1 (con otro orden de tableros).
+    const rondas: RondaJugada[] = [
+      jugada(cal[0]),
+      jugada(cal[1]),
+      { ...jugada(cal[0]), numero: 3, emparejamientos: [...jugada(cal[0]).emparejamientos].reverse() },
+    ];
+    const r = conTiempo(fichas, rondas);
+    expect(r).not.toBeNull();
+    expect(r!.numero).toBe(4);
+    expect(repiteEnfrentamiento(rondas, r!.emparejamientos)).toBeNull();
+    const enRonda = r!.emparejamientos.flatMap((e) => [e.blancas, e.negras]);
+    expect([...enRonda].sort()).toEqual([...fichas].sort());
+  });
+
+  it("si nadie puede descansar sin dejar a otro sin rival nuevo, devuelve null", () => {
+    // 3 jugadores, j1-j2 y j1-j3 y j2-j3 ya jugados dos veces: no queda ningún par nuevo.
+    const fichas = fichasDe(3);
+    const rondas: RondaJugada[] = [
+      { numero: 1, descansa: "j3", emparejamientos: [{ blancas: "j1", negras: "j2", resultado: "1" }] },
+      { numero: 2, descansa: "j3", emparejamientos: [{ blancas: "j2", negras: "j1", resultado: "1" }] },
+    ];
+    // Solo falta jugar j1-j3 y j2-j3, pero ambas con descanso del tercero: imposible un
+    // emparejamiento nuevo con descanso de j1 o j2 (j3 contra el otro SÍ es nuevo).
+    const r = conTiempo(fichas, rondas);
+    expect(r === null || repiteEnfrentamiento(rondas, r.emparejamientos) === null).toBe(true);
+    // Con todos los pares ya jugados, null seguro.
+    const agotadas: RondaJugada[] = [
+      { numero: 1, descansa: "j3", emparejamientos: [{ blancas: "j1", negras: "j2", resultado: "1" }] },
+      { numero: 2, descansa: "j2", emparejamientos: [{ blancas: "j1", negras: "j3", resultado: "1" }] },
+    ];
+    const r2 = conTiempo(fichas, agotadas);
+    expect(r2).not.toBeNull(); // falta j2-j3, descansa j1
+    expect(r2!.descansa).toBe("j1");
+    const tope: RondaJugada[] = [
+      ...agotadas,
+      { numero: 3, descansa: "j1", emparejamientos: [{ blancas: "j2", negras: "j3", resultado: "1" }] },
+    ];
+    expect(conTiempo(fichas, tope)).toBeNull();
+  });
+
+  it("si la búsqueda exacta agota el presupuesto, cae al emparejamiento sobre pares no jugados", () => {
+    const fichas = fichasDe(10);
+    const rondas = calendarioLiguilla(fichas).slice(0, 3).map(jugada);
+    const r = conTiempo(fichas, rondas, { presupuesto: 1 });
+    expect(r).not.toBeNull();
+    expect(r!.numero).toBe(4);
+    expect(repiteEnfrentamiento(rondas, r!.emparejamientos)).toBeNull();
+  });
+
+  it("estados del fallo antiguo con N=11 y 12: rápido y nunca una revancha", () => {
+    const azar = semilla(99);
+    for (const n of [11, 12, 11, 12]) {
+      const fichas = fichasDe(n);
+      const a = calendarioLiguilla(barajar(fichas, azar));
+      const b = calendarioLiguilla(barajar(fichas, azar));
+      const rondas = [jugada(a[0]), jugada(a[1]), { ...jugada(b[2]), numero: 3 }];
+      const r = conTiempo(fichas, rondas);
+      if (r) expect(repiteEnfrentamiento(rondas, r.emparejamientos)).toBeNull();
+    }
   });
 });
