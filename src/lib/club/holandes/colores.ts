@@ -29,6 +29,8 @@ export function preferencia(j: JugadorHolandes): Preferencia {
   const ultimo = c[c.length - 1];
   const dosIguales = c.length >= 2 && c[c.length - 2] === ultimo;
 
+  // Si |d| > 1 y los dos últimos colores apuntan al revés, manda la diferencia
+  // (la FIDE no lo dice; no se da en un sorteo holandés normal).
   if (d > 1) return { color: "negras", fuerza: "absoluta" };
   if (d < -1) return { color: "blancas", fuerza: "absoluta" };
   if (dosIguales) return { color: contrario(ultimo), fuerza: "absoluta" };
@@ -57,9 +59,9 @@ function par(conBlancas: JugadorHolandes, conNegras: JugadorHolandes): Par {
  * clasificado; 5.2.5 el mejor clasificado lleva el color inicial si su TPN es
  * impar y el contrario si es par.
  *
- * Los colores solo cuentan partidas jugadas (C.04.2 3.4), así que la i-ésima
- * partida de cada uno se compara por posición; si alguno tuvo un descanso en
- * medio, la posición y la ronda pueden no coincidir.
+ * Los colores solo cuentan partidas jugadas y C.04.2 3.4 manda alinearlas por
+ * el FINAL: las rondas no jugadas se tratan como si estuvieran al principio.
+ * Por eso se compara la k-ésima partida contando desde la última de cada uno.
  */
 export function asignarColores(
   a: JugadorHolandes,
@@ -98,10 +100,12 @@ export function asignarColores(
     }
 
     // 5.2.3: alternar desde la última partida con colores distintos.
-    const n = Math.min(a.colores.length, b.colores.length);
-    for (let i = n - 1; i >= 0; i--) {
-      if (a.colores[i] !== b.colores[i]) {
-        return a.colores[i] === "blancas" ? par(b, a) : par(a, b);
+    const la = a.colores.length;
+    const lb = b.colores.length;
+    for (let k = 0; k < Math.min(la, lb); k++) {
+      const ca = a.colores[la - 1 - k];
+      if (ca !== b.colores[lb - 1 - k]) {
+        return ca === "blancas" ? par(b, a) : par(a, b);
       }
     }
 

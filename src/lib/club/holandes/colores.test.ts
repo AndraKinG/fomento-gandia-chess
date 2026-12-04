@@ -71,6 +71,15 @@ describe("asignarColores (Art. 5.2)", () => {
     expect(asignarColores(a, b, B)).toEqual({ blancas: "b", negras: "a" });
     expect(asignarColores(b, a, B)).toEqual({ blancas: "b", negras: "a" });
   });
+  it("5.2.3: historias de distinta longitud se alinean por el final (C.04.2 3.4)", () => {
+    // Desde el final: B/B, N/N, nunca distintos -> 5.2.4: el mejor clasificado (a) lleva negras.
+    const a = j("a", 1, [B, N, N, B], 2);
+    const b = j("b", 2, [N, B], 1);
+    expect(preferencia(a)).toEqual({ color: N, fuerza: "suave" });
+    expect(preferencia(b)).toEqual({ color: N, fuerza: "suave" });
+    expect(asignarColores(a, b, B)).toEqual({ blancas: "b", negras: "a" });
+    expect(asignarColores(b, a, B)).toEqual({ blancas: "b", negras: "a" });
+  });
   it("5.2.4: sin ronda con colores distintos, gana el mejor clasificado", () => {
     const a = j("a", 5, [B, N], 1);
     const b = j("b", 3, [B, N], 1);

@@ -35,8 +35,8 @@ export function derivarEstado(
   );
 
   const ordenadas = [...rondas].sort((x, y) => x.numero - y.numero);
-  const rondasTotales = ordenadas.length ? ordenadas[ordenadas.length - 1].numero : 0;
-  for (const j of jugadores.values()) j.flotantes = Array<Flotante>(rondasTotales).fill(null);
+  const ultimaRonda = ordenadas.length ? ordenadas[ordenadas.length - 1].numero : 0;
+  for (const j of jugadores.values()) j.flotantes = Array<Flotante>(ultimaRonda).fill(null);
 
   for (const ronda of ordenadas) {
     const idx = ronda.numero - 1;
