@@ -199,7 +199,11 @@ const largo = (n: number) => (n % 2 === 0 ? n - 1 : n);
  * Prueba independiente (no usa el código de producción): ¿se pueden completar las
  * rondas que faltan sin repetir pareja y, con impares, con un descanso por cabeza?
  */
-function existeFinal(fichas: string[], rondas: RondaJugada[]): boolean {
+function existeFinal(
+  fichas: string[],
+  rondas: RondaJugada[],
+  porJugar = largo(fichas.length) - rondas.length
+): boolean {
   const jugados = new Set<string>();
   const descansaron = new Set<string>();
   for (const r of rondas) {
@@ -238,7 +242,7 @@ function existeFinal(fichas: string[], rondas: RondaJugada[]): boolean {
     }
     return false;
   }
-  return ronda(largo(fichas.length) - rondas.length);
+  return ronda(porJugar);
 }
 
 /**
@@ -490,13 +494,21 @@ describe("siguienteRondaLiguilla", () => {
       }
 
       const siguiente = siguienteRondaLiguilla(fichas, jugadas);
-      if (siguiente) {
+      if (siguiente && existeFinal(fichas, jugadas)) {
         conRonda++;
         expect(repiteEnfrentamiento(jugadas, siguiente.emparejamientos)).toBeNull();
         recorrerHastaElFinal(fichas, jugadas);
       } else {
+        // Ya no hay reparto completo ni ronda: solo puede ser que ningún emparejamiento
+        // de pares sin jugar exista (en estos tamaños, nunca pasa; se cuenta por si acaso).
         sinRonda++;
-        expect(existeFinal(fichas, jugadas)).toBe(false);
+        // Sin reparto completo: puede salir una ronda sin revancha, y solo es null si
+        // de verdad no existe ningún emparejamiento de pares sin jugar.
+        if (siguiente) {
+          expect(repiteEnfrentamiento(jugadas, siguiente.emparejamientos)).toBeNull();
+        } else {
+          expect(existeFinal(fichas, jugadas, 1)).toBe(false);
+        }
       }
     }
     expect(conRonda + sinRonda).toBeGreaterThan(0);
@@ -507,7 +519,7 @@ describe("siguienteRondaLiguilla con historias sucias o grandes", () => {
   const LIMITE_MS = 500;
 
   /** Historia limpia de pares con los descansos dados (aleatoria con semilla). */
-  function historiaConDescansos(fichas: string[], byes: string[], seed: number): RondaJugada[] {
+  function historiaConDescansos(fichas: string[], byes: (string | null)[], seed: number): RondaJugada[] {
     const azar = semilla(seed);
     const jugados = new Set<string>();
     return byes.map((bye, i) => {
@@ -628,5 +640,70 @@ describe("siguienteRondaLiguilla con historias sucias o grandes", () => {
       const r = conTiempo(fichas, rondas);
       if (r) expect(repiteEnfrentamiento(rondas, r.emparejamientos)).toBeNull();
     }
+  });
+
+  it("historia limpia sin reparto completo (resto = Petersen): juega la ronda que pueda, sin revancha, y acaba solo sin emparejamiento posible", () => {
+    // Se juegan 6 rondas que cubren todos los pares menos los 15 de un grafo de Petersen.
+    // Petersen no se puede repartir en 3 rondas (no es 3-coloreable en aristas), pero SÍ
+    // tiene emparejamientos perfectos: se puede jugar una ronda más, no las tres.
+    const fichas = fichasDe(10);
+    const f = (i: number) => fichas[i];
+    const petersen = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      petersen.add(clave(f(i), f((i + 1) % 5)));
+      petersen.add(clave(f(5 + i), f(5 + ((i + 2) % 5))));
+      petersen.add(clave(f(i), f(5 + i)));
+    }
+    const permitidos = new Set<string>();
+    for (let i = 0; i < 10; i++)
+      for (let j = i + 1; j < 10; j++)
+        if (!petersen.has(clave(f(i), f(j)))) permitidos.add(clave(f(i), f(j)));
+
+    // Factorización del resto (6-regular) en 6 emparejamientos perfectos, por búsqueda.
+    const usados = new Set<string>();
+    const rondasPares: [string, string][][] = [];
+    const ronda = (): boolean => {
+      if (rondasPares.length === 6) return true;
+      const pares: [string, string][] = [];
+      const casar = (libres: string[]): boolean => {
+        if (libres.length === 0) {
+          rondasPares.push([...pares]);
+          if (ronda()) return true;
+          rondasPares.pop();
+          return false;
+        }
+        const [a, ...resto] = libres;
+        for (let k = 0; k < resto.length; k++) {
+          const c = clave(a, resto[k]);
+          if (!permitidos.has(c) || usados.has(c)) continue;
+          usados.add(c);
+          pares.push([a, resto[k]]);
+          if (casar(resto.filter((_, j) => j !== k))) return true;
+          pares.pop();
+          usados.delete(c);
+        }
+        return false;
+      };
+      return casar(fichas);
+    };
+    expect(ronda()).toBe(true);
+    const hist: RondaJugada[] = rondasPares.map((pares, i) => ({
+      numero: i + 1,
+      descansa: null,
+      emparejamientos: pares.map(([blancas, negras]) => ({ blancas, negras, resultado: "1" as const })),
+    }));
+    expect(existeFinal(fichas, hist)).toBe(false);
+
+    let r = conTiempo(fichas, hist);
+    expect(r).not.toBeNull();
+    expect(r!.numero).toBe(7);
+    while (r) {
+      expect(repiteEnfrentamiento(hist, r.emparejamientos)).toBeNull();
+      hist.push(jugada(r));
+      r = conTiempo(fichas, hist);
+    }
+    // Acaba cuando ya no hay emparejamiento perfecto de pares sin jugar, y antes de la ronda 9.
+    expect(existeFinal(fichas, hist, 1)).toBe(false);
+    expect(hist.length).toBeLessThan(9);
   });
 });

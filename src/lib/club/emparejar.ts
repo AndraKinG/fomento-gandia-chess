@@ -307,9 +307,10 @@ const PRESUPUESTO_BUSQUEDA = 50_000;
  *    primera ronda de un reparto COMPLETO de las que faltan: cada pareja una vez y, con
  *    N impar, un descanso por cabeza. Antes se comprueba que cada jugador tenga tantos
  *    rivales sin jugar como partidas le faltan, y la búsqueda tiene un tope de pasos
- *    (`PRESUPUESTO_BUSQUEDA`): si se agota, se pasa al modo 2.
- * 2. **Historia sucia** (una pareja ya repetida o alguien descansó dos veces) o búsqueda
- *    agotada: ya no se puede garantizar el reparto completo, pero el torneo puede seguir
+ *    (`PRESUPUESTO_BUSQUEDA`): si se agota, o si se demuestra que no existe reparto
+ *    completo, se pasa al modo 2.
+ * 2. **Historia sucia** (una pareja ya repetida o alguien descansó dos veces), búsqueda
+ *    agotada o historia limpia sin reparto completo posible: ya no se puede garantizar el reparto completo, pero el torneo puede seguir
  *    sin NUEVAS revanchas. Se saca UNA ronda como emparejamiento perfecto de los pares
  *    aún no jugados (Edmonds). Con N impar descansa quien menos ha descansado (empates,
  *    por posición en `fichas`), probando candidatos en ese orden hasta que el resto se
@@ -375,9 +376,8 @@ export function siguienteRondaLiguilla(
         // sigue al modo 2
       } else if (plan) {
         return colorear(plan.pares, plan.descansa);
-      } else {
-        return null;
       }
+      // Sin reparto completo posible: se sigue al modo 2 (jugar lo que se pueda).
     }
   }
 
