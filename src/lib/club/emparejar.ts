@@ -1,19 +1,12 @@
 /**
  * Emparejamientos de los torneos internos del club.
  *
- * Módulo puro: sin base de datos ni red. Dos sistemas:
- *
- * - **Round-robin** (liguilla): todos contra todos, con el método del círculo.
- *   Determinista y sin sorpresas; sirve para grupos pequeños.
- * - **Suizo**: para grupos grandes, donde una liguilla completa no cabe en las
- *   rondas disponibles.
- *
- * El suizo de aquí es un suizo de club, no el sistema holandés completo de la
- * FIDE: empareja por grupos de puntuación, no repite enfrentamientos y equilibra
- * los colores. No implementa los criterios de desempate ni el flotante
- * descendente/ascendente reglado. Para un torneo interno es lo que hace falta; si
- * algún día se quisiera homologar el torneo, haría falta el sistema completo.
+ * Módulo puro: sin base de datos ni red. Aquí vive la **liguilla** (todos contra
+ * todos, método del círculo) y lo que la rodea: completar una liguilla en curso sin
+ * repetir rival, la guarda anti-revancha y el tope de rondas del suizo. El suizo en
+ * sí (sistema holandés FIDE) está en `./holandes/`.
  */
+import type { RondaJugada } from "./clasificacion";
 
 export type Color = "blancas" | "negras";
 
@@ -202,22 +195,12 @@ function equilibrarColores(rondas: Ronda[]): Ronda[] {
   return rondas;
 }
 
-// ---------------------------------------------------------------------------
-// Suizo
-// ---------------------------------------------------------------------------
-
 export type EstadoJugador = {
   ficha: string;
-  /** Puntos acumulados en el torneo. */
-  puntos: number;
-  /** Para ordenar dentro del grupo de puntuación. */
+  /** Último recurso para desempatar los colores, y así sea determinista. */
   elo: number;
-  /** Fichas contra las que ya ha jugado. */
-  rivales: string[];
   /** Colores llevados, en orden. */
   colores: Color[];
-  /** true si ya ha descansado alguna ronda. */
-  haDescansado: boolean;
 };
 
 /** Cuántas blancas de más (positivo) o de menos (negativo) lleva. */
@@ -259,116 +242,203 @@ export function colorearEnfrentamiento(
     : { blancas: b.ficha, negras: a.ficha };
 }
 
-/** Orden dentro del torneo: más puntos primero, y a igualdad, más ELO. */
-function ordenar(jugadores: EstadoJugador[]): EstadoJugador[] {
-  return [...jugadores].sort(
-    (x, y) => y.puntos - x.puntos || y.elo - x.elo || x.ficha.localeCompare(y.ficha)
-  );
+// ---------------------------------------------------------------------------
+// Liguilla: calendario estable, completar sin repetir y guarda anti-revancha
+// ---------------------------------------------------------------------------
+
+const clavePar = (a: string, b: string) => (a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`);
+
+/** Rondas de una liguilla completa con N jugadores: N−1 si es par, N si es impar. */
+function rondasDeLiguilla(n: number): number {
+  if (n < 2) return 0;
+  return n % 2 === 0 ? n - 1 : n;
 }
 
 /**
- * Empareja una ronda suiza.
+ * La ronda siguiente del calendario del círculo, o null si lo jugado hasta ahora NO sale
+ * de ese calendario.
  *
- * Recorre la lista ordenada por puntuación y va casando cada jugador con el
- * primero disponible contra el que no haya jugado. Si al final queda alguien
- * descolgado porque ya jugó contra todos los que quedaban, se permite la
- * repetición **antes que dejarlo sin partida**: un torneo de club con pocos
- * jugadores llega a ese punto enseguida, y quedarse sin emparejar es peor que
- * repetir rival.
- *
- * Devuelve también si hubo que repetir, para que el organizador lo sepa y pueda
- * ajustar a mano si quiere.
+ * `fichasPorTpn` DEBE venir en orden de TPN: el círculo reparte los cruces según el orden
+ * de la lista, y con otro orden saldría otro calendario (ese era el fallo de las
+ * liguillas antiguas, que lo recalculaban con un orden que Postgres no garantiza).
+ * Se compara por conjuntos de pares sin color más el descanso, sin mirar el orden de los
+ * tableros ni quién lleva blancas.
  */
-export function emparejarSuizo(
-  jugadores: EstadoJugador[],
-  numeroRonda: number
-): Ronda & { repeticiones: Emparejamiento[] } {
-  const orden = ordenar(jugadores);
-  const repeticiones: Emparejamiento[] = [];
+export function rondaLiguillaPorCalendario(
+  fichasPorTpn: string[],
+  rondas: RondaJugada[]
+): Ronda | null {
+  const calendario = calendarioLiguilla(fichasPorTpn);
+  if (rondas.length >= calendario.length) return null;
 
-  // Con impares descansa el último de la clasificación que no haya descansado
-  // todavía: así el descanso rota y no le cae siempre al mismo.
-  let descansa: string | null = null;
-  let disponibles = orden;
-  if (orden.length % 2 === 1) {
-    const candidato =
-      [...orden].reverse().find((j) => !j.haDescansado) ?? orden[orden.length - 1];
-    descansa = candidato.ficha;
-    disponibles = orden.filter((j) => j.ficha !== descansa);
+  type ConDescanso = {
+    emparejamientos: { blancas: string; negras: string }[];
+    descansa: string | null;
+  };
+  const firma = (r: ConDescanso) =>
+    JSON.stringify([
+      r.emparejamientos.map((e) => clavePar(e.blancas, e.negras)).sort(),
+      r.descansa,
+    ]);
+  const jugadas = [...rondas].sort((x, y) => x.numero - y.numero);
+  for (let i = 0; i < jugadas.length; i++) {
+    if (firma(jugadas[i]) !== firma(calendario[i])) return null;
   }
+  return calendario[rondas.length];
+}
 
-  const emparejamientos: Emparejamiento[] = [];
-  const pendientes = [...disponibles];
+/**
+ * La siguiente ronda de una liguilla ya empezada, sin repetir rival, o null si desde
+ * aquí no se puede completar.
+ *
+ * Sirve para las liguillas en curso cuyo calendario ya no sale del círculo (ver
+ * `rondaLiguillaPorCalendario`). Devuelve la primera ronda de un reparto COMPLETO de las
+ * rondas que faltan: cada pareja se juega exactamente una vez, y con N impar cada uno
+ * descansa exactamente una vez. Nunca devuelve una revancha ni un segundo descanso, y
+ * solo devuelve null cuando no existe ningún reparto así desde el estado dado.
+ *
+ * Vuelta atrás determinista (se prueba en el orden de `fichas`). Con los tamaños de una
+ * liguilla de club (≤ ~14) cuesta nada. Los colores, con `colorearEnfrentamiento`.
+ */
+export function siguienteRondaLiguilla(
+  fichas: string[],
+  rondas: RondaJugada[]
+): Ronda | null {
+  const total = rondasDeLiguilla(fichas.length);
+  if (rondas.length >= total) return null;
 
-  while (pendientes.length > 1) {
-    const a = pendientes.shift()!;
-    // Primero, alguien contra quien no haya jugado.
-    let i = pendientes.findIndex((b) => !a.rivales.includes(b.ficha));
-    let esRepeticion = false;
-    if (i === -1) {
-      // Ya ha jugado contra todos los que quedan: se repite el más cercano en
-      // puntuación, que es el primero de la lista ordenada.
-      i = 0;
-      esRepeticion = true;
+  const impar = fichas.length % 2 === 1;
+  const jugados = new Set<string>();
+  const descansaron = new Set<string>();
+  const colores = new Map<string, Color[]>(fichas.map((f) => [f, []]));
+  for (const r of [...rondas].sort((x, y) => x.numero - y.numero)) {
+    if (r.descansa !== null) descansaron.add(r.descansa);
+    for (const e of r.emparejamientos) {
+      jugados.add(clavePar(e.blancas, e.negras));
+      colores.get(e.blancas)?.push("blancas");
+      colores.get(e.negras)?.push("negras");
     }
-    const b = pendientes.splice(i, 1)[0];
-    const par = colorearEnfrentamiento(a, b);
-    emparejamientos.push(par);
-    if (esRepeticion) repeticiones.push(par);
   }
 
-  return { numero: numeroRonda, emparejamientos, descansa, repeticiones };
+  // Todos los emparejamientos perfectos de `libres` con pares aún no jugados, en orden
+  // estable: el primero libre se casa con cada rival posible por orden de `fichas`.
+  function* cruces(
+    libres: string[],
+    pares: [string, string][]
+  ): Generator<[string, string][]> {
+    if (libres.length === 0) {
+      yield [...pares];
+      return;
+    }
+    const [a, ...resto] = libres;
+    for (let i = 0; i < resto.length; i++) {
+      const b = resto[i];
+      if (jugados.has(clavePar(a, b))) continue;
+      pares.push([a, b]);
+      yield* cruces(
+        resto.filter((_, j) => j !== i),
+        pares
+      );
+      pares.pop();
+    }
+  }
+
+  type Plan = { pares: [string, string][]; descansa: string | null };
+
+  // Las rondas que faltan, completas, o null si desde aquí no hay reparto.
+  function completar(quedan: number): Plan[] | null {
+    if (quedan === 0) return [];
+    const candidatos = impar ? fichas.filter((f) => !descansaron.has(f)) : [null];
+    for (const descansa of candidatos) {
+      const libres = fichas.filter((f) => f !== descansa);
+      if (descansa !== null) descansaron.add(descansa);
+      for (const pares of cruces(libres, [])) {
+        for (const [a, b] of pares) jugados.add(clavePar(a, b));
+        const resto = completar(quedan - 1);
+        for (const [a, b] of pares) jugados.delete(clavePar(a, b));
+        if (resto) {
+          if (descansa !== null) descansaron.delete(descansa);
+          return [{ pares, descansa }, ...resto];
+        }
+      }
+      if (descansa !== null) descansaron.delete(descansa);
+    }
+    return null;
+  }
+
+  const plan = completar(total - rondas.length);
+  if (!plan) return null;
+
+  const { pares, descansa } = plan[0];
+  const emparejamientos = pares.map(([a, b]) =>
+    colorearEnfrentamiento(
+      { ficha: a, elo: 0, colores: colores.get(a) ?? [] },
+      { ficha: b, elo: 0, colores: colores.get(b) ?? [] }
+    )
+  );
+  return { numero: rondas.length + 1, emparejamientos, descansa };
 }
 
 /**
- * Cuántas rondas caben en un suizo SIN que nadie repita rival.
+ * Primer emparejamiento nuevo que ya se jugó antes (en cualquier color), o null.
  *
- * ES EL LARGO DE UN TODOS CONTRA TODOS, porque eso es exactamente el techo: cada jugador
- * tiene N−1 rivales posibles y no hay más. Con jugadores PARES son N−1 rondas; con
- * IMPARES son N, porque cada ronda descansa uno y hace falta una vuelta más para que
- * todos se hayan cruzado.
- *
- * POR QUÉ HACE FALTA SABERLO (2026-08-26): el propietario montó un suizo de 5 jugadores a
- * 4 rondas en ChessPairings y su motor se plantó en la ronda 4 con "no valid pairing
- * exists". Comprobado con sus datos: era imposible de verdad, no un fallo suyo — solo dos
- * jugadores no habían descansado, y cada uno ya había jugado contra los tres que
- * quedaban.
- *
- * NUESTRO SUIZO NO SE PLANTA, y ahí está el peligro: cuando alguien ya ha jugado contra
- * todos los que quedan, `emparejarSuizo` REPITE el enfrentamiento más cercano en puntos y
- * lo apunta en `repeticiones`. Es la decisión correcta para un torneo de club —mejor una
- * revancha que una ronda que no se puede jugar— pero durante meses esa lista no la miraba
- * nadie, así que la repetición pasaba en silencio. Con esto se puede avisar antes.
+ * Es la guarda anti-revancha: se pasa por aquí lo que se va a guardar, venga de donde
+ * venga, y si devuelve algo no se guarda.
  */
-export function rondasSinRepetir(jugadores: number): number {
+export function repiteEnfrentamiento(
+  rondas: RondaJugada[],
+  nuevos: Emparejamiento[]
+): Emparejamiento | null {
+  const jugados = new Set<string>();
+  for (const r of rondas) {
+    for (const e of r.emparejamientos) jugados.add(clavePar(e.blancas, e.negras));
+  }
+  return nuevos.find((e) => jugados.has(clavePar(e.blancas, e.negras))) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Suizo: tope de rondas
+// ---------------------------------------------------------------------------
+
+/**
+ * Cuántas rondas caben en un suizo SIN que nadie repita rival, garantizado: ceil(N/2).
+ *
+ * POR QUÉ ESTE TOPE (prueba): antes de la ronda R cada jugador ha jugado R−1 partidas,
+ * de modo que le quedan N−1−(R−1) = N−R rivales posibles. En el grafo de "todavía no se
+ * han enfrentado", el grado mínimo es N−R.
+ *
+ * - N par: V = N vértices. Si R ≤ N/2, el grado mínimo N−R ≥ N/2 = V/2.
+ * - N impar: se añade un vértice ficticio para el descanso (el bye), unido a todos los
+ *   que aún no han descansado; V = N+1 y el grado mínimo es N+1−R. Si R ≤ (N+1)/2 =
+ *   ceil(N/2), N+1−R ≥ (N+1)/2 = V/2.
+ *
+ * En los dos casos el grado mínimo es al menos la mitad de los vértices, y por el
+ * teorema de Dirac (grado mínimo ≥ V/2 ⇒ ciclo hamiltoniano) existe un ciclo
+ * hamiltoniano; como V es par, alternando sus aristas sale un emparejamiento perfecto.
+ * Es decir: hasta ceil(N/2) rondas, los rivales y el descanso NUNCA atascan; solo pueden
+ * atascar los colores.
+ *
+ * Ejemplos: 5 → 3, 6 → 3, 8 → 4, 16 → 8.
+ *
+ * ANTES este número era el largo de una liguilla (N−1 o N), que NO es un techo seguro
+ * para un suizo: además de no repetir hace falta que los grupos de puntuación casen.
+ */
+export function rondasMaximasSuizo(jugadores: number): number {
   if (jugadores < 2) return 0;
-  return jugadores % 2 === 0 ? jugadores - 1 : jugadores;
+  return Math.ceil(jugadores / 2);
 }
 
 /**
  * El aviso que hay que dar antes de emparejar un suizo, o null si no hay nada que decir.
  *
- * SE DICE ANTES Y NO DESPUÉS: enterarse de que la ronda 4 repite dos partidas cuando ya
- * está generada obliga a borrarla, y borrar una ronda con resultados reescribe la
+ * SE DICE ANTES Y NO DESPUÉS: enterarse de que la ronda 4 repite rival cuando ya está
+ * generada obliga a borrarla, y borrar una ronda con resultados reescribe la
  * clasificación.
  */
 export function avisoDeSuizo(jugadores: number, rondas: number): string | null {
   if (jugadores < 2 || rondas < 1) return null;
-  const tope = rondasSinRepetir(jugadores);
+  const tope = rondasMaximasSuizo(jugadores);
   if (rondas <= tope) return null;
-  return (
-    `Con ${jugadores} jugadores solo caben ${tope} rondas sin repetir rival, y este torneo ` +
-    `tiene ${rondas}. A partir de la ${tope + 1} habrá revanchas. ` +
-    `Con tan pocos jugadores, una liguilla son ${tope} rondas y no repite ninguna.`
-  );
-}
-
-/**
- * Rondas recomendadas para un suizo según el número de jugadores: las justas para
- * que salga un ganador claro, que es aproximadamente log2(N) redondeado arriba,
- * con un mínimo de 3.
- */
-export function rondasRecomendadas(jugadores: number): number {
-  if (jugadores < 2) return 0;
-  return Math.max(3, Math.ceil(Math.log2(jugadores)));
+  const rondasLiguilla = rondasDeLiguilla(jugadores);
+  return `Con ${jugadores} jugadores caben ${tope} rondas sin repetir rival y el torneo tiene ${rondas}. Baja a ${tope} rondas o cámbialo a liguilla: ${rondasLiguilla} rondas, todos contra todos.`;
 }

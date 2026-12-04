@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   clasificar,
-  estadoParaEmparejar,
   rondaCompleta,
   type RondaJugada,
 } from "./clasificacion";
@@ -191,49 +190,5 @@ describe("rondaCompleta", () => {
 
   it("una ronda de solo descanso está completa", () => {
     expect(rondaCompleta({ numero: 1, descansa: "a", emparejamientos: [] })).toBe(true);
-  });
-});
-
-describe("estadoParaEmparejar", () => {
-  const rondas: RondaJugada[] = [
-    {
-      numero: 1,
-      descansa: null,
-      emparejamientos: [
-        { blancas: "ana", negras: "bea", resultado: "1" },
-        { blancas: "cris", negras: "dani", resultado: "0" },
-      ],
-    },
-    {
-      numero: 2,
-      descansa: "cris",
-      emparejamientos: [{ blancas: "dani", negras: "ana", resultado: "0.5" }],
-    },
-  ];
-
-  it("junta rivales, colores y descansos de todas las rondas", () => {
-    const estado = estadoParaEmparejar(rondas, inscritos);
-    const ana = estado.find((e) => e.ficha === "ana")!;
-    expect(ana.rivales).toEqual(["bea", "dani"]);
-    expect(ana.colores).toEqual(["blancas", "negras"]);
-    expect(ana.puntos).toBe(1.5);
-    expect(ana.haDescansado).toBe(false);
-  });
-
-  it("marca a quien ha descansado y le cuenta el medio punto", () => {
-    const cris = estadoParaEmparejar(rondas, inscritos).find((e) => e.ficha === "cris")!;
-    expect(cris.haDescansado).toBe(true);
-    expect(cris.puntos).toBe(0.5); // 0 de la ronda 1 + 0.5 del descanso
-  });
-
-  it("quien no ha jugado nada arranca vacío pero aparece", () => {
-    const bea = estadoParaEmparejar(rondas, inscritos).find((e) => e.ficha === "bea")!;
-    expect(bea.rivales).toEqual(["ana"]);
-    expect(bea.puntos).toBe(0);
-  });
-
-  it("devuelve una entrada por inscrito, en el orden de inscripción", () => {
-    const estado = estadoParaEmparejar(rondas, inscritos);
-    expect(estado.map((e) => e.ficha)).toEqual(["ana", "bea", "cris", "dani"]);
   });
 });

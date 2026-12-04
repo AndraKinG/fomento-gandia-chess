@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { RondaJugada } from "./clasificacion";
 import {
   avisoDeSuizo,
   balanceColor,
   calendarioLiguilla,
   colorearEnfrentamiento,
-  emparejarSuizo,
-  rondasRecomendadas,
-  rondasSinRepetir,
+  repiteEnfrentamiento,
+  rondaLiguillaPorCalendario,
+  rondasMaximasSuizo,
+  siguienteRondaLiguilla,
   type EstadoJugador,
+  type Ronda,
 } from "./emparejar";
 
 const jugador = (
@@ -15,11 +18,8 @@ const jugador = (
   extra: Partial<EstadoJugador> = {}
 ): EstadoJugador => ({
   ficha,
-  puntos: 0,
   elo: 1800,
-  rivales: [],
   colores: [],
-  haDescansado: false,
   ...extra,
 });
 
@@ -157,164 +157,336 @@ describe("colorearEnfrentamiento", () => {
   });
 });
 
-describe("emparejarSuizo", () => {
-  it("empareja a todos y nadie repite en la misma ronda", () => {
-    const r = emparejarSuizo(
-      ["a", "b", "c", "d", "e", "f"].map((f) => jugador(f)),
-      1
-    );
-    expect(r.emparejamientos).toHaveLength(3);
-    const enJuego = r.emparejamientos.flatMap((e) => [e.blancas, e.negras]);
-    expect(new Set(enJuego).size).toBe(6);
-    expect(r.descansa).toBeNull();
-  });
+// ---------------------------------------------------------------------------
+// Utilidades de las pruebas de la liguilla
+// ---------------------------------------------------------------------------
 
-  it("empareja por puntuación: los líderes entre ellos", () => {
-    const jugadores = [
-      jugador("lider1", { puntos: 2, elo: 1900 }),
-      jugador("lider2", { puntos: 2, elo: 1850 }),
-      jugador("cola1", { puntos: 0, elo: 1700 }),
-      jugador("cola2", { puntos: 0, elo: 1650 }),
-    ];
-    const r = emparejarSuizo(jugadores, 3);
-    const cruces = r.emparejamientos.map((e) => [e.blancas, e.negras].sort().join("-"));
-    expect(cruces).toContain("lider1-lider2");
-    expect(cruces).toContain("cola1-cola2");
-  });
+const clave = (a: string, b: string) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 
-  it("no repite un enfrentamiento ya jugado si puede evitarlo", () => {
-    const jugadores = [
-      jugador("a", { rivales: ["b"] }),
-      jugador("b", { rivales: ["a"] }),
-      jugador("c", { rivales: ["d"] }),
-      jugador("d", { rivales: ["c"] }),
-    ];
-    const r = emparejarSuizo(jugadores, 2);
-    const cruces = r.emparejamientos.map((e) => [e.blancas, e.negras].sort().join("-"));
-    expect(cruces).not.toContain("a-b");
-    expect(cruces).not.toContain("c-d");
-    expect(r.repeticiones).toHaveLength(0);
-  });
-
-  it("antes repite rival que dejar a alguien sin partida", () => {
-    // Dos jugadores que ya se enfrentaron: no hay alternativa posible.
-    const jugadores = [
-      jugador("a", { rivales: ["b"] }),
-      jugador("b", { rivales: ["a"] }),
-    ];
-    const r = emparejarSuizo(jugadores, 2);
-    expect(r.emparejamientos).toHaveLength(1);
-    expect(r.repeticiones).toHaveLength(1);
-  });
-
-  it("con impares descansa uno, y rota entre quienes no han descansado", () => {
-    const jugadores = [
-      jugador("a", { puntos: 3 }),
-      jugador("b", { puntos: 2 }),
-      jugador("c", { puntos: 1 }),
-      jugador("d", { puntos: 0, haDescansado: true }),
-      jugador("e", { puntos: 0 }),
-    ];
-    const r = emparejarSuizo(jugadores, 4);
-    // El último de la tabla que NO ha descansado todavía: "e" está por debajo de
-    // "d" al ordenar por ELO/ficha, pero "d" ya descansó.
-    expect(r.descansa).toBe("e");
-    expect(r.emparejamientos).toHaveLength(2);
-    const enJuego = r.emparejamientos.flatMap((x) => [x.blancas, x.negras]);
-    expect(enJuego).not.toContain("e");
-  });
-
-  it("si todos han descansado ya, descansa el último de la tabla", () => {
-    const jugadores = ["a", "b", "c"].map((f, i) =>
-      jugador(f, { puntos: 3 - i, haDescansado: true })
-    );
-    expect(emparejarSuizo(jugadores, 4).descansa).toBe("c");
-  });
-
-  it("equilibra los colores entre rondas", () => {
-    const jugadores = [
-      jugador("a", { colores: ["blancas", "blancas"] }),
-      jugador("b", { colores: ["negras", "negras"] }),
-    ];
-    const r = emparejarSuizo(jugadores, 3);
-    expect(r.emparejamientos[0]).toEqual({ blancas: "b", negras: "a" });
-  });
-
-  it("es determinista con la misma entrada", () => {
-    const hacer = () =>
-      emparejarSuizo(
-        [
-          jugador("a", { puntos: 1, elo: 1800 }),
-          jugador("b", { puntos: 1, elo: 1800 }),
-          jugador("c", { puntos: 0, elo: 1800 }),
-          jugador("d", { puntos: 0, elo: 1800 }),
-        ],
-        2
-      );
-    expect(hacer()).toEqual(hacer());
-  });
-
-  it("sin jugadores no hay emparejamientos", () => {
-    const r = emparejarSuizo([], 1);
-    expect(r.emparejamientos).toEqual([]);
-    expect(r.descansa).toBeNull();
-  });
-
-  it("un solo jugador descansa y no juega", () => {
-    const r = emparejarSuizo([jugador("a")], 1);
-    expect(r.descansa).toBe("a");
-    expect(r.emparejamientos).toEqual([]);
-  });
+/** Una ronda del calendario, como si ya estuviera jugada. */
+const jugada = (r: Ronda): RondaJugada => ({
+  numero: r.numero,
+  descansa: r.descansa,
+  emparejamientos: r.emparejamientos.map((e) => ({ ...e, resultado: "1" as const })),
 });
 
-describe("rondasRecomendadas", () => {
+/** Generador pseudoaleatorio con semilla (mulberry32): las pruebas son deterministas. */
+function semilla(seed: number) {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(t ^ (t >>> 15), 1 | t);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function barajar<T>(lista: T[], azar: () => number): T[] {
+  const r = [...lista];
+  for (let i = r.length - 1; i > 0; i--) {
+    const j = Math.floor(azar() * (i + 1));
+    [r[i], r[j]] = [r[j], r[i]];
+  }
+  return r;
+}
+
+const fichasDe = (n: number) => Array.from({ length: n }, (_, i) => `j${i + 1}`);
+
+/** Cuántas rondas tiene una liguilla de n. */
+const largo = (n: number) => (n % 2 === 0 ? n - 1 : n);
+
+/**
+ * Prueba independiente (no usa el código de producción): ¿se pueden completar las
+ * rondas que faltan sin repetir pareja y, con impares, con un descanso por cabeza?
+ */
+function existeFinal(fichas: string[], rondas: RondaJugada[]): boolean {
+  const jugados = new Set<string>();
+  const descansaron = new Set<string>();
+  for (const r of rondas) {
+    if (r.descansa) descansaron.add(r.descansa);
+    for (const e of r.emparejamientos) jugados.add(clave(e.blancas, e.negras));
+  }
+  const impar = fichas.length % 2 === 1;
+
+  function ronda(quedan: number): boolean {
+    if (quedan === 0) return true;
+    const descansan = impar ? fichas.filter((f) => !descansaron.has(f)) : [null];
+    for (const d of descansan) {
+      if (d) descansaron.add(d);
+      const ok = emparejar(
+        fichas.filter((f) => f !== d),
+        quedan
+      );
+      if (d) descansaron.delete(d);
+      if (ok) return true;
+    }
+    return false;
+  }
+  function emparejar(libres: string[], quedan: number): boolean {
+    if (libres.length === 0) return ronda(quedan - 1);
+    const [a, ...resto] = libres;
+    for (let i = 0; i < resto.length; i++) {
+      const k = clave(a, resto[i]);
+      if (jugados.has(k)) continue;
+      jugados.add(k);
+      const ok = emparejar(
+        resto.filter((_, j) => j !== i),
+        quedan
+      );
+      jugados.delete(k);
+      if (ok) return true;
+    }
+    return false;
+  }
+  return ronda(largo(fichas.length) - rondas.length);
+}
+
+/**
+ * Recorre la liguilla ronda a ronda con `siguienteRondaLiguilla` hasta el final y
+ * comprueba que nunca repite, que no hay segundo descanso y que acaba completa.
+ */
+function recorrerHastaElFinal(fichas: string[], inicio: RondaJugada[]) {
+  const rondas = [...inicio];
+  const total = largo(fichas.length);
+  const jugados = new Set<string>();
+  const descansos: string[] = [];
+  const registrar = (r: RondaJugada) => {
+    if (r.descansa) descansos.push(r.descansa);
+    for (const e of r.emparejamientos) {
+      const k = clave(e.blancas, e.negras);
+      expect(jugados.has(k), `repite ${k}`).toBe(false);
+      jugados.add(k);
+    }
+  };
+  rondas.forEach(registrar);
+
+  while (rondas.length < total) {
+    const r = siguienteRondaLiguilla(fichas, rondas);
+    expect(r, `null en la ronda ${rondas.length + 1}`).not.toBeNull();
+    // Cada jugador sale una sola vez: o juega, o descansa.
+    const enRonda = r!.emparejamientos.flatMap((e) => [e.blancas, e.negras]);
+    if (r!.descansa) enRonda.push(r!.descansa);
+    expect([...enRonda].sort()).toEqual([...fichas].sort());
+    const j = jugada(r!);
+    registrar(j);
+    rondas.push(j);
+  }
+  expect(siguienteRondaLiguilla(fichas, rondas)).toBeNull();
+
+  expect(jugados.size).toBe((fichas.length * (fichas.length - 1)) / 2);
+  if (fichas.length % 2 === 1) {
+    expect(new Set(descansos).size).toBe(fichas.length);
+    expect(descansos).toHaveLength(fichas.length);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pruebas
+// ---------------------------------------------------------------------------
+
+describe("rondasMaximasSuizo", () => {
   it.each([
     [0, 0],
     [1, 0],
-    [2, 3],
-    [8, 3],
-    [16, 4],
-    [40, 6],
-  ])("con %i jugadores, %i rondas", (jugadores, esperado) => {
-    expect(rondasRecomendadas(jugadores)).toBe(esperado);
+    [2, 1],
+    [3, 2],
+    [5, 3],
+    [6, 3],
+    [8, 4],
+    [16, 8],
+  ])("con %i jugadores caben %i rondas", (n, esperado) => {
+    expect(rondasMaximasSuizo(n)).toBe(esperado);
   });
 });
 
-describe("rondasSinRepetir y el aviso del suizo", () => {
-  // Salen de un caso real: un suizo de 5 jugadores a 4 rondas dejó al motor de
-  // ChessPairings sin emparejamiento legal en la ronda 4 (2026-08-26).
-
-  it("con jugadores pares, el techo es N−1", () => {
-    // Es el largo de un todos contra todos: cada uno tiene N−1 rivales y no hay más.
-    expect(rondasSinRepetir(8)).toBe(7);
-    expect(rondasSinRepetir(4)).toBe(3);
+describe("avisoDeSuizo", () => {
+  it("da el texto exacto cuando las rondas se pasan del tope", () => {
+    expect(avisoDeSuizo(6, 5)).toBe(
+      "Con 6 jugadores caben 3 rondas sin repetir rival y el torneo tiene 5. Baja a 3 rondas o cámbialo a liguilla: 5 rondas, todos contra todos."
+    );
   });
 
-  it("con impares es N, porque cada ronda descansa uno", () => {
-    expect(rondasSinRepetir(5)).toBe(5);
-    expect(rondasSinRepetir(7)).toBe(7);
-  });
-
-  it("menos de dos jugadores no son un torneo", () => {
-    expect(rondasSinRepetir(1)).toBe(0);
-    expect(rondasSinRepetir(0)).toBe(0);
+  it("con impares la liguilla tiene N rondas", () => {
+    expect(avisoDeSuizo(5, 4)).toBe(
+      "Con 5 jugadores caben 3 rondas sin repetir rival y el torneo tiene 4. Baja a 3 rondas o cámbialo a liguilla: 5 rondas, todos contra todos."
+    );
   });
 
   it("no avisa cuando las rondas caben", () => {
-    // 5 jugadores aguantan 5 rondas sin repetir: el caso de ChessPairings falló por su
-    // criterio de un solo bye, que el nuestro no aplica.
-    expect(avisoDeSuizo(5, 4)).toBeNull();
+    expect(avisoDeSuizo(6, 3)).toBeNull();
     expect(avisoDeSuizo(12, 4)).toBeNull();
   });
 
-  it("avisa cuando las rondas se pasan del techo", () => {
-    const aviso = avisoDeSuizo(4, 5);
-    expect(aviso).toContain("4 jugadores");
-    expect(aviso).toContain("3 rondas");
-    expect(aviso).toContain("liguilla");
+  it("no avisa sin torneo", () => {
+    expect(avisoDeSuizo(1, 5)).toBeNull();
+    expect(avisoDeSuizo(6, 0)).toBeNull();
+  });
+});
+
+describe("repiteEnfrentamiento", () => {
+  const rondas: RondaJugada[] = [
+    {
+      numero: 1,
+      descansa: null,
+      emparejamientos: [
+        { blancas: "a", negras: "b", resultado: "1" },
+        { blancas: "c", negras: "d", resultado: null },
+      ],
+    },
+  ];
+
+  it("detecta el par en cualquier color", () => {
+    expect(repiteEnfrentamiento(rondas, [{ blancas: "b", negras: "a" }])).toEqual({
+      blancas: "b",
+      negras: "a",
+    });
+    expect(repiteEnfrentamiento(rondas, [{ blancas: "a", negras: "b" }])).not.toBeNull();
   });
 
-  it("dice desde qué ronda habrá revanchas", () => {
-    expect(avisoDeSuizo(4, 6)).toContain("a partir de la 4".replace("a", "A"));
+  it("cuenta también las partidas aún sin resultado", () => {
+    expect(repiteEnfrentamiento(rondas, [{ blancas: "d", negras: "c" }])).not.toBeNull();
+  });
+
+  it("devuelve null si no hay revancha", () => {
+    expect(
+      repiteEnfrentamiento(rondas, [
+        { blancas: "a", negras: "c" },
+        { blancas: "b", negras: "d" },
+      ])
+    ).toBeNull();
+  });
+});
+
+describe("rondaLiguillaPorCalendario", () => {
+  const fichas = ["a", "b", "c", "d", "e", "f"];
+  const calendario = calendarioLiguilla(fichas);
+
+  it("con lo jugado igual al calendario devuelve la ronda siguiente", () => {
+    expect(rondaLiguillaPorCalendario(fichas, [])).toEqual(calendario[0]);
+    const dos = calendario.slice(0, 2).map(jugada);
+    expect(rondaLiguillaPorCalendario(fichas, dos)).toEqual(calendario[2]);
+  });
+
+  it("no mira colores ni el orden de los tableros", () => {
+    const una = jugada(calendario[0]);
+    const girada: RondaJugada = {
+      ...una,
+      emparejamientos: [...una.emparejamientos]
+        .reverse()
+        .map((e) => ({ ...e, blancas: e.negras, negras: e.blancas })),
+    };
+    expect(rondaLiguillaPorCalendario(fichas, [girada])).toEqual(calendario[1]);
+  });
+
+  it("con un orden distinto al del calendario devuelve null", () => {
+    const otroOrden = calendarioLiguilla(["b", "a", "c", "d", "e", "f"]);
+    expect(rondaLiguillaPorCalendario(fichas, [jugada(otroOrden[0])])).toBeNull();
+  });
+
+  it("con todas las rondas jugadas no hay siguiente", () => {
+    expect(rondaLiguillaPorCalendario(fichas, calendario.map(jugada))).toBeNull();
+  });
+
+  it("con impares compara también el descanso", () => {
+    const cinco = ["a", "b", "c", "d", "e"];
+    const cal = calendarioLiguilla(cinco);
+    expect(rondaLiguillaPorCalendario(cinco, [jugada(cal[0])])).toEqual(cal[1]);
+    const otroDescanso = { ...jugada(cal[0]), descansa: cal[1].descansa };
+    expect(rondaLiguillaPorCalendario(cinco, [otroDescanso])).toBeNull();
+  });
+});
+
+describe("siguienteRondaLiguilla", () => {
+  const ronda = (numero: number, pares: [string, string][], descansa: string | null = null): RondaJugada => ({
+    numero,
+    descansa,
+    emparejamientos: pares.map(([blancas, negras]) => ({ blancas, negras, resultado: "1" as const })),
+  });
+
+  it("desde cero completa la liguilla sin repetir, pares e impares", () => {
+    for (const n of [2, 3, 4, 5, 6, 7, 8]) recorrerHastaElFinal(fichasDe(n), []);
+  });
+
+  it("6 jugadores con dos rondas que no salen del círculo del TPN: completa las 5", () => {
+    const fichas = fichasDe(6);
+    // Lo jugado sale del círculo con OTRO orden de la lista.
+    const otro = calendarioLiguilla(["j3", "j1", "j5", "j2", "j6", "j4"]);
+    const jugadas = otro.slice(0, 2).map(jugada);
+    expect(rondaLiguillaPorCalendario(fichas, jugadas)).toBeNull();
+    recorrerHastaElFinal(fichas, jugadas);
+  });
+
+  it("nunca devuelve una revancha ni un segundo descanso", () => {
+    const fichas = fichasDe(5);
+    const jugadas = [
+      ronda(1, [["j1", "j2"], ["j3", "j4"]], "j5"),
+      ronda(2, [["j1", "j3"], ["j2", "j5"]], "j4"),
+    ];
+    const r = siguienteRondaLiguilla(fichas, jugadas)!;
+    expect(repiteEnfrentamiento(jugadas, r.emparejamientos)).toBeNull();
+    expect(["j5", "j4"]).not.toContain(r.descansa);
+    expect(r.numero).toBe(3);
+  });
+
+  it("devuelve null con la liguilla completa o con menos de dos jugadores", () => {
+    const fichas = fichasDe(4);
+    const todas = calendarioLiguilla(fichas).map(jugada);
+    expect(siguienteRondaLiguilla(fichas, todas)).toBeNull();
+    expect(siguienteRondaLiguilla(["j1"], [])).toBeNull();
+    expect(siguienteRondaLiguilla([], [])).toBeNull();
+  });
+
+  it("es determinista", () => {
+    const fichas = fichasDe(7);
+    const jugadas = calendarioLiguilla(["j2", "j1", "j3", "j4", "j5", "j6", "j7"]).slice(0, 2).map(jugada);
+    expect(siguienteRondaLiguilla(fichas, jugadas)).toEqual(siguienteRondaLiguilla(fichas, jugadas));
+  });
+
+  it("50 estados aleatorios con semilla (4 a 10 jugadores) se completan hasta el final", () => {
+    const azar = semilla(20261204);
+    for (let caso = 0; caso < 50; caso++) {
+      const n = 4 + Math.floor(azar() * 7); // 4..10
+      const fichas = fichasDe(n);
+      // Prefijo de un calendario completo y válido sobre una permutación al azar.
+      const completo = calendarioLiguilla(barajar(fichas, azar));
+      const prefijo = Math.floor(azar() * completo.length); // 0..largo-1
+      const jugadas = completo.slice(0, prefijo).map(jugada);
+      recorrerHastaElFinal(fichas, jugadas);
+    }
+  });
+
+  it("estados del fallo antiguo (rondas 1-2 de un orden, ronda 3 de otro): nunca repite, y null solo si de verdad no hay final", () => {
+    const azar = semilla(7);
+    let conRonda = 0;
+    let sinRonda = 0;
+    for (let caso = 0; caso < 40; caso++) {
+      const n = 5 + Math.floor(azar() * 4); // 5..8
+      const fichas = fichasDe(n);
+      const a = calendarioLiguilla(barajar(fichas, azar));
+      const b = calendarioLiguilla(barajar(fichas, azar));
+      const jugadas = [jugada(a[0]), jugada(a[1]), { ...jugada(b[2]), numero: 3 }];
+      // Si el propio estado ya repite, no es un estado alcanzable: se salta.
+      const vistos = new Set<string>();
+      let repetido = false;
+      for (const r of jugadas) {
+        for (const e of r.emparejamientos) {
+          const k = clave(e.blancas, e.negras);
+          if (vistos.has(k)) repetido = true;
+          vistos.add(k);
+        }
+      }
+      if (repetido) continue;
+
+      const siguiente = siguienteRondaLiguilla(fichas, jugadas);
+      if (siguiente) {
+        conRonda++;
+        expect(repiteEnfrentamiento(jugadas, siguiente.emparejamientos)).toBeNull();
+        recorrerHastaElFinal(fichas, jugadas);
+      } else {
+        sinRonda++;
+        expect(existeFinal(fichas, jugadas)).toBe(false);
+      }
+    }
+    expect(conRonda + sinRonda).toBeGreaterThan(0);
   });
 });
