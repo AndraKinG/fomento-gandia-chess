@@ -65,8 +65,9 @@ export function asistenciasDeJornada(participantes: string[]): Asistencias {
  * Qué hacer con los coches de una jornada cuando se PUBLICA una convocatoria (también al
  * volver a publicar tras corregirla). "Quién sale" se calcula contra los propios coches:
  * quien va en uno o lo conduce y ya no es participante (ni convocado ni capitán).
- * No hace falta guardar la versión anterior de la convocatoria (Task 2 no la guarda):
- * los coches SON lo de antes.
+ * Para los coches no hace falta la versión anterior de la convocatoria: los coches SON
+ * lo de antes. (La 0056 sí guarda la lista anterior, `lineups.convocados_anteriores`,
+ * pero solo para el aviso "Ya no estás convocado"; los coches no la usan.)
  *
  * - Pasajero que sale: se le libera la plaza y se avisa al conductor.
  * - Conductor que sale (decisión de Claude, para el propietario): si su coche va VACÍO

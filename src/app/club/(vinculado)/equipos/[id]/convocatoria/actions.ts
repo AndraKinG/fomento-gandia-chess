@@ -487,8 +487,14 @@ export async function publicarConvocatoria(
   );
 
   // 4b. Quien estaba en la versión publicada anterior y ya no está: "Ya no estás
-  // convocado" (0056). Los que siguen reciben solo su convocatoria (paso 4).
-  await avisarQuitados(guardado.lineupId, publicados, match, matchId);
+  // convocado" (0056). Los que siguen reciben solo su convocatoria (paso 4). Nunca hace
+  // fallar la publicación ni se salta los coches del paso 5: la convocatoria ya está
+  // publicada y un aviso perdido es menos grave que una plaza de coche sin liberar.
+  try {
+    await avisarQuitados(guardado.lineupId, publicados, match, matchId);
+  } catch (e) {
+    console.error("[convocatoria] aviso a quien sale", e);
+  }
 
   // 5. Coches de la jornada (Interclubs 2027): quien ya no es convocado ni capitán pierde
   // su plaza y se avisa al conductor (`limpiezaTrasPublicar`). Con el cliente admin DENTRO
