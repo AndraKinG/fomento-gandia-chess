@@ -375,11 +375,25 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   /**
    * Si algo falla DESPUÉS de reclamar, el torneo vuelve a 'inscripcion' (sin ronda no ha
    * empezado). Lo bien escrito (TPN, sorteo) se queda: la siguiente llamada lo reutiliza.
-   * Es lo mejor que se puede hacer sin transacción; si la vuelta atrás también falla, se
-   * apunta en el log y la junta lo arregla con "Reabrir"/"Borrar última ronda".
+   * Es lo mejor que se puede hacer sin transacción.
+   *
+   * SALVO SI HEMOS PERDIDO UNA CARRERA. Otra petición que lea el torneo justo después de
+   * que esta lo reclame lo ve 'en_curso' y sin rondas, así que sigue sin reclamar; si esa
+   * gana el sorteo o el insert de la ronda, esta falla. Volver a 'inscripcion' entonces
+   * dejaría la ronda 1 de la otra en un torneo abierto a inscritos: justo lo que el
+   * cerrojo evita. Por eso no se vuelve atrás si (a) el fallo es una carrera perdida, o
+   * (b) ya existe alguna ronda del torneo.
+   *
+   * Si la vuelta atrás también falla, el torneo queda 'en_curso' sin rondas: se apunta en
+   * el log, y la junta solo tiene que volver a pulsar "Generar ronda 1" (no reclama de
+   * nuevo y reutiliza TPN y sorteo). Si quiere reabrir inscripciones: generar la ronda 1
+   * y luego "Borrar última ronda".
    */
-  const fallar = async (mensaje: string): Promise<Resultado> => {
-    if (reclamado) {
+  const fallar = async (mensaje: string, carreraPerdida = false): Promise<Resultado> => {
+    // Si no se puede comprobar si hay rondas, NO se vuelve atrás: 'en_curso' sin rondas
+    // se arregla pulsando otra vez; inscripción con ronda 1, no.
+    const rondas = reclamado && !carreraPerdida ? await tieneRondas(supabase, tournamentId) : null;
+    if (rondas && "hay" in rondas && !rondas.hay) {
       const { error: errorVolver } = await supabase
         .from("club_tournaments")
         .update(
@@ -432,7 +446,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       .select("id")
       .maybeSingle();
     if (errorColor) return fallar(errorColor.message);
-    if (!sorteado) return fallar(HA_CAMBIADO);
+    if (!sorteado) return fallar(HA_CAMBIADO, true);
   }
 
   // unique (tournament_id, numero): si otro ha generado esta ronda a la vez, esto falla.
@@ -441,7 +455,10 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     .insert({ tournament_id: tournamentId, numero, descansa_id: decision.descansa })
     .select("id")
     .single();
-  if (errorRonda) return fallar(errorRonda.message);
+  // 23505 = clave repetida: otra petición ya ha creado esta ronda. Carrera perdida.
+  if (errorRonda) {
+    return errorRonda.code === "23505" ? fallar(HA_CAMBIADO, true) : fallar(errorRonda.message);
+  }
 
   // La mesa es el orden que da quien decide (en suizo, el de C.04.2 3.6).
   const { error: errorPares } = await supabase.from("club_pairings").insert(
