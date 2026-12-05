@@ -116,9 +116,9 @@ export function ProximaRonda({ ronda }: { ronda: ProximaRondaVista | null }) {
                 // Sin mesa abierta todavía, "Ir a la partida" PIDE jugar (0059): se
                 // dice aquí que la petición ha salido.
                 else setAvisoPeticion(r.aviso ?? r.error ?? null);
-                // Sin `id` es que no se pudo abrir la mesa (la partida ya tiene
-                // resultado, el torneo se cerró...). No se enseña el error aquí:
-                // el enlace de al lado lleva al torneo, que lo explica en su sitio.
+                // Sin `id`: o se ha mandado la petición al rival (aviso), o no se puede
+                // (la partida ya tiene resultado, el rival no tiene cuenta…). Las dos
+                // cosas se dicen aquí mismo, debajo del rival.
               })
             }
             className="rounded-xl bg-acento-fuerte px-3 py-1.5 text-sm font-semibold text-sobre-acento transition duration-100 active:scale-[0.97] disabled:opacity-50"

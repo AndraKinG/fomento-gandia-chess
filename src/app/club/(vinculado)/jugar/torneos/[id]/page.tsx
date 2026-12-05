@@ -99,7 +99,13 @@ export default async function TorneoInternoPage({
     )
   );
   const { data: vivas } = misJugados.length
-    ? await supabase.from("live_games").select("id, club_pairing_id").in("club_pairing_id", misJugados)
+    ? await supabase
+        .from("live_games")
+        .select("id, club_pairing_id")
+        .in("club_pairing_id", misJugados)
+        // Solo las TERMINADAS: si la junta puso el resultado a mano con la mesa a medias,
+        // allí no hay nada que guardar y vale más "Subir jugadas".
+        .not("resultado", "is", null)
     : { data: [] as { id: string; club_pairing_id: string }[] };
   const vivaPorPar = new Map((vivas ?? []).map((v) => [v.club_pairing_id as string, v.id as string]));
   const peticionPorPar = new Map(
