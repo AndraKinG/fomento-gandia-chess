@@ -6,12 +6,14 @@ import {
   mostrarApuntarme,
   motivoParaNoApuntarse,
   NO_TIENE_FICHA,
+  SOLO_APP,
   YA_CERRADO,
   type ParaApuntarse,
 } from "./autoinscripcion";
 
 const BASE: ParaApuntarse = {
   miFicha: "joan",
+  organizadoEn: "app",
   estadoTorneo: "inscripcion",
   hayRondas: false,
   fichaActiva: true,
@@ -27,6 +29,13 @@ describe("motivoParaNoApuntarse", () => {
   it("sin ficha vinculada no puede", () => {
     expect(motivoParaNoApuntarse({ ...BASE, miFicha: null })).toBe(NO_TIENE_FICHA);
     expect(motivoParaNoApuntarse({ ...BASE, miFicha: null, apuntar: false })).toBe(NO_TIENE_FICHA);
+  });
+
+  it("en un torneo de ChessPairings no se apunta ni se desapunta aquí", () => {
+    expect(motivoParaNoApuntarse({ ...BASE, organizadoEn: "chesspairings" })).toBe(SOLO_APP);
+    expect(motivoParaNoApuntarse({ ...BASE, organizadoEn: "chesspairings", apuntar: false })).toBe(
+      SOLO_APP
+    );
   });
 
   it("con el torneo en curso o terminado la lista está cerrada, para entrar y para salir", () => {
@@ -48,14 +57,20 @@ describe("motivoParaNoApuntarse", () => {
 });
 
 describe("mostrarApuntarme", () => {
-  const vista = { miFicha: BASE.miFicha, estadoTorneo: BASE.estadoTorneo, hayRondas: false };
+  const vista = {
+    miFicha: BASE.miFicha,
+    organizadoEn: BASE.organizadoEn,
+    estadoTorneo: BASE.estadoTorneo,
+    hayRondas: false,
+  };
 
   it("se enseña con ficha y la lista abierta (a quien está de baja también: con el motivo)", () => {
     expect(mostrarApuntarme(vista)).toBe(true);
   });
 
-  it("no se enseña sin ficha, con el torneo empezado o con rondas", () => {
+  it("no se enseña sin ficha, en ChessPairings, con el torneo empezado o con rondas", () => {
     expect(mostrarApuntarme({ ...vista, miFicha: null })).toBe(false);
+    expect(mostrarApuntarme({ ...vista, organizadoEn: "chesspairings" })).toBe(false);
     expect(mostrarApuntarme({ ...vista, estadoTorneo: "en_curso" })).toBe(false);
     expect(mostrarApuntarme({ ...vista, hayRondas: true })).toBe(false);
   });
@@ -96,6 +111,12 @@ describe("desenlaceTrasEmpezar", () => {
     expect(desenlaceTrasEmpezar(v, "joan")).toBe("dentro");
     expect(desenlaceTrasEmpezar(v, "miguel")).toBe("dentro");
     expect(desenlaceTrasEmpezar(v, "ana")).toBe("dentro");
+  });
+
+  it("si la junta cierra el torneo sin rondas, se ha quedado fuera", () => {
+    expect(desenlaceTrasEmpezar({ estadoTorneo: "terminado", ronda: null, pares: [] }, "joan")).toBe(
+      "fuera"
+    );
   });
 
   it("con la ronda escrita y sin él, se ha quedado fuera", () => {

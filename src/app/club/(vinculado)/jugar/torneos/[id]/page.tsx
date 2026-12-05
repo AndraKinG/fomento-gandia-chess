@@ -79,6 +79,7 @@ export default async function TorneoInternoPage({
   const miFicha = sesion?.playerId ?? null;
   const paraApuntarse = {
     miFicha,
+    organizadoEn: torneo.organizadoEn,
     estadoTorneo: torneo.estado,
     hayRondas: torneo.rondas.length > 0,
     fichaActiva: (jugadores ?? []).some((j) => j.id === miFicha),
@@ -178,7 +179,8 @@ export default async function TorneoInternoPage({
             vista={tuMesa}
           />
         )}
-        {/* APUNTARME, también en los de ChessPairings: las inscripciones son nuestras. */}
+        {/* APUNTARME, solo en los torneos de la app: en los de ChessPairings las
+            inscripciones van por sus bases (decisión del 2026-10-07). */}
         {apuntarmeVisible && (
           <BotonApuntarme
             tournamentId={torneo.id}

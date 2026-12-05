@@ -12,6 +12,8 @@
 export type ParaApuntarse = {
   /** La ficha vinculada a la cuenta de quien pide; null si no tiene. */
   miFicha: string | null;
+  /** Dónde se lleva: solo los de la app admiten apuntarse aquí. */
+  organizadoEn: "app" | "chesspairings";
   /** `club_tournaments.estado`. */
   estadoTorneo: string;
   /** Si el torneo tiene ya alguna ronda generada. */
@@ -26,12 +28,18 @@ export const NO_TIENE_FICHA =
   "Para apuntarte necesitas tener tu ficha del club vinculada a tu cuenta.";
 export const YA_CERRADO =
   "El torneo ya ha empezado: la lista de inscritos está cerrada. Si hace falta un cambio, habla con la junta.";
+export const SOLO_APP =
+  "Este torneo se lleva en ChessPairings: las inscripciones van como digan sus bases (normalmente, por el WhatsApp del club).";
 export const DE_BAJA =
   "Tu ficha está dada de baja en el club. Habla con la junta si quieres apuntarte.";
 
 /** El motivo por el que NO puede, o null si puede. */
 export function motivoParaNoApuntarse(d: ParaApuntarse): string | null {
   if (!d.miFicha) return NO_TIENE_FICHA;
+  // En los de ChessPairings las inscripciones NO son de la app (decisión del propietario,
+  // 2026-10-07): la lista de inscritos ni se enseña, y apuntarse aquí sería escribir en
+  // una lista que nadie mira.
+  if (d.organizadoEn !== "app") return SOLO_APP;
   if (d.estadoTorneo !== "inscripcion" || d.hayRondas) return YA_CERRADO;
   // Desapuntarse se deja siempre mientras la lista esté abierta: alguien de baja que
   // seguía inscrito no tiene por qué quedarse dentro.
@@ -45,9 +53,11 @@ export function motivoParaNoApuntarse(d: ParaApuntarse): string | null {
  * baja sí, con el motivo en vez del botón, para que sepa por qué no puede.
  */
 export function mostrarApuntarme(
-  d: Pick<ParaApuntarse, "miFicha" | "estadoTorneo" | "hayRondas">
+  d: Pick<ParaApuntarse, "miFicha" | "organizadoEn" | "estadoTorneo" | "hayRondas">
 ): boolean {
-  return Boolean(d.miFicha) && d.estadoTorneo === "inscripcion" && !d.hayRondas;
+  return (
+    Boolean(d.miFicha) && d.organizadoEn === "app" && d.estadoTorneo === "inscripcion" && !d.hayRondas
+  );
 }
 
 /** Si dos listas de fichas tienen las mismas, sin mirar el orden ni repetidas. */
@@ -71,9 +81,9 @@ export type VistaTrasEmpezar = {
 
 /**
  * Qué ha pasado con quien se apuntaba o desapuntaba mientras empezaba el torneo:
- * - "abierto": el torneo ha vuelto a inscripción (la ronda 1 no salió): lo hecho vale.
+ * - "abierto": el torneo sigue (o ha vuelto) en inscripción sin ronda: lo hecho vale.
  * - "dentro": la ronda 1 ya está y SALE en ella (mesa o descanso): está emparejado.
- * - "fuera": la ronda 1 ya está y NO sale en ella.
+ * - "fuera": la ronda 1 ya está y NO sale en ella, o el torneo se ha cerrado sin rondas.
  * - "esperar": aún se está escribiendo; hay que volver a mirar.
  *
  * Se decide por la ronda escrita y no por el estado porque solo ella dice a quién se
@@ -84,6 +94,7 @@ export function desenlaceTrasEmpezar(
   miFicha: string
 ): "abierto" | "dentro" | "fuera" | "esperar" {
   if (v.estadoTorneo === "inscripcion" && v.ronda === null) return "abierto";
+  if (v.estadoTorneo === "terminado" && v.ronda === null) return "fuera";
   if (v.ronda === null || v.pares.length === 0) return "esperar";
   const sale =
     v.ronda.descansa === miFicha ||

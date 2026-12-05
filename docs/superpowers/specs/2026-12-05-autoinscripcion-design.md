@@ -16,8 +16,11 @@ los jugadores ya apuntan sus resultados; apuntarse es el paso que faltaba.
    ronda 1 (la lista se cierra, como hoy).
 2. **Cada uno solo a sí mismo.** La junta conserva su lista de casillas (a cualquiera,
    también a socios sin cuenta).
-3. **También en torneos de ChessPairings**: allí las inscripciones también son nuestras
-   (decisión 0050).
+3. ~~**También en torneos de ChessPairings**~~ **CORREGIDO en la revisión (2026-12-05):
+   solo en los de la app.** El diseño citaba la 0050, pero el 2026-10-07 el propietario
+   decidió que en los de ChessPairings las inscripciones van por sus bases (WhatsApp) y
+   la lista de inscritos de la app ni se enseña allí; un "Apuntarme" escribiría en una
+   lista que nadie ve. Si se quiere, se reabre esa decisión aparte.
 4. **El servidor lo comprueba todo**: sesión verificada con ficha propia, torneo en
    `inscripcion` y sin rondas, ficha activa (no de baja). La escritura va con la clave de
    servicio tras esas comprobaciones (mismo patrón que la 0057). **Sin migración.**
@@ -44,8 +47,10 @@ los jugadores ya apuntan sus resultados; apuntarse es el paso que faltaba.
 - **Carrera con la ronda 1** (sin migración): `generarRonda` leía la lista ANTES de
   reclamar el torneo, y lo que cambiara en ese hueco se perdía (ya le pasaba a la lista de
   la junta). Ahora, ya reclamado, la vuelve a leer y si no es la misma vuelve a
-  inscripción con "Alguien se ha apuntado o desapuntado justo ahora…"; también para si
-  la fila de un inscrito desaparece al escribirle el TPN. Lo que llegue después de esa
+  "Alguien se ha apuntado o desapuntado justo ahora…"; también para si la fila de un
+  inscrito desaparece al escribirle el TPN. **No vuelve a inscripción** (otra llamada a
+  la vez podría estar escribiendo su ronda 1): se queda en curso sin rondas y la junta
+  pulsa otra vez. La relectura va en TODA llamada de ronda 1, no solo en la que reclama. Lo que llegue después de esa
   segunda lectura lo arregla `apuntarme`: si tras escribir el torneo ya no está en
   inscripción, espera (hasta ~6 s) a ver la ronda 1 y decide por ella
   (`desenlaceTrasEmpezar`): quien se apuntó y no sale se quita, quien se desapuntó y sí
