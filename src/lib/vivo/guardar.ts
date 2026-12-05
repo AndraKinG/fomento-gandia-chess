@@ -39,6 +39,8 @@ export type Fila = {
   resultado: string | null;
   motivo: string | null;
   club_pairing_id: string | null;
+  /** La partida del repositorio donde se guardó, si alguien la guardó (0059). */
+  game_id: string | null;
   tablas_ofrecidas_por: string | null;
   vuelta_pedida_por: string | null;
 };
@@ -87,7 +89,11 @@ export function aFila(e: Estado) {
 
 /**
  * Lo que hay que hacer cuando una partida de TORNEO se acaba: escribir el resultado
- * en el emparejamiento y dejar el PGN en el repositorio.
+ * en el emparejamiento.
+ *
+ * EL PGN YA NO VA SOLO AL REPOSITORIO (decisión del propietario, 2026-12-05): al acabar,
+ * cualquiera de los dos puede guardarla con un botón (`guardarEnRepositorio`). Las
+ * jugadas no se pierden mientras tanto: siguen en `live_games`.
  *
  * SE LLAMA DESDE TODOS LOS FINALES —mate, tiempo, abandono, tablas—, porque una
  * partida se puede acabar de muchas maneras y el torneo tiene que enterarse de
@@ -134,71 +140,11 @@ export async function cerrarEnElTorneo(
   }
   if (!par) return;
 
-  // El PGN, al repositorio. La partida se guarda a nombre del jugador de blancas:
-  // la base lleva una fila por dueño, y duplicarla para los dos dejaría la misma
-  // partida dos veces en las búsquedas.
-  const { data: nombres } = await db
-    .from("players")
-    .select("id, nombre")
-    .in("id", [fila.blancas_id, fila.negras_id]);
-  const nombre = new Map((nombres ?? []).map((n) => [n.id, n.nombre as string]));
-
   const { data: ronda } = await db
     .from("club_rounds")
-    .select("numero, tournament_id, club_tournaments(nombre)")
+    .select("tournament_id")
     .eq("id", par.round_id)
     .maybeSingle();
-  const nombreTorneo =
-    (ronda?.club_tournaments as unknown as { nombre: string } | null)?.nombre ??
-    "Torneo del club";
-  const hoy = new Date().toISOString().slice(0, 10);
-
-  // EL RESULTADO SE PASA A MANO. `fila` es la partida tal como estaba ANTES de
-  // cerrarla, así que su `resultado` todavía es null y el PGN salía con `[Result
-  // "*"]` y terminado en asterisco — una partida ganada guardada como inacabada.
-  // Pasó de verdad con la primera partida de prueba.
-  const estadoFinal: Estado = {
-    ...aEstado(fila),
-    resultado: resultado as Estado["resultado"],
-  };
-
-  const pgn = aPgn(estadoFinal, {
-    blancas: nombre.get(fila.blancas_id) ?? "Socio",
-    negras: nombre.get(fila.negras_id) ?? "Socio",
-    fecha: hoy,
-    evento: nombreTorneo,
-  });
-
-  const { data: guardada, error: errorPgn } = await db
-    .from("games")
-    .insert({
-      player_id: fila.blancas_id,
-      fecha: hoy,
-      ronda: ronda?.numero ?? null,
-      rival_nombre: nombre.get(fila.negras_id) ?? "Socio",
-      rival_id: fila.negras_id,
-      color: "blancas",
-      resultado: desdeBlancas,
-      torneo_texto: nombreTorneo,
-      pgn,
-    })
-    .select("id")
-    .single();
-
-  // EL RESULTADO YA ESTÁ APUNTADO (arriba) AUNQUE EL PGN FALLE: la clasificación del
-  // torneo no puede quedarse esperando a que el repositorio funcione. Pero el fallo se
-  // TRAZA — antes se tragaba en silencio ("Importante — Silencios" de la auditoría del
-  // 2026-08-10) y "el torneo tiene resultado pero no partida" era indistinguible de un
-  // torneo al que nadie subió nada.
-  if (errorPgn || !guardada) {
-    console.error(
-      "[torneo] el resultado quedó apuntado pero el PGN no entró en el repositorio",
-      fila.club_pairing_id,
-      errorPgn?.message ?? "insert sin fila devuelta"
-    );
-  } else {
-    await db.from("club_pairings").update({ game_id: guardada.id }).eq("id", par.id);
-  }
 
   // A quien esté MIRANDO la pantalla del torneo, en vivo: el revalidate de abajo
   // solo refresca la siguiente navegación, no al que ya la tiene delante.
@@ -206,6 +152,106 @@ export async function cerrarEnElTorneo(
 
   revalidatePath("/club/jugar/torneos");
   revalidatePath("/club/jugar/torneos/ranking");
+}
+
+/**
+ * Guarda en el repositorio de partidas una partida en vivo ya terminada, a nombre de
+ * `duenoId` (uno de los dos jugadores: quien pulsa el botón), y la enlaza:
+ * `live_games.game_id` y, si es de torneo y el emparejamiento no tiene partida,
+ * `club_pairings.game_id` (el "Ver jugadas" del torneo).
+ *
+ * UNA SOLA VEZ AUNQUE PULSEN LOS DOS A LA VEZ: el enlace se reclama con una escritura
+ * condicionada (`game_id is null`); quien pierde borra la fila que acababa de crear y
+ * devuelve la del otro. Una fila por partida, como siempre (dos dejarían la misma
+ * partida dos veces en las búsquedas).
+ *
+ * NO COMPRUEBA PERMISOS (ver cabecera): quien llama ya ha mirado que `duenoId` juega
+ * esta partida y que está terminada.
+ */
+export async function guardarEnRepositorioCore(
+  db: ReturnType<typeof createAdminClient>,
+  fila: Fila,
+  duenoId: string
+): Promise<{ gameId: string } | { error: string }> {
+  if (fila.game_id) return { gameId: fila.game_id };
+  if (!fila.resultado) return { error: "La partida todavía no ha acabado." };
+
+  const rivalId = duenoId === fila.blancas_id ? fila.negras_id : fila.blancas_id;
+  const color = duenoId === fila.blancas_id ? "blancas" : "negras";
+  // `games.resultado` se guarda desde quien la sube (1 = ganó él), como al subirla a mano.
+  const resultadoMio =
+    fila.resultado === "1/2-1/2"
+      ? "0.5"
+      : (fila.resultado === "1-0") === (color === "blancas")
+        ? "1"
+        : "0";
+
+  const { data: nombres } = await db
+    .from("players")
+    .select("id, nombre")
+    .in("id", [fila.blancas_id, fila.negras_id]);
+  const nombre = new Map((nombres ?? []).map((n) => [n.id, n.nombre as string]));
+
+  let evento = "Partida amistosa";
+  let numeroRonda: number | null = null;
+  if (fila.club_pairing_id) {
+    const { data: par } = await db
+      .from("club_pairings")
+      .select("club_rounds(numero, club_tournaments(nombre))")
+      .eq("id", fila.club_pairing_id)
+      .maybeSingle();
+    const ronda = par?.club_rounds as unknown as
+      | { numero: number; club_tournaments: { nombre: string } | null }
+      | null;
+    evento = ronda?.club_tournaments?.nombre ?? "Torneo del club";
+    numeroRonda = ronda?.numero ?? null;
+  }
+
+  const fecha = (fila.ultima_jugada_en ?? new Date().toISOString()).slice(0, 10);
+  const pgn = aPgn(aEstado(fila), {
+    blancas: nombre.get(fila.blancas_id) ?? "Socio",
+    negras: nombre.get(fila.negras_id) ?? "Socio",
+    fecha,
+    evento,
+  });
+
+  const { data: guardada, error } = await db
+    .from("games")
+    .insert({
+      player_id: duenoId,
+      fecha,
+      ronda: numeroRonda,
+      rival_nombre: nombre.get(rivalId) ?? "Socio",
+      rival_id: rivalId,
+      color,
+      resultado: resultadoMio,
+      torneo_texto: evento,
+      pgn,
+    })
+    .select("id")
+    .single();
+  if (error || !guardada) {
+    console.error("[partidas] no se pudo guardar en el repositorio", fila.id, error?.message);
+    return { error: "No se ha podido guardar la partida. Prueba otra vez." };
+  }
+
+  const enlazada = await guardarYAvisar(db, fila.id, { game_id: guardada.id }, { soloSinPartida: true });
+  if (!enlazada) {
+    // La ha guardado el otro justo ahora: fuera la nuestra, vale la suya.
+    await db.from("games").delete().eq("id", guardada.id);
+    const { data: ahora } = await db.from("live_games").select("game_id").eq("id", fila.id).maybeSingle();
+    return ahora?.game_id ? { gameId: ahora.game_id as string } : { error: "No se ha podido guardar la partida. Prueba otra vez." };
+  }
+
+  if (fila.club_pairing_id) {
+    await db
+      .from("club_pairings")
+      .update({ game_id: guardada.id })
+      .eq("id", fila.club_pairing_id)
+      .is("game_id", null);
+  }
+  revalidatePath("/club/partidas");
+  return { gameId: guardada.id };
 }
 
 /**
@@ -248,9 +294,12 @@ export async function guardarYAvisar(
   db: ReturnType<typeof createAdminClient>,
   partidaId: string,
   cambio: Record<string, unknown>,
-  opciones: { soloSiSigueIgual?: { ultimaJugadaEn: string } } = {}
+  opciones: { soloSiSigueIgual?: { ultimaJugadaEn: string }; soloSinPartida?: boolean } = {}
 ): Promise<Record<string, unknown> | null> {
   let cambiar = db.from("live_games").update(cambio).eq("id", partidaId);
+  // `soloSinPartida`: solo si nadie la ha guardado aún en el repositorio (ver
+  // `guardarEnRepositorioCore`).
+  if (opciones.soloSinPartida) cambiar = cambiar.is("game_id", null);
   // `soloSiSigueIgual`: el cambio solo entra si la partida está EXACTAMENTE como se
   // leyó —sin resultado y con la misma última jugada—. Lo usa el cierre automático
   // (`abandonadas.ts`), que escribe sin que nadie lo pida a partir de una fila leída

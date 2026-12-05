@@ -24,6 +24,7 @@ export type TipoAviso =
   | "coche_sin_plaza"
   | "coche_jornada"
   | "reto_aceptado"
+  | "partida_pedida"
   | "alta_socio"
   | "vinculacion"
   | "fichas_nuevas"
@@ -65,6 +66,9 @@ export const GRUPO_DE: Record<TipoAviso, GrupoAviso> = {
   // (decisión de la spec): es de la jornada que juegas, no de un torneo.
   coche_jornada: "interclubs",
   reto_aceptado: "partidas",
+  // "Fulano quiere jugar ya vuestra partida del torneo" (0059): la pide el rival de un
+  // torneo del club, no un reto amistoso. En `torneos`, como ronda_hora.
+  partida_pedida: "torneos",
   alta_socio: "gestion",
   vinculacion: "gestion",
   fichas_nuevas: "gestion",

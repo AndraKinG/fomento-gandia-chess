@@ -74,6 +74,29 @@ export default async function TorneoInternoPage({
 
   const nombreDe = (ficha: string) => nombrePorFicha.get(ficha) ?? "Socio";
 
+  // PETICIONES DE JUGAR EN LA APP (0059) de mis partidas sin resultado: quién la ha pedido.
+  // La RLS de `challenges` solo deja ver las propias, que son justo estas.
+  const misPares = torneo.rondas.flatMap((r) =>
+    r.emparejamientos.flatMap((e, i) =>
+      e.resultado === null && (e.blancas === sesion?.playerId || e.negras === sesion?.playerId) && r.pares[i]
+        ? [r.pares[i].id]
+        : []
+    )
+  );
+  const { data: peticiones } = misPares.length
+    ? await supabase
+        .from("challenges")
+        .select("club_pairing_id, reta_id")
+        .in("club_pairing_id", misPares)
+        .eq("estado", "pendiente")
+    : { data: [] as { club_pairing_id: string; reta_id: string }[] };
+  const peticionPorPar = new Map(
+    (peticiones ?? []).map((c) => [
+      c.club_pairing_id as string,
+      c.reta_id === sesion?.playerId ? ("mia" as const) : ("suya" as const),
+    ])
+  );
+
   // APUNTARSE UNO MISMO: las MISMAS reglas que usa la acción `apuntarme` para negar. Su
   // ficha está activa si sale en la lista de activos de arriba (la consulta ya filtra).
   const miFicha = sesion?.playerId ?? null;
@@ -125,6 +148,7 @@ export default async function TorneoInternoPage({
         // Un jugador de la junta en SU mesa juega como uno más (decisión del
         // propietario): sus botones de junta quedan detrás de "Corregir como junta".
         esJuntaYMia: esJunta && esMia,
+        peticion: par ? (peticionPorPar.get(par.id) ?? null) : null,
       };
     }),
   }));

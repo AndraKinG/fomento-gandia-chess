@@ -42,6 +42,11 @@ export type ParVista = {
   firmaTexto: string | null;
   /** Quien mira es de la junta y juega esta partida: en su mesa juega como uno más. */
   esJuntaYMia: boolean;
+  /**
+   * Petición de jugarla en la app (0059), vista desde quien mira: "mia" si la ha pedido
+   * él y espera, "suya" si la ha pedido el rival y le toca aceptar, null si no hay.
+   */
+  peticion: "mia" | "suya" | null;
 };
 
 export type RondaVista = {
@@ -565,22 +570,27 @@ export function GestionTorneo({
                   {/* Con una propuesta pendiente NO: el resultado ya está dicho y falta
                       confirmarlo, y jugarla otra vez daría dos fuentes del mismo
                       resultado (el servidor también lo niega). */}
-                  {p.esMia && p.resultado === null && p.propuesto === null && estado !== "terminado" && (
-                    <button
-                      type="button"
-                      disabled={pendiente}
-                      onClick={() =>
-                        ejecutar(async () => {
-                          const r = await jugarEmparejamiento(p.id);
-                          if (r.id) router.push(`/club/jugar/${r.id}`);
-                          return r;
-                        })
-                      }
-                      className="text-xs font-semibold text-acento-texto underline disabled:opacity-50"
-                    >
-                      Jugar aquí
-                    </button>
-                  )}
+                  {/* PEDIR Y ACEPTAR (0059): "Jugar aquí" pide jugar al rival; si el rival
+                      ya lo ha pedido, el mismo botón acepta y entráis los dos. */}
+                  {p.esMia && p.resultado === null && p.propuesto === null && estado !== "terminado" &&
+                    (p.peticion === "mia" ? (
+                      <span className="text-xs text-tinta-suave">Esperando a tu rival…</span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={pendiente}
+                        onClick={() =>
+                          ejecutar(async () => {
+                            const r = await jugarEmparejamiento(p.id);
+                            if (r.id) router.push(`/club/jugar/${r.id}`);
+                            return r;
+                          })
+                        }
+                        className="text-xs font-semibold text-acento-texto underline disabled:opacity-50"
+                      >
+                        {p.peticion === "suya" ? "Aceptar y jugar" : "Jugar aquí"}
+                      </button>
+                    ))}
                   {p.esMia && p.resultado !== null && (
                     <Link
                       href={

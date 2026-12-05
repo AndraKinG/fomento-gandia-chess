@@ -25,7 +25,7 @@ export default async function PartidaEnVivoPage({
   const { data: fila } = await supabase
     .from("live_games")
     .select(
-      "id, blancas_id, negras_id, jugadas, turno, blancas_ms, negras_ms, base_ms, incremento_ms, ultima_jugada_en, resultado, motivo, tablas_ofrecidas_por, vuelta_pedida_por, origen"
+      "id, blancas_id, negras_id, jugadas, turno, blancas_ms, negras_ms, base_ms, incremento_ms, ultima_jugada_en, resultado, motivo, tablas_ofrecidas_por, vuelta_pedida_por, origen, game_id, club_pairings(club_rounds(tournament_id))"
     )
     .eq("id", id)
     .maybeSingle();
@@ -71,7 +71,15 @@ export default async function PartidaEnVivoPage({
     motivo: fila.motivo,
     tablasOfrecidasPor: fila.tablas_ofrecidas_por,
     vueltaPedidaPor: fila.vuelta_pedida_por,
+    gameId: (fila.game_id as string | null) ?? null,
   };
+
+  // VOLVER, AL SITIO DE DONDE SE VIENE: una partida de torneo vuelve a su torneo
+  // (pedido del propietario, 2026-12-05); antes iba siempre a Jugar.
+  const torneoId =
+    (fila.club_pairings as unknown as { club_rounds: { tournament_id: string } | null } | null)
+      ?.club_rounds?.tournament_id ?? null;
+  const volverA = torneoId ? `/club/jugar/torneos/${torneoId}` : "/club/jugar";
 
   const mensajes: Mensaje[] = (chat ?? []).map((m) => ({
     id: m.id,
@@ -89,7 +97,7 @@ export default async function PartidaEnVivoPage({
       <Cabecera
         titulo={`${partida.blancasNombre} — ${partida.negrasNombre}`}
         subtitulo={`${minutos}+${incremento}${fila.origen === "torneo" ? " · torneo del club" : ""}`}
-        volverA="/club/jugar"
+        volverA={volverA}
         medida="panel"
       />
       <Contenedor medida="panel">

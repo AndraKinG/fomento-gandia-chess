@@ -59,7 +59,7 @@ const PANTALLAS_QUE_LISTAN_AVISOS = [
 ];
 
 type Aviso =
-  | { tipo: "reto"; id: string; de: string; cadencia: string; color: string }
+  | { tipo: "reto"; id: string; de: string; cadencia: string; color: string; deTorneo: boolean }
   | { tipo: "info"; id: string; texto: string };
 
 /** Lo que pidió quien reta, dicho para quien lo recibe. */
@@ -137,7 +137,7 @@ export function Avisos({ yo, perfilId }: { yo: string; perfilId: string }) {
       const [{ data: paraMi }, { count: sinLeer }] = await Promise.all([
         supabase
           .from("challenges")
-          .select("id, base_min, incremento_s, color, reta_id, players:reta_id(nombre, apodo)")
+          .select("id, base_min, incremento_s, color, reta_id, club_pairing_id, players:reta_id(nombre, apodo)")
           .eq("retado_id", yo)
           .eq("estado", "pendiente"),
         // `notifications.profile_id` es el id de la CUENTA, no el de la ficha:
@@ -197,6 +197,7 @@ export function Avisos({ yo, perfilId }: { yo: string; perfilId: string }) {
                   de,
                   cadencia: `${r.base_min}+${r.incremento_s}`,
                   color: r.color as string,
+                  deTorneo: r.club_pairing_id !== null,
                 },
               ]
         );
@@ -357,10 +358,17 @@ export function Avisos({ yo, perfilId }: { yo: string; perfilId: string }) {
             <p className="text-sm text-tinta">{a.texto}</p>
           ) : (
             <>
+              {/* Una PETICIÓN DE TORNEO (0059) no es un reto: la partida ya existe y el
+                  color y el ritmo los puso el torneo. */}
               <p className="text-sm text-tinta">
-                <b className="font-semibold">{a.de}</b> te reta a {a.cadencia}.
+                <b className="font-semibold">{a.de}</b>{" "}
+                {a.deTorneo
+                  ? `quiere jugar ya vuestra partida del torneo (${a.cadencia}).`
+                  : `te reta a ${a.cadencia}.`}
               </p>
-              <p className="text-xs text-tinta-suave">{textoColor(a.color)}</p>
+              <p className="text-xs text-tinta-suave">
+                {a.deTorneo ? `Lleva ${a.color}, como en el emparejamiento.` : textoColor(a.color)}
+              </p>
               <div className="mt-2 flex gap-2">
                 <button
                   type="button"

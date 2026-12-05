@@ -40,6 +40,8 @@ export type RetoVista = {
   baseMin: number;
   incrementoS: number;
   color: string;
+  /** Petición de jugar una partida de torneo (0059), no un reto amistoso. */
+  deTorneo: boolean;
 };
 
 export function Retos({
@@ -123,10 +125,13 @@ export function Retos({
       {recibidos.map((r) => (
         <Tarjeta key={r.id} destacada compacta>
           <p className="text-sm text-tinta">
-            <span className="font-semibold">{r.retaNombre}</span> te reta a{" "}
-            {r.baseMin}+{r.incrementoS}.
+            <span className="font-semibold">{r.retaNombre}</span>{" "}
+            {r.deTorneo ? "quiere jugar ya vuestra partida del torneo" : "te reta a"}{" "}
+            {r.deTorneo ? `(${r.baseMin}+${r.incrementoS})` : `${r.baseMin}+${r.incrementoS}`}.
           </p>
-          <p className="text-xs text-tinta-suave">{colorPedido(r.color, false)}</p>
+          <p className="text-xs text-tinta-suave">
+            {r.deTorneo ? `Lleva ${r.color}, como en el emparejamiento.` : colorPedido(r.color, false)}
+          </p>
           <div className="mt-2 flex gap-2">
             <Boton
               variante="solido"
@@ -153,7 +158,7 @@ export function Retos({
           <div className="flex items-center justify-between gap-2">
             <p className="min-w-0 truncate text-sm text-tinta-suave">
               Esperando a {r.retadoNombre} · {r.baseMin}+{r.incrementoS} ·{" "}
-              {colorPedido(r.color, true)}
+              {r.deTorneo ? "partida del torneo" : colorPedido(r.color, true)}
             </p>
             <button
               type="button"

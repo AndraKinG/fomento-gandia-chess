@@ -19,6 +19,7 @@ import {
   aFila,
   apuntarEnElChat,
   cerrarEnElTorneo,
+  guardarEnRepositorioCore,
   guardarYAvisar,
   nombreDe,
   type Fila,
@@ -37,7 +38,8 @@ import {
  * acepta la hora del cliente no es un reloj.
  */
 
-type Respuesta = { error?: string; id?: string };
+/** `aviso`: se ha hecho, pero hay algo que contar (p. ej. "le has pedido jugar"). */
+type Respuesta = { error?: string; id?: string; aviso?: string };
 
 /**
  * Refresca las pantallas de servidor.
@@ -161,12 +163,22 @@ export async function aceptarReto(retoId: string): Promise<Respuesta> {
   const db = createAdminClient();
   const { data: reto } = await db
     .from("challenges")
-    .select("id, reta_id, retado_id, base_min, incremento_s, color, estado")
+    .select("id, reta_id, retado_id, base_min, incremento_s, color, estado, club_pairing_id")
     .eq("id", retoId)
     .maybeSingle();
   if (!reto) return { error: "Ese reto ya no existe." };
   if (reto.retado_id !== sesion.playerId) return { error: "Ese reto no es para ti." };
   if (reto.estado !== "pendiente") return { error: "Ese reto ya está resuelto." };
+
+  // UNA PETICIÓN DE TORNEO (0059) no reparte colores ni ritmo: los pone el torneo.
+  if (reto.club_pairing_id) {
+    return aceptarPeticionDeTorneo(db, {
+      id: reto.id,
+      retaId: reto.reta_id,
+      retadoId: reto.retado_id,
+      pairingId: reto.club_pairing_id,
+    });
+  }
 
   // El último encuentro AMISTOSO entre estos dos, que es lo que decide la
   // alternancia. Las de torneo no cuentan: allí el color lo reparte el
@@ -583,38 +595,32 @@ export async function reclamarPorTiempo(partidaId: string): Promise<Respuesta> {
 }
 
 /**
- * Abre (o recupera) la partida en vivo de un emparejamiento de torneo.
+ * "Jugar aquí" en una partida de un torneo del club: PIDE jugar, no abre la mesa a uno
+ * solo (pedido del propietario, 2026-12-05). Antes quien pulsaba entraba a una mesa con
+ * el rival sin saberlo, mirando a un tablero vacío. Ahora:
+ * - si la mesa ya está abierta, se entra;
+ * - si el rival ya lo ha pedido, pulsar es ACEPTAR: se abre y entran los dos;
+ * - si lo he pedido yo, se espera;
+ * - si no, se manda la petición (un reto con `club_pairing_id`, 0059): al rival le llega
+ *   al momento, con push, y la acepta desde el aviso, desde Jugar o desde aquí mismo.
  *
- * LOS COLORES SE COPIAN DEL EMPAREJAMIENTO, no se sortean: los repartió el
- * emparejador con el criterio oficial al generar la ronda, y volver a tirarlos aquí
- * rompería el equilibrio de colores de todo el torneo.
- *
- * LA CADENCIA ES DEL TORNEO y no de quien abre la mesa: si la eligiera cada uno,
- * dos mesas de la misma ronda se jugarían a ritmos distintos, y eso no es un torneo.
+ * LOS COLORES SON LOS DEL EMPAREJAMIENTO (los repartió el emparejador con el criterio
+ * oficial; volver a tirarlos rompería el equilibrio del torneo) y LA CADENCIA LA DEL
+ * TORNEO (dos mesas de la misma ronda no se juegan a ritmos distintos). En la petición
+ * van los dos datos solo para enseñarlos: al aceptar se vuelven a leer del torneo.
  */
 export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta> {
   const sesion = await sesionVerificada();
   if (!sesion?.playerId) return { error: "No autorizado" };
+  const yo = sesion.playerId;
 
   const db = createAdminClient();
-  const { data: par } = await db
-    .from("club_pairings")
-    .select("id, blancas_id, negras_id, resultado, resultado_propuesto, round_id")
-    .eq("id", pairingId)
-    .maybeSingle();
-  if (!par) return { error: "Ese emparejamiento no existe." };
-  if (![par.blancas_id, par.negras_id].includes(sesion.playerId)) {
-    return { error: "Esa partida no es tuya." };
-  }
-  if (par.resultado !== null) return { error: "Esa partida ya tiene resultado." };
-  // Con un resultado apuntado a la espera de respuesta no se abre mesa: si se jugara,
-  // al cerrar el torneo pisaría lo que el rival aún tiene que confirmar o rechazar.
-  if (par.resultado_propuesto !== null) {
-    return { error: "Ya hay un resultado apuntado: confírmalo o recházalo." };
-  }
+  const comprobado = await emparejamientoAbierto(db, pairingId, yo);
+  if ("error" in comprobado) return comprobado;
+  const { par } = comprobado;
+  const rival = par.blancas_id === yo ? par.negras_id : par.blancas_id;
 
-  // Si ya está abierta, se entra a la que hay. El índice único de la 0023 lo
-  // garantiza también en la base, por si llegan dos toques a la vez.
+  // Si ya está abierta, se entra a la que hay.
   const { data: existente } = await db
     .from("live_games")
     .select("id")
@@ -622,43 +628,227 @@ export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta>
     .maybeSingle();
   if (existente) return { id: existente.id };
 
+  const { data: pendiente } = await db
+    .from("challenges")
+    .select("id, reta_id, retado_id")
+    .eq("club_pairing_id", pairingId)
+    .eq("estado", "pendiente")
+    .maybeSingle();
+  if (pendiente?.retado_id === yo) {
+    return aceptarPeticionDeTorneo(db, {
+      id: pendiente.id,
+      retaId: pendiente.reta_id,
+      retadoId: pendiente.retado_id,
+      pairingId,
+    });
+  }
+  if (pendiente) return { aviso: "Ya se lo has pedido. Cuando acepte, entraréis los dos." };
+
+  // Un rival sin cuenta no puede aceptar nada: la partida se juega en el tablero y el
+  // resultado se apunta en "Tu mesa".
+  const { data: rivalTieneCuenta } = await db
+    .from("profiles")
+    .select("id")
+    .eq("player_id", rival)
+    .maybeSingle();
+  if (!rivalTieneCuenta) {
+    return {
+      error: "Tu rival todavía no tiene cuenta en la app: jugad en el tablero y apuntad el resultado en «Tu mesa».",
+    };
+  }
+
+  const cadencia = await cadenciaDelTorneo(db, par.round_id);
+  const { data: peticion, error } = await db
+    .from("challenges")
+    .insert({
+      reta_id: yo,
+      retado_id: rival,
+      base_min: cadencia.baseMin,
+      incremento_s: cadencia.incrementoS,
+      // El color que llevará quien pide, según el emparejamiento: así la tarjeta del
+      // rival dice "Quiere llevar blancas" y es verdad.
+      color: par.blancas_id === yo ? "blancas" : "negras",
+      club_pairing_id: pairingId,
+    })
+    .select("id")
+    .single();
+  if (error || !peticion) {
+    // 23505: el índice de la 0059 (una petición pendiente por emparejamiento). El rival
+    // ha pedido a la vez: se vuelve a mirar y, si es suya, se acepta.
+    if (error?.code === "23505") return jugarEmparejamiento(pairingId);
+    return { error: "No se ha podido mandar la petición." };
+  }
+
+  await difundirAviso(rival, { que: "nuevo" });
+  try {
+    const [{ data: perfil }, miNombre] = await Promise.all([
+      db.from("profiles").select("id").eq("player_id", rival).maybeSingle(),
+      nombreDe(db, yo),
+    ]);
+    if (perfil?.id) {
+      await avisar([perfil.id], {
+        tipo: "partida_pedida",
+        titulo: "Quieren jugar vuestra partida",
+        cuerpo: `${miNombre} quiere jugar ya vuestra partida del torneo. Acepta para entrar los dos.`,
+        url: "/club/jugar",
+      });
+    }
+  } catch {
+    // La petición está hecha y le llega por la pantalla: el push es un extra.
+  }
+  revalidatePath("/club/jugar");
+  return { aviso: "Le has pedido jugar. Cuando acepte, entraréis los dos." };
+}
+
+type Admin = ReturnType<typeof createAdminClient>;
+type ParAbierto = { id: string; blancas_id: string; negras_id: string; round_id: string };
+
+/** El emparejamiento, si es de `yo` y se puede jugar todavía. */
+async function emparejamientoAbierto(
+  db: Admin,
+  pairingId: string,
+  yo: string
+): Promise<{ par: ParAbierto } | { error: string }> {
+  const { data: par } = await db
+    .from("club_pairings")
+    .select("id, blancas_id, negras_id, resultado, resultado_propuesto, round_id, club_rounds(club_tournaments(estado, organizado_en))")
+    .eq("id", pairingId)
+    .maybeSingle();
+  if (!par) return { error: "Ese emparejamiento no existe." };
+  if (![par.blancas_id, par.negras_id].includes(yo)) return { error: "Esa partida no es tuya." };
+  const torneo = (par.club_rounds as unknown as { club_tournaments: { estado: string; organizado_en: string } | null } | null)
+    ?.club_tournaments;
+  if (torneo?.estado === "terminado") return { error: "El torneo ya ha terminado." };
+  if (torneo?.organizado_en === "chesspairings") return { error: "Este torneo se lleva en ChessPairings." };
+  if (par.resultado !== null) return { error: "Esa partida ya tiene resultado." };
+  // Con un resultado apuntado a la espera de respuesta no se abre mesa: si se jugara,
+  // al cerrar el torneo pisaría lo que el rival aún tiene que confirmar o rechazar.
+  if (par.resultado_propuesto !== null) {
+    return { error: "Ya hay un resultado apuntado: confírmalo o recházalo." };
+  }
+  return { par: par as ParAbierto };
+}
+
+async function cadenciaDelTorneo(db: Admin, roundId: string) {
   const { data: ronda } = await db
     .from("club_rounds")
     .select("club_tournaments(base_min, incremento_s)")
-    .eq("id", par.round_id)
+    .eq("id", roundId)
     .maybeSingle();
   const torneo = ronda?.club_tournaments as unknown as
     | { base_min: number; incremento_s: number }
     | null;
-  const cadencia = {
-    baseMs: (torneo?.base_min ?? 10) * 60_000,
-    incrementoMs: (torneo?.incremento_s ?? 5) * 1000,
-  };
-  const reloj = relojInicial(cadencia);
+  return { baseMin: torneo?.base_min ?? 10, incrementoS: torneo?.incremento_s ?? 5 };
+}
 
-  const { data: creada, error } = await db
+/**
+ * Acepta una petición de partida de torneo: abre la mesa con los colores del
+ * emparejamiento y el ritmo del torneo, cierra la petición y mete a quien pidió.
+ * Quien llama ya ha comprobado que `retadoId` es quien acepta.
+ */
+async function aceptarPeticionDeTorneo(
+  db: Admin,
+  peticion: { id: string; retaId: string; retadoId: string; pairingId: string }
+): Promise<Respuesta> {
+  const comprobado = await emparejamientoAbierto(db, peticion.pairingId, peticion.retadoId);
+  if ("error" in comprobado) {
+    await db.from("challenges").update({ estado: "cancelado" }).eq("id", peticion.id).eq("estado", "pendiente");
+    await difundirAviso(peticion.retaId, { que: "cancelado" });
+    revalidatePath("/club/jugar");
+    return comprobado;
+  }
+  const { par } = comprobado;
+  // La petición es de ESTE emparejamiento y de sus dos jugadores (no de otros).
+  if (![par.blancas_id, par.negras_id].includes(peticion.retaId)) {
+    return { error: "Esa petición no es de esta partida." };
+  }
+
+  // Se reclama la petición antes de abrir la mesa: dos "Aceptar" a la vez abren una.
+  const { data: reclamada } = await db
+    .from("challenges")
+    .update({ estado: "aceptado" })
+    .eq("id", peticion.id)
+    .eq("estado", "pendiente")
+    .select("id");
+  if ((reclamada ?? []).length === 0) {
+    const { data: abierta } = await db
+      .from("live_games")
+      .select("id")
+      .eq("club_pairing_id", par.id)
+      .maybeSingle();
+    return abierta ? { id: abierta.id } : { error: "Esa petición ya está resuelta." };
+  }
+
+  const cadencia = await cadenciaDelTorneo(db, par.round_id);
+  const ms = { baseMs: cadencia.baseMin * 60_000, incrementoMs: cadencia.incrementoS * 1000 };
+  const reloj = relojInicial(ms);
+  let partidaId: string | null = null;
+  const { data: creada } = await db
     .from("live_games")
     .insert({
       blancas_id: par.blancas_id,
       negras_id: par.negras_id,
       origen: "torneo",
-      club_pairing_id: pairingId,
-      base_ms: cadencia.baseMs,
-      incremento_ms: cadencia.incrementoMs,
+      club_pairing_id: par.id,
+      base_ms: ms.baseMs,
+      incremento_ms: ms.incrementoMs,
       blancas_ms: reloj.blancasMs,
       negras_ms: reloj.negrasMs,
     })
     .select("id")
     .single();
-  if (error || !creada) {
-    // Choque con el índice único: alguien la acaba de abrir. Se entra a la suya.
+  partidaId = creada?.id ?? null;
+  if (!partidaId) {
+    // Choque con el índice único de la 0023: ya estaba abierta. Se entra a esa.
     const { data: yaEsta } = await db
       .from("live_games")
       .select("id")
-      .eq("club_pairing_id", pairingId)
+      .eq("club_pairing_id", par.id)
       .maybeSingle();
-    if (yaEsta) return { id: yaEsta.id };
+    partidaId = yaEsta?.id ?? null;
+  }
+  if (!partidaId) {
+    await db.from("challenges").update({ estado: "pendiente" }).eq("id", peticion.id);
     return { error: "No se ha podido abrir la partida." };
   }
-  return { id: creada.id };
+
+  await db.from("challenges").update({ live_game_id: partidaId }).eq("id", peticion.id);
+  // Al instante: quien pidió entra solo desde el aviso (igual que en un reto aceptado).
+  await difundirAviso(peticion.retaId, { que: "aceptado", partidaId });
+  try {
+    const [{ data: perfil }, nombre] = await Promise.all([
+      db.from("profiles").select("id").eq("player_id", peticion.retaId).maybeSingle(),
+      nombreDe(db, peticion.retadoId),
+    ]);
+    if (perfil?.id) {
+      await avisar([perfil.id], {
+        tipo: "reto_aceptado",
+        titulo: "Han aceptado jugar",
+        cuerpo: `${nombre} te espera en el tablero.`,
+        url: `/club/jugar/${partidaId}`,
+      });
+    }
+  } catch {
+    // La partida está abierta y eso es lo que importa.
+  }
+  revalidatePath("/club/jugar");
+  return { id: partidaId };
+}
+
+/**
+ * Guarda en el repositorio de partidas una partida en vivo TERMINADA, a nombre de quien
+ * pulsa (uno de los dos jugadores). Ya no se guardan solas (2026-12-05): se ofrece al
+ * acabar. Si el otro ya la guardó, devuelve esa.
+ */
+export async function guardarEnRepositorio(partidaId: string): Promise<Respuesta> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.playerId) return { error: "No autorizado" };
+  const mia = await miPartida(partidaId, sesion.playerId);
+  if (!mia) return { error: "Esa partida ya no existe." };
+  if (!mia.color) return { error: "Solo la pueden guardar quienes la han jugado." };
+  if (!mia.fila.resultado) return { error: "La partida todavía no ha acabado." };
+  const r = await guardarEnRepositorioCore(mia.db, mia.fila, sesion.playerId);
+  if ("error" in r) return { error: r.error };
+  refrescar(partidaId);
+  return { id: r.gameId };
 }

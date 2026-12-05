@@ -78,6 +78,7 @@ export function ProximaRonda({ ronda }: { ronda: ProximaRondaVista | null }) {
   const minuto = useSyncExternalStore(suscribirse, minutoActual, enElServidor);
   const [cerrada, setCerrada] = useState(() => cerradas.has(ronda?.pairingId ?? ""));
   const [pendiente, startTransition] = useTransition();
+  const [avisoPeticion, setAvisoPeticion] = useState<string | null>(null);
   const { enPartida } = useEnPartida();
   const router = useRouter();
 
@@ -98,6 +99,11 @@ export function ProximaRonda({ ronda }: { ronda: ProximaRondaVista | null }) {
           <p className="truncate text-xs text-tinta-suave">
             {textoCuentaAtras(faltan)} · contra {ronda.rival}
           </p>
+          {avisoPeticion && (
+            <p role="status" className="mt-1 text-xs text-tinta">
+              {avisoPeticion}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -107,6 +113,9 @@ export function ProximaRonda({ ronda }: { ronda: ProximaRondaVista | null }) {
               startTransition(async () => {
                 const r = await jugarEmparejamiento(ronda.pairingId);
                 if (r.id) router.push(`/club/jugar/${r.id}`);
+                // Sin mesa abierta todavía, "Ir a la partida" PIDE jugar (0059): se
+                // dice aquí que la petición ha salido.
+                else if (r.aviso) setAvisoPeticion(r.aviso);
                 // Sin `id` es que no se pudo abrir la mesa (la partida ya tiene
                 // resultado, el torneo se cerró...). No se enseña el error aquí:
                 // el enlace de al lado lleva al torneo, que lo explica en su sitio.

@@ -72,6 +72,7 @@ describe("debePush", () => {
       "coche_sin_plaza",
       "coche_jornada",
       "reto_aceptado",
+      "partida_pedida",
       "alta_socio",
       "vinculacion",
       "fichas_nuevas",
@@ -81,7 +82,7 @@ describe("debePush", () => {
       "noticia_resuelta",
       "cuenta_borrada",
     ];
-    expect(tipos.length).toBe(22);
+    expect(tipos.length).toBe(23);
     for (const tipo of tipos) {
       expect(GRUPO_DE[tipo]).toBeDefined();
     }

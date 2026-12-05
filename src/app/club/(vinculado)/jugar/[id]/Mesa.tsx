@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { Chess } from "chess.js";
 import { createClient } from "@/lib/supabase/client";
 import { clienteEnVivo } from "@/lib/supabase/vivo";
@@ -16,6 +17,7 @@ import { enReloj, paraPintar, trasJugada, type Reloj } from "@/lib/vivo/reloj";
 import {
   abandonar,
   aceptarTablas,
+  guardarEnRepositorio,
   mover,
   ofrecerTablas,
   pedirVolverJugada,
@@ -78,6 +80,8 @@ export type Partida = {
   motivo: string | null;
   tablasOfrecidasPor: string | null;
   vueltaPedidaPor: string | null;
+  /** La partida del repositorio donde la guardó alguno de los dos, si la guardó (0059). */
+  gameId: string | null;
 };
 
 export type Mensaje = {
@@ -112,6 +116,8 @@ export function Mesa({
   yo: string | null;
 }) {
   const [p, setP] = useState(inicial);
+  /** Aparte de `p`: las lecturas de repaso no traen `game_id` y no pueden borrarlo. */
+  const [gameId, setGameId] = useState(inicial.gameId);
   const [mensajes, setMensajes] = useState(mensajesIniciales);
   const [error, setError] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
@@ -217,6 +223,8 @@ export function Mesa({
    * regla acaban separándose, y esta es la que impide que la pieza rebote.
    */
   const aplicarFila = useCallback((f: Record<string, unknown>) => {
+    // Si el otro la acaba de guardar en el repositorio, que se vea aquí también.
+    if (typeof f.game_id === "string") setGameId(f.game_id);
     /**
      * QUÉ CUENTA COMO "ESTADO NUEVO": que cambie `ultima_jugada_en`.
      *
@@ -805,6 +813,12 @@ export function Mesa({
         {p.resultado && (
           <div className="rounded-2xl border border-borde-acento bg-tarjeta-suave p-4">
             <ContenidoResumen partida={p} />
+            <GuardarEnRepositorio
+              partidaId={p.id}
+              gameId={gameId}
+              puedeGuardar={miColor !== null}
+              onGuardada={setGameId}
+            />
           </div>
         )}
 
@@ -970,6 +984,65 @@ export function Mesa({
       </div>
     </div>
     </>
+  );
+}
+
+/**
+ * AL REPOSITORIO, SOLO SI SE QUIERE (decisión del propietario, 2026-12-05): antes las
+ * partidas de torneo se subían solas. Ahora cualquiera de los dos jugadores la guarda
+ * con este botón, a su nombre; si el otro ya lo hizo, sale el enlace. Quien mira sin
+ * jugar solo ve el enlace, si existe.
+ */
+function GuardarEnRepositorio({
+  partidaId,
+  gameId,
+  puedeGuardar,
+  onGuardada,
+}: {
+  partidaId: string;
+  gameId: string | null;
+  puedeGuardar: boolean;
+  onGuardada: (id: string) => void;
+}) {
+  const [pendiente, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  if (gameId) {
+    return (
+      <p className="mt-3 text-sm">
+        <Link href={`/club/partidas/${gameId}`} className="text-acento-texto underline">
+          Ver en el repositorio de partidas
+        </Link>
+      </p>
+    );
+  }
+  if (!puedeGuardar) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      <Boton
+        variante="secundario"
+        className="w-full text-sm"
+        disabled={pendiente}
+        onClick={() =>
+          startTransition(async () => {
+            setError(null);
+            try {
+              const r = await guardarEnRepositorio(partidaId);
+              if (r.error) setError(r.error);
+              else if (r.id) onGuardada(r.id);
+            } catch {
+              setError("No se ha podido guardar. Prueba otra vez.");
+            }
+          })
+        }
+      >
+        {pendiente ? "Guardando…" : "Guardar en el repositorio de partidas"}
+      </Boton>
+      <p className="text-xs text-tinta-suave">
+        No se guarda sola: si la quieres para repasarla o que la vea el club, guárdala aquí.
+      </p>
+      {error && <Banner tipo="error">{error}</Banner>}
+    </div>
   );
 }
 

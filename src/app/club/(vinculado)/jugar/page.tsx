@@ -32,7 +32,7 @@ export default async function JugarPage() {
     yo
       ? supabase
           .from("challenges")
-          .select("id, reta_id, retado_id, base_min, incremento_s, color, estado, live_game_id")
+          .select("id, reta_id, retado_id, base_min, incremento_s, color, estado, live_game_id, club_pairing_id")
           .eq("estado", "pendiente")
           .order("creado_en", { ascending: false })
       : Promise.resolve({ data: [] }),
@@ -139,6 +139,7 @@ export default async function JugarPage() {
                   baseMin: r.base_min,
                   incrementoS: r.incremento_s,
                   color: r.color,
+                  deTorneo: r.club_pairing_id !== null,
                 }))}
                 socios={retables
                   .filter((s) => s.id !== yo && registrados.has(s.id))
