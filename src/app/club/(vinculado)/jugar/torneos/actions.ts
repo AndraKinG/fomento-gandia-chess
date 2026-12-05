@@ -31,7 +31,7 @@ import {
   YA_CERRADO,
 } from "@/lib/torneos/autoinscripcion";
 import { calendarioLiguilla } from "@/lib/club/emparejar";
-import { ordenInicial } from "@/lib/club/siembra";
+import { ordenInicial, tpnsCompletos } from "@/lib/club/siembra";
 import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { difundirTorneo } from "@/lib/vivo/difundir";
 import { leerTorneo, type TorneoInterno } from "./datos";
@@ -363,6 +363,7 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
       return { error: "El torneo acaba de empezar y ya estabas emparejado: sigues inscrito. Si no vas a jugar, habla con la junta." };
     }
     if (desenlace === "incierto") return sinAclarar(tournamentId);
+    if (desenlace === "parado") return { aviso: PARADO };
     return {};
   }
 
@@ -395,17 +396,25 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
     return { error: YA_CERRADO };
   }
   if (desenlace === "incierto") return sinAclarar(tournamentId);
+  if (desenlace === "parado") return { aviso: PARADO };
   return {};
 }
+
+/**
+ * La junta estaba generando la ronda 1 y su llamada ha parado (la lista cambió, ver
+ * `generarRonda`): el torneo queda en curso sin rondas hasta que vuelva a pulsar, y
+ * entonces sale con la lista de ahora, este cambio incluido. Nada que arreglar.
+ */
+const PARADO =
+  "La junta está generando la ronda 1 ahora mismo. Tu cambio cuenta: recarga en un momento para ver la ronda.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * El torneo estaba arrancando y en ~6 s no se ha visto ni la ronda 1 ni la vuelta a
- * inscripción. Lo normal es que la junta tenga que pulsar otra vez "Generar ronda 1" (ver
- * `generarRonda`): entonces sale con la lista de ahora y no hay nada que arreglar. Pero
- * si la ronda estaba tardando, puede quedar alguien inscrito sin mesa (o al revés), así
- * que se deja en Admin → Errores para que alguien lo mire.
+ * El torneo estaba arrancando y en ~6 s no se ha podido ver cómo ha quedado: la ronda 1
+ * existe pero sin partidas, o las lecturas fallaban. Puede quedar alguien inscrito sin
+ * mesa (o al revés), así que se deja en Admin → Errores para que alguien lo mire. (Si
+ * simplemente sigue en curso sin rondas, es "parado" y no se avisa: ver `PARADO`.)
  */
 async function sinAclarar(tournamentId: string): Promise<Resultado> {
   await registrarError({
@@ -423,14 +432,18 @@ async function sinAclarar(tournamentId: string): Promise<Resultado> {
 /**
  * Tras un cambio en la lista: si el torneo sigue en inscripción, "abierto" sin más. Si
  * no, espera (hasta ~6 s) a que la ronda 1 esté escrita o el torneo vuelva a inscripción
- * y devuelve lo que diga `desenlaceTrasEmpezar`; si no se aclara, "incierto".
+ * y devuelve lo que diga `desenlaceTrasEmpezar`. Si no se aclara: "parado" si lo último
+ * visto es el torneo en curso sin ronda (la junta tiene que volver a pulsar; lo normal),
+ * "incierto" si no (ronda sin partidas o lecturas que fallan: raro, se avisa).
  */
 async function desenlaceSiHaEmpezado(
   admin: ReturnType<typeof createAdminClient>,
   tournamentId: string,
   miFicha: string
-): Promise<"abierto" | "dentro" | "fuera" | "incierto"> {
+): Promise<"abierto" | "dentro" | "fuera" | "parado" | "incierto"> {
+  let enCursoSinRonda = false;
   for (let intento = 0; intento < 12; intento++) {
+    enCursoSinRonda = false;
     if (intento > 0) await new Promise((r) => setTimeout(r, 500));
     const [torneo, ronda] = await Promise.all([
       admin.from("club_tournaments").select("estado").eq("id", tournamentId).maybeSingle(),
@@ -442,6 +455,7 @@ async function desenlaceSiHaEmpezado(
         .maybeSingle(),
     ]);
     if (torneo.error || ronda.error || !torneo.data) continue;
+    enCursoSinRonda = torneo.data.estado === "en_curso" && !ronda.data;
     let pares: { blancas: string; negras: string }[] = [];
     if (ronda.data) {
       const { data, error } = await admin
@@ -461,7 +475,7 @@ async function desenlaceSiHaEmpezado(
     );
     if (desenlace !== "esperar") return desenlace;
   }
-  return "incierto";
+  return enCursoSinRonda ? "parado" : "incierto";
 }
 
 /**
@@ -504,11 +518,12 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   const numero = torneo.rondas.length + 1;
   const fichas = torneo.inscritos.map((i) => i.ficha);
 
-  // ORDEN INICIAL (TPN). Solo se puede inscribir en 'inscripcion', así que o lo tienen
-  // todos o no lo tiene nadie (los torneos de antes de la 0058, que entran aquí con la
-  // fuerza de hoy). Si falta alguno, se recalculan TODOS.
+  // ORDEN INICIAL (TPN). Se reutilizan solo si son exactamente 1..N (`tpnsCompletos`):
+  // con alguno a null (los torneos de antes de la 0058, que entran aquí con la fuerza de
+  // hoy, o alguien que se apuntó tras un intento fallido) o con un hueco (alguien que se
+  // desapuntó tras ese intento) se recalculan TODOS.
   let siembra: { ficha: string; tpn: number; eloSiembra: number | null }[] | null = null;
-  if (torneo.inscritos.some((i) => i.tpn === null)) {
+  if (!tpnsCompletos(torneo.inscritos.map((i) => i.tpn))) {
     siembra = ordenInicial(await leerFuerzaParaSiembra(supabase, fichas));
     if (siembra.length !== fichas.length) {
       return { error: "No se ha podido leer la ficha de todos los inscritos. Prueba otra vez." };
@@ -659,16 +674,10 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     const fallo = escritos.find((r) => r.error)?.error;
     if (fallo) return fallar(fallo.message);
     // Una fila que ya no está: se ha desapuntado justo ahora. Sin su TPN no se puede
-    // seguir (emparejarlo sin estar inscrito dejaría la tabla sin él). Se borran los TPN
-    // recién puestos para que la siguiente llamada los calcule de nuevo sin huecos, y no
-    // se vuelve a inscripción por lo mismo que arriba.
-    if (escritos.some((r) => (r.data ?? []).length === 0)) {
-      await supabase
-        .from("club_tournament_players")
-        .update({ tpn: null, elo_siembra: null })
-        .eq("tournament_id", tournamentId);
-      return fallar(LISTA_CAMBIADA, true);
-    }
+    // seguir (emparejarlo sin estar inscrito dejaría la tabla sin él). No se vuelve a
+    // inscripción por lo mismo que arriba; el hueco que deja hace que la siguiente
+    // llamada recalcule todos los TPN (`tpnsCompletos`).
+    if (escritos.some((r) => (r.data ?? []).length === 0)) return fallar(LISTA_CAMBIADA, true);
   }
 
   if (colorSorteado) {

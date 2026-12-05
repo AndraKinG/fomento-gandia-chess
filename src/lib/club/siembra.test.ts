@@ -1,5 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { ordenInicial } from "./siembra";
+import { ordenInicial, tpnsCompletos } from "./siembra";
+
+describe("tpnsCompletos", () => {
+  it("vale con 1..N en cualquier orden", () => {
+    expect(tpnsCompletos([2, 1, 3])).toBe(true);
+    expect(tpnsCompletos([])).toBe(true);
+  });
+  it("no vale con alguno a null, con un hueco o con repetidos", () => {
+    expect(tpnsCompletos([1, null, 3])).toBe(false);
+    expect(tpnsCompletos([1, 3, 4, 5])).toBe(false);
+    expect(tpnsCompletos([1, 1, 2])).toBe(false);
+    expect(tpnsCompletos([0, 1, 2])).toBe(false);
+  });
+});
 
 const j = (ficha: string, nombreOficial: string, elo: number | null) => ({
   ficha,
