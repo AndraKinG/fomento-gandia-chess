@@ -212,7 +212,7 @@ export function Avisos({ yo, perfilId }: { yo: string; perfilId: string }) {
       // quien lo tenía delante solo veía esfumarse la tarjeta.
       const { data: cancelados } = await supabase
         .from("challenges")
-        .select("id, estado, players:reta_id(nombre, apodo)")
+        .select("id, estado, club_pairing_id, players:reta_id(nombre, apodo)")
         .eq("retado_id", yo)
         .eq("estado", "cancelado")
         .order("creado_en", { ascending: false })
@@ -223,7 +223,14 @@ export function Avisos({ yo, perfilId }: { yo: string; perfilId: string }) {
         if (vistos.current.has(clave)) continue;
         vistos.current.add(clave);
         const quien = nombreDeFila(r.players);
-        informar(clave, `${quien} ha retirado su reto.`);
+        // Una petición de torneo también se cancela sola (0059) si la partida recibe
+        // resultado o el torneo termina: entonces no la ha "retirado" nadie.
+        informar(
+          clave,
+          r.club_pairing_id
+            ? `La petición de ${quien} para jugar vuestra partida del torneo ya no vale.`
+            : `${quien} ha retirado su reto.`
+        );
       }
 
       const { data: mios } = await supabase
@@ -237,6 +244,9 @@ export function Avisos({ yo, perfilId }: { yo: string; perfilId: string }) {
       for (const r of mios ?? []) {
         const clave = `${r.id}-${r.estado}`;
         if (vistos.current.has(clave)) continue;
+        // Aceptado pero aún sin mesa (se escribe un instante después): se mira en el
+        // siguiente repaso, o no se entraría nunca solo.
+        if (r.estado === "aceptado" && !r.live_game_id) continue;
         vistos.current.add(clave);
         novedad = true;
         const quien = nombreDeFila(r.players);

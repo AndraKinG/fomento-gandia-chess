@@ -90,6 +90,18 @@ export default async function TorneoInternoPage({
         .in("club_pairing_id", misPares)
         .eq("estado", "pendiente")
     : { data: [] as { club_pairing_id: string; reta_id: string }[] };
+  // LAS PARTIDAS EN VIVO de mis cruces ya jugados, para enlazarlas desde la fila.
+  const misJugados = torneo.rondas.flatMap((r) =>
+    r.emparejamientos.flatMap((e, i) =>
+      e.resultado !== null && (e.blancas === sesion?.playerId || e.negras === sesion?.playerId) && r.pares[i]
+        ? [r.pares[i].id]
+        : []
+    )
+  );
+  const { data: vivas } = misJugados.length
+    ? await supabase.from("live_games").select("id, club_pairing_id").in("club_pairing_id", misJugados)
+    : { data: [] as { id: string; club_pairing_id: string }[] };
+  const vivaPorPar = new Map((vivas ?? []).map((v) => [v.club_pairing_id as string, v.id as string]));
   const peticionPorPar = new Map(
     (peticiones ?? []).map((c) => [
       c.club_pairing_id as string,
@@ -149,6 +161,7 @@ export default async function TorneoInternoPage({
         // propietario): sus botones de junta quedan detrás de "Corregir como junta".
         esJuntaYMia: esJunta && esMia,
         peticion: par ? (peticionPorPar.get(par.id) ?? null) : null,
+        liveId: par ? (vivaPorPar.get(par.id) ?? null) : null,
       };
     }),
   }));

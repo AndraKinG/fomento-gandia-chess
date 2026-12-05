@@ -126,6 +126,8 @@ export async function retar(datos: {
     .eq("reta_id", sesion.playerId)
     .eq("retado_id", datos.aQuien)
     .eq("estado", "pendiente")
+    // Solo los amistosos: una petición de partida de torneo (0059) es otra cosa.
+    .is("club_pairing_id", null)
     .maybeSingle();
   if (yaPendiente) {
     return { error: "Ya le has retado. Espera a que conteste." };
@@ -612,9 +614,11 @@ export async function reclamarPorTiempo(partidaId: string): Promise<Respuesta> {
 export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta> {
   const sesion = await sesionVerificada();
   if (!sesion?.playerId) return { error: "No autorizado" };
-  const yo = sesion.playerId;
+  return pedirOEntrar(createAdminClient(), pairingId, sesion.playerId, 0);
+}
 
-  const db = createAdminClient();
+/** El cuerpo de `jugarEmparejamiento`. `intento` corta el reintento tras un choque. */
+async function pedirOEntrar(db: Admin, pairingId: string, yo: string, intento: number): Promise<Respuesta> {
   const comprobado = await emparejamientoAbierto(db, pairingId, yo);
   if ("error" in comprobado) return comprobado;
   const { par } = comprobado;
@@ -628,12 +632,13 @@ export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta>
     .maybeSingle();
   if (existente) return { id: existente.id };
 
-  const { data: pendiente } = await db
+  const { data: pendiente, error: errorPendiente } = await db
     .from("challenges")
     .select("id, reta_id, retado_id")
     .eq("club_pairing_id", pairingId)
     .eq("estado", "pendiente")
     .maybeSingle();
+  if (errorPendiente) return { error: "No se ha podido mirar si ya hay una petición. Prueba otra vez." };
   if (pendiente?.retado_id === yo) {
     return aceptarPeticionDeTorneo(db, {
       id: pendiente.id,
@@ -675,7 +680,7 @@ export async function jugarEmparejamiento(pairingId: string): Promise<Respuesta>
   if (error || !peticion) {
     // 23505: el índice de la 0059 (una petición pendiente por emparejamiento). El rival
     // ha pedido a la vez: se vuelve a mirar y, si es suya, se acepta.
-    if (error?.code === "23505") return jugarEmparejamiento(pairingId);
+    if (error?.code === "23505" && intento === 0) return pedirOEntrar(db, pairingId, yo, 1);
     return { error: "No se ha podido mandar la petición." };
   }
 
@@ -808,7 +813,14 @@ async function aceptarPeticionDeTorneo(
     partidaId = yaEsta?.id ?? null;
   }
   if (!partidaId) {
-    await db.from("challenges").update({ estado: "pendiente" }).eq("id", peticion.id);
+    // Se devuelve a pendiente para poder aceptarla otra vez. Si entretanto hay otra
+    // pendiente del mismo emparejamiento, el índice lo impide y basta con pedir de nuevo.
+    await db
+      .from("challenges")
+      .update({ estado: "pendiente" })
+      .eq("id", peticion.id)
+      .eq("estado", "aceptado")
+      .is("live_game_id", null);
     return { error: "No se ha podido abrir la partida." };
   }
 

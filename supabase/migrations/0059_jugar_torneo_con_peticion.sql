@@ -18,11 +18,22 @@
 --    columna dice que ya está guardada (y dónde), para que no se guarde dos veces. Sin
 --    política nueva: `live_games` sigue sin ninguna de escritura (solo el servidor).
 --
+-- 4. Trigger `cancelar_peticiones_resueltas`: una petición de jugar caduca sola cuando
+--    su partida ya no se puede jugar en la app —el emparejamiento recibe resultado o
+--    propuesta de resultado, o el torneo termina—. Sin esto se quedaba en la lista del
+--    rival (y en su número rojo) hasta que alguien pulsara algo. `security definer`
+--    porque lo dispara quien escribe el resultado (la junta, o la clave de servicio) y la
+--    RLS de `challenges` solo le deja tocar sus propios retos.
+--
 -- CÓMO DESHACERLO (DESTRUCTIVO: se pierde qué peticiones eran de torneo y qué partidas en
 -- vivo están guardadas; las partidas del repositorio NO se borran):
 --   drop index if exists public.challenges_una_peticion_por_emparejamiento;
 --   alter table public.challenges drop column if exists club_pairing_id;
 --   alter table public.live_games drop column if exists game_id;
+--   drop trigger if exists cancelar_peticiones_resueltas on public.club_pairings;
+--   drop trigger if exists cancelar_peticiones_torneo_terminado on public.club_tournaments;
+--   drop function if exists public.cancelar_peticiones_de_emparejamiento();
+--   drop function if exists public.cancelar_peticiones_de_torneo();
 --   -- y volver a crear la política "retos: retar yo" como en la 0022.
 
 -- ---------------------------------------------------------------------------
@@ -57,6 +68,59 @@ alter table public.live_games
   references public.games(id) on delete set null;
 
 -- ---------------------------------------------------------------------------
+-- 4. Las peticiones caducan solas
+-- ---------------------------------------------------------------------------
+create or replace function public.cancelar_peticiones_de_emparejamiento()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if (new.resultado is not null and old.resultado is null)
+     or (new.resultado_propuesto is not null and old.resultado_propuesto is null) then
+    update public.challenges
+       set estado = 'cancelado'
+     where challenges.club_pairing_id = new.id
+       and challenges.estado = 'pendiente';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists cancelar_peticiones_resueltas on public.club_pairings;
+create trigger cancelar_peticiones_resueltas
+  after update of resultado, resultado_propuesto on public.club_pairings
+  for each row execute function public.cancelar_peticiones_de_emparejamiento();
+
+create or replace function public.cancelar_peticiones_de_torneo()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.estado = 'terminado' and old.estado is distinct from 'terminado' then
+    update public.challenges
+       set estado = 'cancelado'
+     where challenges.estado = 'pendiente'
+       and challenges.club_pairing_id in (
+         select cp.id
+           from public.club_pairings cp
+           join public.club_rounds cr on cr.id = cp.round_id
+          where cr.tournament_id = new.id
+       );
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists cancelar_peticiones_torneo_terminado on public.club_tournaments;
+create trigger cancelar_peticiones_torneo_terminado
+  after update of estado on public.club_tournaments
+  for each row execute function public.cancelar_peticiones_de_torneo();
+
+-- ---------------------------------------------------------------------------
 -- Comprobaciones (deben salir los valores esperados)
 -- ---------------------------------------------------------------------------
 select 'columna challenges.club_pairing_id (esperado 1)' as comprobacion, count(*)::text as valor
@@ -76,4 +140,9 @@ union all
 select 'politica retar yo con club_pairing_id (esperado 1)', count(*)::text
   from pg_policies
  where schemaname = 'public' and tablename = 'challenges' and policyname = 'retos: retar yo'
-   and with_check like '%club_pairing_id IS NULL%';
+   and with_check like '%club_pairing_id IS NULL%'
+union all
+select 'triggers que cancelan peticiones (esperado 2)', count(*)::text
+  from pg_trigger
+ where tgname in ('cancelar_peticiones_resueltas', 'cancelar_peticiones_torneo_terminado')
+   and not tgisinternal;

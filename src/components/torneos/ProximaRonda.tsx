@@ -115,7 +115,7 @@ export function ProximaRonda({ ronda }: { ronda: ProximaRondaVista | null }) {
                 if (r.id) router.push(`/club/jugar/${r.id}`);
                 // Sin mesa abierta todavía, "Ir a la partida" PIDE jugar (0059): se
                 // dice aquí que la petición ha salido.
-                else if (r.aviso) setAvisoPeticion(r.aviso);
+                else setAvisoPeticion(r.aviso ?? r.error ?? null);
                 // Sin `id` es que no se pudo abrir la mesa (la partida ya tiene
                 // resultado, el torneo se cerró...). No se enseña el error aquí:
                 // el enlace de al lado lleva al torneo, que lo explica en su sitio.

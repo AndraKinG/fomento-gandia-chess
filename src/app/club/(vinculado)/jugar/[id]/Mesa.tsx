@@ -223,8 +223,18 @@ export function Mesa({
    * regla acaban separándose, y esta es la que impide que la pieza rebote.
    */
   const aplicarFila = useCallback((f: Record<string, unknown>) => {
-    // Si el otro la acaba de guardar en el repositorio, que se vea aquí también.
-    if (typeof f.game_id === "string") setGameId(f.game_id);
+    // Si el otro la acaba de guardar en el repositorio, que se vea aquí también. Se
+    // confirma en la base: lo que llega por difusión lo puede mandar cualquier socio.
+    if (typeof f.game_id === "string") {
+      void createClient()
+        .from("live_games")
+        .select("game_id")
+        .eq("id", inicial.id)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (typeof data?.game_id === "string") setGameId(data.game_id);
+        });
+    }
     /**
      * QUÉ CUENTA COMO "ESTADO NUEVO": que cambie `ultima_jugada_en`.
      *
@@ -293,7 +303,7 @@ export function Mesa({
         ultimaJugadaEn: marca,
       };
     });
-  }, []);
+  }, [inicial.id]);
 
   /**
    * Aplica una jugada que llega por difusión, si es legal en la posición que se está

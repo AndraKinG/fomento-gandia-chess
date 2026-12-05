@@ -47,6 +47,8 @@ export type ParVista = {
    * él y espera, "suya" si la ha pedido el rival y le toca aceptar, null si no hay.
    */
   peticion: "mia" | "suya" | null;
+  /** La partida en vivo de este cruce, si se jugó en la app: allí se guarda en el repositorio. */
+  liveId: string | null;
 };
 
 export type RondaVista = {
@@ -591,19 +593,23 @@ export function GestionTorneo({
                         {p.peticion === "suya" ? "Aceptar y jugar" : "Jugar aquí"}
                       </button>
                     ))}
+                  {/* Jugada en la app y sin guardar: a la partida, donde está el botón de
+                      guardarla (0059); subirla a mano crearía otra copia. */}
                   {p.esMia && p.resultado !== null && (
                     <Link
                       href={
                         p.gameId
                           ? `/club/partidas/${p.gameId}`
-                          : `/club/partidas/nueva?emparejamiento=${p.id}`
+                          : p.liveId
+                            ? `/club/jugar/${p.liveId}`
+                            : `/club/partidas/nueva?emparejamiento=${p.id}`
                       }
                       title={
-                        p.gameId ? "Ver tus jugadas" : "Subir tus jugadas"
+                        p.gameId ? "Ver tus jugadas" : p.liveId ? "Ver la partida y guardarla" : "Subir tus jugadas"
                       }
                       className="text-xs text-acento-texto underline"
                     >
-                      {p.gameId ? "Ver jugadas" : "Subir jugadas"}
+                      {p.gameId ? "Ver jugadas" : p.liveId ? "Ver partida" : "Subir jugadas"}
                     </Link>
                   )}
                   {botonesJunta ? (

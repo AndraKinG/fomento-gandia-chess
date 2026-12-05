@@ -38,6 +38,8 @@ export type Fila = {
   ultima_jugada_en: string | null;
   resultado: string | null;
   motivo: string | null;
+  /** Cuándo acabó (la pone `aFila` y el cierre sin jugada). */
+  terminada_en?: string | null;
   club_pairing_id: string | null;
   /** La partida del repositorio donde se guardó, si alguien la guardó (0059). */
   game_id: string | null;
@@ -197,9 +199,17 @@ export async function guardarEnRepositorioCore(
   if (fila.club_pairing_id) {
     const { data: par } = await db
       .from("club_pairings")
-      .select("club_rounds(numero, club_tournaments(nombre))")
+      .select("game_id, club_rounds(numero, club_tournaments(nombre))")
       .eq("id", fila.club_pairing_id)
       .maybeSingle();
+    // YA SUBIDA A MANO desde el torneo ("Subir jugadas"): se reutiliza esa, sin crear
+    // otra fila con la misma partida.
+    if (par?.game_id) {
+      const enlazada = await guardarYAvisar(db, fila.id, { game_id: par.game_id }, { soloSinPartida: true });
+      if (enlazada) return { gameId: par.game_id as string };
+      const { data: ahora } = await db.from("live_games").select("game_id").eq("id", fila.id).maybeSingle();
+      return ahora?.game_id ? { gameId: ahora.game_id as string } : { gameId: par.game_id as string };
+    }
     const ronda = par?.club_rounds as unknown as
       | { numero: number; club_tournaments: { nombre: string } | null }
       | null;
@@ -207,7 +217,11 @@ export async function guardarEnRepositorioCore(
     numeroRonda = ronda?.numero ?? null;
   }
 
-  const fecha = (fila.ultima_jugada_en ?? new Date().toISOString()).slice(0, 10);
+  // EL DÍA EN QUE SE JUGÓ, en hora de Madrid, y no el día en que alguien pulsa
+  // "Guardar" (puede ser días después) ni el día UTC (a las 00:30 sería el anterior).
+  const fecha = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid" }).format(
+    new Date(fila.terminada_en ?? Date.now())
+  );
   const pgn = aPgn(aEstado(fila), {
     blancas: nombre.get(fila.blancas_id) ?? "Socio",
     negras: nombre.get(fila.negras_id) ?? "Socio",
