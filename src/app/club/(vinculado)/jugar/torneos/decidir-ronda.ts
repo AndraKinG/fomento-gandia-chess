@@ -39,6 +39,9 @@ const SIN_EMPAREJAMIENTO =
 const PRESUPUESTO =
   "El emparejamiento era demasiado largo de calcular y no se ha guardado nada. Cierra el torneo con «Cerrar el torneo» y avisa al administrador.";
 const REVANCHA = "Este emparejamiento repetía una partida y no se ha guardado. Avisa al administrador.";
+/** Una ronda guardada sin partidas: o se está guardando ahora mismo, o se quedó a medias. */
+export const rondaVacia = (numero: number) =>
+  `La ronda ${numero} no tiene partidas: o se está guardando ahora mismo (recarga en unos segundos) o se quedó a medias (bórrala con «Borrar ronda ${numero}» y genérala otra vez).`;
 
 /**
  * Decide la ronda `numero` del torneo.
@@ -56,6 +59,14 @@ export function decidirRonda(
   // TODAS LAS RONDAS JUGADAS, COMPLETAS, no solo la última. El suizo saca puntos y colores
   // de todo lo jugado (`derivarEstado`): un resultado borrado en una ronda vieja haría
   // emparejar con una clasificación falsa, sin que nadie lo notara.
+  //
+  // UNA RONDA SIN PARTIDAS NO ESTÁ COMPLETA (fallo del 2026-12-06): `rondaCompleta` es
+  // `every`, que con la lista vacía da true. La ronda y sus partidas se guardan en dos
+  // pasos; si otro "Generar ronda" leía justo entre los dos, veía la ronda nueva vacía,
+  // la daba por jugada y sacaba la siguiente con los mismos cruces (revanchas). Con dos
+  // inscritos como mínimo, una ronda de verdad siempre tiene al menos una mesa.
+  const vacia = torneo.rondas.find((r) => r.emparejamientos.length === 0);
+  if (vacia) return { error: rondaVacia(vacia.numero) };
   const incompleta = [...torneo.rondas].sort((a, b) => a.numero - b.numero).find((r) => !rondaCompleta(r));
   if (incompleta) {
     return {

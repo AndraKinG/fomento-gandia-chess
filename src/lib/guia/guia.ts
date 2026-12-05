@@ -102,9 +102,27 @@ export const GUIA: readonly SeccionGuia[] = [
       // Decía "y ranking de ELO propio". Fuera con el ELO interno el 2026-08-13: la
       // guía es lo primero que lee un socio nuevo, así que prometer una pantalla que
       // ya no existe es peor aquí que en cualquier otro sitio.
-      "Torneos del club: inscribirte, rondas y clasificación",
+      "Torneos del club: apúntate tú con «Apuntarme» mientras la inscripción esté abierta",
+      "Tu partida del torneo: «Jugar aquí» se la pide a tu rival y, cuando acepta, entráis los dos con los colores y el ritmo del torneo",
+      "Si la jugáis en el club, apunta el resultado (Gané, Tablas o Perdí) y tu rival lo confirma",
+      "Rondas, resultados y clasificación se actualizan solos, sin recargar",
+      "Al acabar una partida, guárdala en el repositorio si quieres: no se guarda sola",
       "Compartir un torneo del club para que se apunte más gente",
-      "Al acabar, la partida entra sola en el repositorio",
+    ],
+  },
+  {
+    clave: "organizar-torneos",
+    icono: "🗂️",
+    titulo: "Organizar torneos del club",
+    rango: "junta",
+    que: "Crear y llevar los torneos del club desde Jugar → Torneos.",
+    puntos: [
+      "Suizo con el sistema holandés de la FIDE (nunca repite rival) o liguilla, con su ritmo de juego",
+      "Apuntar o quitar inscritos; los socios también se apuntan solos",
+      "Generar cada ronda cuando la anterior tenga todos los resultados",
+      "Poner la hora de la ronda (hora de Madrid): a quien juega le llega un aviso una hora antes",
+      "Corregir resultados, borrar la última ronda y cerrar el torneo, que deja la crónica en borrador",
+      "O llevarlo en ChessPairings: pega su enlace y la app enseña allí rondas y clasificación",
     ],
   },
   {

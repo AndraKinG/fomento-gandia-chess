@@ -1,5 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { fechaMadrid, formatearFechaMadrid, limitesDiaMadrid } from "./fecha-madrid";
+import {
+  fechaMadrid,
+  formatearFechaMadrid,
+  horaMadridParaInput,
+  instanteDesdeHoraMadrid,
+  limitesDiaMadrid,
+} from "./fecha-madrid";
+
+describe("instanteDesdeHoraMadrid (hora de ronda)", () => {
+  it("las 19:00 de invierno en Madrid son las 18:00 UTC, corra donde corra el servidor", () => {
+    expect(instanteDesdeHoraMadrid("2026-12-12T19:00")).toBe("2026-12-12T18:00:00.000Z");
+  });
+
+  it("las 19:00 de verano en Madrid son las 17:00 UTC", () => {
+    expect(instanteDesdeHoraMadrid("2026-07-18T19:00")).toBe("2026-07-18T17:00:00.000Z");
+  });
+
+  it("acepta segundos, y rechaza lo que no es una fecha-hora sin zona", () => {
+    expect(instanteDesdeHoraMadrid("2026-12-12T19:00:30")).toBe("2026-12-12T18:00:30.000Z");
+    expect(instanteDesdeHoraMadrid("")).toBeNull();
+    expect(instanteDesdeHoraMadrid("mañana")).toBeNull();
+    expect(instanteDesdeHoraMadrid("2026-12-12T19:00Z")).toBeNull();
+  });
+
+  it("ida y vuelta con horaMadridParaInput deja la misma hora en el campo", () => {
+    for (const v of ["2026-12-12T19:00", "2026-07-18T09:05", "2026-03-29T12:00"]) {
+      expect(horaMadridParaInput(instanteDesdeHoraMadrid(v))).toBe(v);
+    }
+  });
+});
+
+describe("horaMadridParaInput", () => {
+  it("enseña en hora de Madrid un instante guardado en UTC", () => {
+    expect(horaMadridParaInput("2026-12-12T18:00:00.000Z")).toBe("2026-12-12T19:00");
+    expect(horaMadridParaInput("2026-07-18T17:00:00+00:00")).toBe("2026-07-18T19:00");
+  });
+
+  it("vacío si no hay fecha o no vale", () => {
+    expect(horaMadridParaInput(null)).toBe("");
+    expect(horaMadridParaInput("basura")).toBe("");
+  });
+});
 
 describe("fechaMadrid", () => {
   it("mapea un instante UTC de invierno a su fecha local de Madrid (+01:00)", () => {

@@ -11,6 +11,7 @@ import { jugarEmparejamiento } from "@/app/club/(vinculado)/jugar/actions";
 import { Mirando } from "@/components/presencia/Mirando";
 import { EditorUrlPublica } from "@/components/club/EditorUrlPublica";
 import { diaYHora } from "@/lib/torneos/hora-de-ronda";
+import { horaMadridParaInput } from "@/lib/fecha-madrid";
 import { avisoDeSuizo } from "@/lib/club/emparejar";
 import { propuestasPendientes, type Valor } from "@/lib/torneos/resultado-jugadores";
 import {
@@ -61,19 +62,11 @@ export type RondaVista = {
 };
 
 /**
- * ISO → valor de un `<input type="datetime-local">`, en la hora del navegador.
- *
- * A mano y no con `toISOString().slice(0,16)`, que es el error de siempre: eso
- * daría la hora UTC, así que una ronda de las 19:00 aparecería como las 17:00 en
- * el propio campo donde se acaba de poner.
+ * ISO → valor de un `<input type="datetime-local">`, SIEMPRE en hora de Madrid: el
+ * servidor lee lo que se escribe aquí como hora de Madrid (`ponerHoraDeRonda`), así
+ * que el campo tiene que enseñarla igual, se abra desde donde se abra.
  */
-function paraElInput(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const dd = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${dd(d.getMonth() + 1)}-${dd(d.getDate())}T${dd(d.getHours())}:${dd(d.getMinutes())}`;
-}
+const paraElInput = horaMadridParaInput;
 
 export type SocioVista = { ficha: string; nombre: string; inscrito: boolean; elo: number };
 
@@ -150,31 +143,45 @@ export function GestionTorneo({
   }
 
   /**
-   * EL TORNEO EN DIRECTO: cuando una partida en vivo termina, el servidor
-   * difunde al canal `torneo-<id>` (cerrarEnElTorneo) y esta pantalla se rehace
-   * sola — resultados y clasificación al momento, sin recargar. Sin esto, con
+   * EL TORNEO EN DIRECTO: con CUALQUIER cambio del torneo —resultado, ronda nueva o
+   * borrada, inscripción, hora, cierre, petición de jugar, partida guardada— el
+   * servidor difunde al canal `torneo-<id>` (`difundirTorneo`) y esta pantalla se
+   * rehace sola, sin recargar. Sin esto, con
    * el club jugando una tarde de torneo online, quien miraba la clasificación
    * la veía congelada. Canal público sin datos: solo "mira otra vez".
    */
+  // Una tanda de avisos seguidos (varios resultados en el mismo minuto) hace UNA sola
+  // recarga, al segundo del primero.
   useEffect(() => {
     let cerrar: (() => void) | null = null;
     let cancelado = false;
+    let pendienteRecarga: ReturnType<typeof setTimeout> | null = null;
+    const recargar = () => {
+      if (pendienteRecarga) return;
+      pendienteRecarga = setTimeout(() => {
+        pendienteRecarga = null;
+        router.refresh();
+      }, 1000);
+    };
     void clienteEnVivo().then(({ supabase }) => {
       if (cancelado) return;
       const canal = supabase
         .channel(`torneo-${tournamentId}`)
-        .on("broadcast", { event: "resultado" }, () => router.refresh())
+        .on("broadcast", { event: "resultado" }, recargar)
         .subscribe();
       cerrar = () => void supabase.removeChannel(canal);
     });
     return () => {
       cancelado = true;
+      if (pendienteRecarga) clearTimeout(pendienteRecarga);
       cerrar?.();
     };
   }, [tournamentId, router]);
 
   const inscritos = socios.filter((s) => s.inscrito);
   const faltanResultados = rondas.some((r) => r.pares.some((p) => p.resultado === null));
+  // Número de una ronda guardada sin partidas (a medias, o guardándose ahora mismo).
+  const rondaVacia = rondas.find((r) => r.pares.length === 0)?.numero ?? null;
   // De lo que falta, cuánto está apuntado por los jugadores y espera al rival: así la
   // junta sabe si hay que perseguir a alguien o solo esperar a que confirmen.
   const sinConfirmar = propuestasPendientes(
@@ -701,7 +708,7 @@ export function GestionTorneo({
             <Boton
               variante="degradado"
               className="w-full"
-              disabled={pendiente || inscritos.length < 2 || faltanResultados}
+              disabled={pendiente || inscritos.length < 2 || faltanResultados || rondaVacia !== null}
               // Se olvida también el panel abierto: si no, borrar luego la ronda 1
               // —que devuelve el torneo a inscripción— lo haría reaparecer solo.
               onClick={() => {
@@ -726,6 +733,14 @@ export function GestionTorneo({
               Falta anotar resultados
               {sinConfirmar > 0 ? ` (${sinConfirmar} sin confirmar)` : ""}: no se puede
               emparejar la ronda siguiente con datos a medias.
+            </p>
+          )}
+          {/* Una ronda sin partidas: o se está guardando ahora mismo, o se quedó a medias
+              (el servidor tampoco deja generar la siguiente, ver `decidirRonda`). */}
+          {rondaVacia !== null && (
+            <p className="px-1 text-xs text-tinta-suave">
+              La ronda {rondaVacia} no tiene partidas. Si en unos segundos sigue así, bórrala
+              con «Borrar ronda {rondaVacia}» y genérala otra vez.
             </p>
           )}
           {/* EL AVISO ANTES DE GENERAR, que es cuando sirve: enterarse de que la ronda

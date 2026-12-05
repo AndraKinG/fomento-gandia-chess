@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { decidirRonda } from "./decidir-ronda";
+import { decidirRonda, rondaVacia } from "./decidir-ronda";
 import type { TorneoInterno } from "./datos";
 import type { EntradaHolandes, SalidaHolandes } from "@/lib/club/holandes";
 import type { Resultado, RondaJugada } from "@/lib/club/clasificacion";
@@ -109,6 +109,28 @@ describe("decidirRonda: suizo, antes de emparejar", () => {
       rondas: [ronda(1, [["a", "b", "1"]])],
     });
     expect(decidirRonda(t, 2)).toEqual({ error: "Este suizo es de 1 rondas." });
+  });
+
+  it("una ronda guardada sin partidas no cuenta como jugada: no saca la siguiente (carrera de dos «Generar»)", () => {
+    // La llamada 1 ha guardado la ronda 2 y aún no sus partidas; la llamada 2 la lee así.
+    const t = torneo({
+      fichas: ["a", "b", "c", "d"],
+      rondasTotales: 3,
+      estado: "en_curso",
+      rondas: [ronda(1, [["a", "c", "1"], ["d", "b", "0"]]), ronda(2, [])],
+    });
+    const motor = vi.fn();
+    expect(decidirRonda(t, 3, motor)).toEqual({ error: rondaVacia(2) });
+    expect(motor).not.toHaveBeenCalled();
+  });
+
+  it("lo mismo con la ronda 1 vacía: no sale una «ronda 2» que repite la 1", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d"],
+      estado: "en_curso",
+      rondas: [ronda(1, [])],
+    });
+    expect(decidirRonda(t, 2)).toEqual({ error: rondaVacia(1) });
   });
 
   it("con un resultado borrado en una ronda VIEJA no empareja, aunque la última esté completa", () => {

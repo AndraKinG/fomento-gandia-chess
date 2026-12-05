@@ -8,6 +8,7 @@ import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { formatearRangoFechas } from "@/lib/torneos/fechas";
 import { Contenedor, REJILLA } from "@/components/ui/Contenedor";
 import { PestanasJugar } from "@/components/ui/Pestanas";
+import { RefrescarEnDirecto } from "@/components/club/RefrescarEnDirecto";
 
 const ETIQUETA_ESTADO: Record<string, string> = {
   inscripcion: "Inscripción abierta",
@@ -45,6 +46,9 @@ export default async function InternoPage() {
         medida="panel"
       />
       <Contenedor medida="panel" className="space-y-4">
+        {/* En directo: un torneo nuevo, alguien que se apunta o una ronda que empieza
+            se ven sin recargar (`difundirTorneo` también avisa al canal `torneos`). */}
+        <RefrescarEnDirecto canal="torneos" evento="cambio" />
         {/* Pestañas y acciones en la MISMA fila desde `sm`. Apiladas eran cuatro
             bloques a todo lo ancho antes de llegar al primer torneo. */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

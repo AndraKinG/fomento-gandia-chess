@@ -19,6 +19,7 @@ import {
   aFila,
   apuntarEnElChat,
   cerrarEnElTorneo,
+  difundirTorneoDelEmparejamiento,
   guardarEnRepositorioCore,
   guardarYAvisar,
   nombreDe,
@@ -274,7 +275,7 @@ export async function rechazarReto(retoId: string): Promise<Respuesta> {
   const db = createAdminClient();
   const { data: reto } = await db
     .from("challenges")
-    .select("reta_id, retado_id, estado")
+    .select("reta_id, retado_id, estado, club_pairing_id")
     .eq("id", retoId)
     .maybeSingle();
   if (!reto || reto.estado !== "pendiente") return { error: "Ese reto ya está resuelto." };
@@ -295,6 +296,8 @@ export async function rechazarReto(retoId: string): Promise<Respuesta> {
   await difundirAviso(loCancelaQuienRetaba ? reto.retado_id : reto.reta_id, {
     que: loCancelaQuienRetaba ? "cancelado" : "rechazado",
   });
+  // Una petición de torneo también se ve en el torneo ("Esperando a tu rival…").
+  if (reto.club_pairing_id) await difundirTorneoDelEmparejamiento(db, reto.club_pairing_id as string);
   revalidatePath("/club/jugar");
   return {};
 }
@@ -685,6 +688,7 @@ async function pedirOEntrar(db: Admin, pairingId: string, yo: string, intento: n
   }
 
   await difundirAviso(rival, { que: "nuevo" });
+  await difundirTorneoDelEmparejamiento(db, pairingId);
   try {
     const [{ data: perfil }, miNombre] = await Promise.all([
       db.from("profiles").select("id").eq("player_id", rival).maybeSingle(),
@@ -759,6 +763,7 @@ async function aceptarPeticionDeTorneo(
   if ("error" in comprobado) {
     await db.from("challenges").update({ estado: "cancelado" }).eq("id", peticion.id).eq("estado", "pendiente");
     await difundirAviso(peticion.retaId, { que: "cancelado" });
+    await difundirTorneoDelEmparejamiento(db, peticion.pairingId);
     revalidatePath("/club/jugar");
     return comprobado;
   }
@@ -827,6 +832,7 @@ async function aceptarPeticionDeTorneo(
   await db.from("challenges").update({ live_game_id: partidaId }).eq("id", peticion.id);
   // Al instante: quien pidió entra solo desde el aviso (igual que en un reto aceptado).
   await difundirAviso(peticion.retaId, { que: "aceptado", partidaId });
+  await difundirTorneoDelEmparejamiento(db, peticion.pairingId);
   try {
     const [{ data: perfil }, nombre] = await Promise.all([
       db.from("profiles").select("id").eq("player_id", peticion.retaId).maybeSingle(),

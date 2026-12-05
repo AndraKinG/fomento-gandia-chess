@@ -34,6 +34,7 @@ import { calendarioLiguilla } from "@/lib/club/emparejar";
 import { ordenInicial, tpnsCompletos } from "@/lib/club/siembra";
 import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { difundirTorneo } from "@/lib/vivo/difundir";
+import { instanteDesdeHoraMadrid } from "@/lib/fecha-madrid";
 import { leerTorneo, type TorneoInterno } from "./datos";
 import { decidirRonda } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
@@ -84,10 +85,15 @@ async function tieneRondas(
   return { hay: count > 0 };
 }
 
-function refrescar(id?: string): void {
+async function refrescar(id?: string): Promise<void> {
   revalidatePath("/club/jugar/torneos");
   revalidatePath("/club/jugar/torneos/ranking");
   if (id) revalidatePath(`/club/jugar/torneos/${id}`);
+  // TODO EN TIEMPO REAL (2026-12-06): `revalidatePath` solo sirve a quien navega
+  // después; quien ya tiene abierta la pantalla del torneo (o la lista) se entera por
+  // la difusión, y la pantalla se rehace sola. Por eso va aquí y no acción por acción:
+  // así ninguna acción que cambie el torneo se puede olvidar de avisar.
+  await difundirTorneo(id ?? null);
 }
 
 /** Crea un torneo interno. Lo organizan junta y admin. */
@@ -168,7 +174,7 @@ export async function crearTorneoInterno(datos: {
     .single();
   if (error) return { error: error.message };
 
-  refrescar();
+  await refrescar();
   return { id: data.id };
 }
 
@@ -223,7 +229,7 @@ export async function cambiarFormato(
   if (error) return { error: error.message };
   if (!escrito) return { error: YA_EMPEZADO };
 
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -278,7 +284,7 @@ export async function cambiarInscripcion(
     if (error) return { error: error.message };
   }
 
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -343,7 +349,7 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
   if (!apuntar) {
     const { data: quitadas, error } = await quitarme();
     if (error) return { error: error.message };
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     const fila = (quitadas ?? [])[0];
     if (!fila) return {}; // no estaba inscrito: nada que hacer
 
@@ -351,7 +357,7 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
     if (desenlace === "dentro") {
       // Le han emparejado con la lista de antes: vuelve su fila tal cual (con su TPN).
       const { error: errorVolver } = await admin.from("club_tournament_players").insert(fila);
-      refrescar(tournamentId);
+      await refrescar(tournamentId);
       if (errorVolver) {
         await registrarError({
           origen: "servidor",
@@ -377,14 +383,14 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
     )
     .select("player_id");
   if (error) return { error: error.message };
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   // Si ya estaba inscrito de antes, esta llamada no ha cambiado nada que deshacer.
   if ((insertadas ?? []).length === 0) return {};
 
   const desenlace = await desenlaceSiHaEmpezado(admin, tournamentId, miFicha);
   if (desenlace === "fuera") {
     const { error: errorQuitar } = await quitarme();
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     if (errorQuitar) {
       await registrarError({
         origen: "servidor",
@@ -504,7 +510,14 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   if (!sesion?.esJunta) return { error: "No autorizado" };
 
   const supabase = await createServerSupabase();
-  const torneo = await leerTorneo(supabase, tournamentId);
+  // Un fallo al leer NO se toma por "no hay rondas": se para (ver `leerTorneo`).
+  let torneo: TorneoInterno | null;
+  try {
+    torneo = await leerTorneo(supabase, tournamentId);
+  } catch (e) {
+    console.error("[torneo] generarRonda: no se pudo leer", tournamentId, e);
+    return { error: "No se ha podido leer el torneo y no se ha generado nada. Prueba otra vez." };
+  }
   if (!torneo) return { error: "Ese torneo no existe." };
   // En ChessPairings las rondas las hace ChessPairings: aquí son de solo lectura.
   if (torneo.organizadoEn !== "app") return { error: "Este torneo se lleva en ChessPairings." };
@@ -572,7 +585,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       .select("id");
     if (errorReclamar) return { error: errorReclamar.message };
     if ((enCurso ?? []).length === 0) {
-      refrescar(tournamentId);
+      await refrescar(tournamentId);
       return { error: HA_CAMBIADO };
     }
   }
@@ -613,7 +626,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
         console.error("[torneo] no se pudo volver a inscripcion", tournamentId, errorVolver.message);
       }
     }
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     return { error: mensaje };
   };
 
@@ -722,13 +735,13 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       // abierto a inscritos es justo lo que el cerrojo evita). Queda en curso, y la junta
       // la quita con "Borrar última ronda".
       console.error("[torneo] ronda a medias sin deshacer", tournamentId, numero, errorDeshacer.message);
-      refrescar(tournamentId);
+      await refrescar(tournamentId);
       return { error: errorPares.message };
     }
     return fallar(errorPares.message);
   }
 
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return decision.aviso ? { aviso: decision.aviso } : {};
 }
 
@@ -754,11 +767,19 @@ export async function ponerHoraDeRonda(
 
   // Lo que llega del cliente no es de fiar: una fecha basura se guardaría como null
   // sin decir nada, y el organizador creería que ha puesto la hora.
+  //
+  // LO QUE ESCRIBE LA JUNTA ES HORA DE MADRID. El campo manda "2026-12-12T19:00", sin
+  // zona, y `new Date()` lo leería en la del servidor (UTC en Vercel): se guardaba una
+  // hora tarde (dos en verano). Solo se acepta un instante con zona si viene así.
   let valor: string | null = null;
   if (fechaHoraISO && fechaHoraISO.trim()) {
-    const cuando = new Date(fechaHoraISO);
-    if (Number.isNaN(cuando.getTime())) return { error: "Esa fecha no vale." };
-    valor = cuando.toISOString();
+    const texto = fechaHoraISO.trim();
+    valor = instanteDesdeHoraMadrid(texto);
+    if (valor === null && /(Z|[+-]\d{2}:\d{2})$/i.test(texto)) {
+      const cuando = new Date(texto);
+      if (!Number.isNaN(cuando.getTime())) valor = cuando.toISOString();
+    }
+    if (valor === null) return { error: "Esa fecha no vale." };
   }
 
   const supabase = await createServerSupabase();
@@ -771,8 +792,7 @@ export async function ponerHoraDeRonda(
 
   // Las pantallas del torneo que estén abiertas se rehacen solas: la hora la mira
   // todo el que juega, no solo quien la pone.
-  await difundirTorneo(tournamentId);
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -833,8 +853,7 @@ export async function anotarResultado(
 
   // La pantalla de los dos jugadores se rehace sola: si uno estaba esperando a que el
   // otro confirmara, ve en el acto que la junta ya lo ha resuelto.
-  await difundirTorneo(tournamentId);
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -1019,14 +1038,13 @@ export async function proponerResultado(
         .maybeSingle();
   if (error) return { error: error.message };
   if (!escrito) {
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     return { error: HA_CAMBIADO };
   }
 
   // El rival suele estar sentado enfrente con la pantalla del torneo abierta: que le
   // salga el "¿Es así?" sin recargar.
-  await difundirTorneo(tournamentId);
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
 
   // Aviso al rival, solo si hay propuesta que contestar y si de verdad ha cambiado algo
   // (repetir la misma propuesta, p. ej. un doble toque, no vuelve a avisar).
@@ -1084,12 +1102,11 @@ export async function retirarPropuesta(tournamentId: string, pairingId: string):
     .maybeSingle();
   if (error) return { error: error.message };
   if (!escrito) {
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     return { error: HA_CAMBIADO };
   }
 
-  await difundirTorneo(tournamentId);
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -1123,7 +1140,7 @@ export async function responderPropuesta(
   }
   if (puede.tipo !== "responder") return { error: "No hay ningún resultado que confirmar." };
   if (puede.propuesto !== valorVisto) {
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     return { error: "El resultado ha cambiado, mira otra vez." };
   }
 
@@ -1144,12 +1161,11 @@ export async function responderPropuesta(
     .maybeSingle();
   if (error) return { error: error.message };
   if (!escrito) {
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     return { error: HA_CAMBIADO };
   }
 
-  await difundirTorneo(tournamentId);
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
 
   // Confirmar no avisa a nadie (spec): el que propuso lo ve en directo y ya está.
   if (!acepta) {
@@ -1201,6 +1217,35 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
     .maybeSingle();
   if (!ultima) return { error: "No hay ninguna ronda que borrar." };
 
+  // NO CON PARTIDAS JUGÁNDOSE EN LA APP (fallo del 2026-12-06): `live_games` apunta al
+  // emparejamiento con `on delete set null` (0022), así que la partida seguiría, pero al
+  // acabar su resultado no iría a ningún sitio, y si la ronda nueva los volvía a
+  // emparejar tendrían que jugar otra vez. Las abandonadas las cierra o anula el cron
+  // pasada una hora. Un fallo al leer no es "no hay": se para.
+  const { data: paresUltima, error: errorPares } = await supabase
+    .from("club_pairings")
+    .select("id")
+    .eq("round_id", ultima.id);
+  if (errorPares) return { error: errorPares.message };
+  const idsPares = (paresUltima ?? []).map((p) => p.id as string);
+  if (idsPares.length > 0) {
+    const { data: jugandose, error: errorVivo } = await supabase
+      .from("live_games")
+      .select("id")
+      .in("club_pairing_id", idsPares)
+      .is("resultado", null);
+    if (errorVivo) return { error: errorVivo.message };
+    const n = (jugandose ?? []).length;
+    if (n > 0) {
+      return {
+        error:
+          n === 1
+            ? "Hay 1 partida de esta ronda jugándose en la app: espera a que acabe antes de borrar la ronda."
+            : `Hay ${n} partidas de esta ronda jugándose en la app: espera a que acaben antes de borrar la ronda.`,
+      };
+    }
+  }
+
   // Los emparejamientos caen en cascada con la ronda.
   const { error } = await supabase.from("club_rounds").delete().eq("id", ultima.id);
   if (error) return { error: error.message };
@@ -1218,7 +1263,7 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
     .select("id", { count: "exact", head: true })
     .eq("tournament_id", tournamentId);
   if (errorContar) {
-    refrescar(tournamentId);
+    await refrescar(tournamentId);
     return { error: `Ronda borrada, pero no se ha podido comprobar si quedan más: ${errorContar.message}` };
   }
   if (count === 0) {
@@ -1248,7 +1293,7 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
     if (fallo) return { error: fallo.message };
   }
 
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -1272,11 +1317,12 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
   if (!sesion?.esJunta) return { error: "No autorizado" };
 
   const supabase = await createServerSupabase();
-  const { data: torneo } = await supabase
+  const { data: torneo, error: errorTorneo } = await supabase
     .from("club_tournaments")
     .select("id, creado_por")
     .eq("id", tournamentId)
     .maybeSingle();
+  if (errorTorneo) return { error: errorTorneo.message };
   if (!torneo) return { error: "Ese torneo ya no existe." };
 
   // `creado_por` puede ser null (se borró la cuenta de quien lo creó): entonces es
@@ -1285,19 +1331,23 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
     return { error: "Solo puede borrarlo quien lo creó." };
   }
 
-  const { data: rondas } = await supabase
+  // UN FALLO AL LEER NO ES "NO HAY" (fallo del 2026-12-06): si no, un corte puntual
+  // se saltaba la comprobación de resultados y se borraba un torneo jugado entero.
+  const { data: rondas, error: errorRondas } = await supabase
     .from("club_rounds")
     .select("id")
     .eq("tournament_id", tournamentId);
+  if (errorRondas) return { error: errorRondas.message };
   const idsRondas = (rondas ?? []).map((r) => r.id);
 
   if (idsRondas.length > 0) {
-    const { data: jugados } = await supabase
+    const { data: jugados, error: errorJugados } = await supabase
       .from("club_pairings")
       .select("id")
       .in("round_id", idsRondas)
       .not("resultado", "is", null)
       .limit(1);
+    if (errorJugados) return { error: errorJugados.message };
     if ((jugados ?? []).length > 0) {
       return {
         // Sin mencionar el ELO del club: está apagado en pantalla (2026-08-13), así que
@@ -1307,17 +1357,19 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
       };
     }
 
-    const { data: todos } = await supabase
+    const { data: todos, error: errorTodos } = await supabase
       .from("club_pairings")
       .select("id")
       .in("round_id", idsRondas);
+    if (errorTodos) return { error: errorTodos.message };
     const idsPares = (todos ?? []).map((p) => p.id);
     if (idsPares.length > 0) {
-      const { data: enVivo } = await supabase
+      const { data: enVivo, error: errorVivo } = await supabase
         .from("live_games")
         .select("id")
         .in("club_pairing_id", idsPares)
         .limit(1);
+      if (errorVivo) return { error: errorVivo.message };
       if ((enVivo ?? []).length > 0) {
         return {
           error: "Hay partidas de este torneo abiertas en la app: no se puede borrar.",
@@ -1329,7 +1381,7 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
   const { error } = await supabase.from("club_tournaments").delete().eq("id", tournamentId);
   if (error) return { error: error.message };
 
-  refrescar();
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -1391,7 +1443,7 @@ export async function ponerUrlPublica(
     .eq("id", tournamentId);
   if (error) return { error: error.message };
 
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }
 
@@ -1452,6 +1504,6 @@ export async function cambiarEstadoTorneo(
     );
   }
 
-  refrescar(tournamentId);
+  await refrescar(tournamentId);
   return {};
 }

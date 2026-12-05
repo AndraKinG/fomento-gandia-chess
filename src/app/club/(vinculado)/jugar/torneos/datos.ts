@@ -61,21 +61,28 @@ export type TorneoInterno = {
  * Compartido por las acciones y las pantallas para que las dos vean exactamente
  * lo mismo. Si la pantalla leyera por su cuenta, podría enseñar una clasificación
  * calculada con datos distintos de los que usó el emparejador.
+ *
+ * UN FALLO AL LEER NO ES "NO HAY NADA" (fallo del 2026-12-06): antes se ignoraban los
+ * errores, y un corte puntual al leer los emparejamientos dejaba las rondas vacías —el
+ * emparejador sacaba una ronda con revanchas, como si nadie hubiera jugado—. Ahora
+ * LANZA: quien llama se para (las acciones devuelven un error; la pantalla, la de error).
+ * null solo significa que el torneo no existe.
  */
 export async function leerTorneo(
   supabase: Cliente,
   id: string
 ): Promise<TorneoInterno | null> {
-  const { data: t } = await supabase
+  const { data: t, error: errorTorneo } = await supabase
     .from("club_tournaments")
     .select(
       "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial"
     )
     .eq("id", id)
     .maybeSingle();
+  if (errorTorneo) throw new Error(`No se ha podido leer el torneo: ${errorTorneo.message}`);
   if (!t) return null;
 
-  const [{ data: inscritos }, { data: rondas }] = await Promise.all([
+  const [{ data: inscritos, error: errorInscritos }, { data: rondas, error: errorRondas }] = await Promise.all([
     supabase
       .from("club_tournament_players")
       .select("player_id, elo_inicial, tpn, elo_siembra, players(nombre, apodo)")
@@ -87,9 +94,11 @@ export async function leerTorneo(
       .eq("tournament_id", id)
       .order("numero"),
   ]);
+  const errorLista = errorInscritos ?? errorRondas;
+  if (errorLista) throw new Error(`No se ha podido leer el torneo: ${errorLista.message}`);
 
   const idsRondas = (rondas ?? []).map((r) => r.id);
-  const { data: pares } =
+  const { data: pares, error: errorPares } =
     idsRondas.length > 0
       ? await supabase
           .from("club_pairings")
@@ -98,7 +107,8 @@ export async function leerTorneo(
           )
           .in("round_id", idsRondas)
           .order("mesa")
-      : { data: [] };
+      : { data: [], error: null };
+  if (errorPares) throw new Error(`No se ha podido leer el torneo: ${errorPares.message}`);
 
   return {
     id: t.id,

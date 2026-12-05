@@ -157,6 +157,24 @@ export async function cerrarEnElTorneo(
 }
 
 /**
+ * Avisa en directo a la pantalla del torneo de un emparejamiento (para lo que cambia el
+ * torneo desde Jugar: peticiones de jugar, partida guardada). Si no se encuentra el
+ * torneo no pasa nada: la siguiente navegación lo verá igual.
+ */
+export async function difundirTorneoDelEmparejamiento(
+  db: ReturnType<typeof createAdminClient>,
+  pairingId: string
+): Promise<void> {
+  const { data } = await db
+    .from("club_pairings")
+    .select("club_rounds(tournament_id)")
+    .eq("id", pairingId)
+    .maybeSingle();
+  const torneo = (data?.club_rounds as unknown as { tournament_id: string } | null)?.tournament_id;
+  if (torneo) await difundirTorneo(torneo);
+}
+
+/**
  * Guarda en el repositorio de partidas una partida en vivo ya terminada, a nombre de
  * `duenoId` (uno de los dos jugadores: quien pulsa el botón), y la enlaza:
  * `live_games.game_id` y, si es de torneo y el emparejamiento no tiene partida,
@@ -263,6 +281,8 @@ export async function guardarEnRepositorioCore(
       .update({ game_id: guardada.id })
       .eq("id", fila.club_pairing_id)
       .is("game_id", null);
+    // En el torneo sale "Ver jugadas": que lo vea ya quien lo tenga abierto.
+    await difundirTorneoDelEmparejamiento(db, fila.club_pairing_id);
   }
   revalidatePath("/club/partidas");
   return { gameId: guardada.id };

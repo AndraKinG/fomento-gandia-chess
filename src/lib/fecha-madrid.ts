@@ -35,6 +35,46 @@ export function formatearFechaMadrid(
   return fecha.toLocaleString("es-ES", { ...opciones, timeZone: "Europe/Madrid" });
 }
 
+/**
+ * Valor de un `<input type="datetime-local">` ("2026-12-12T19:00", sin zona) leído
+ * COMO HORA DE MADRID → instante ISO en UTC. null si no tiene esa forma.
+ *
+ * POR QUÉ HACE FALTA (fallo de la hora de ronda, 2026-12-06): `new Date("2026-12-12T19:00")`
+ * lo lee en la zona del PROCESO. En el PC del propietario es Madrid y salía bien; en
+ * Vercel es UTC, así que se guardaban las 19:00 UTC —las 20:00 en Madrid, 21:00 en
+ * verano— y el aviso de "empieza en una hora" llegaba cuando la ronda ya empezaba.
+ */
+export function instanteDesdeHoraMadrid(valor: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(valor.trim());
+  if (!m) return null;
+  const d = new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4] ?? "00"}${offsetMadrid(m[1])}`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
+ * Lo contrario: instante ISO → valor de un `<input type="datetime-local">` en hora de
+ * Madrid, se abra la pantalla donde se abra. "" si no hay fecha o no vale.
+ */
+export function horaMadridParaInput(fechaHoraISO: string | null): string {
+  if (!fechaHoraISO) return "";
+  const d = new Date(fechaHoraISO);
+  if (Number.isNaN(d.getTime())) return "";
+  const partes = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Madrid",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value])
+  );
+  return `${partes.year}-${partes.month}-${partes.day}T${partes.hour}:${partes.minute}`;
+}
+
 /** Día siguiente a `fecha` (YYYY-MM-DD), en aritmética UTC pura (sin DST). */
 function diaSiguiente(fecha: string): string {
   const d = new Date(`${fecha}T00:00:00Z`);
