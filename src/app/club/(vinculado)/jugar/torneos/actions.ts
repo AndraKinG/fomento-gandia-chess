@@ -22,6 +22,13 @@ import {
   type Valor,
 } from "@/lib/torneos/resultado-jugadores";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
+import {
+  desenlaceTrasEmpezar,
+  mismasFichas,
+  motivoParaNoApuntarse,
+  NO_TIENE_FICHA,
+  YA_CERRADO,
+} from "@/lib/torneos/autoinscripcion";
 import { calendarioLiguilla } from "@/lib/club/emparejar";
 import { ordenInicial } from "@/lib/club/siembra";
 import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
@@ -275,6 +282,156 @@ export async function cambiarInscripcion(
 }
 
 /**
+ * Un socio se apunta (o se desapunta) A SÍ MISMO mientras la lista está abierta.
+ *
+ * QUIÉN: cualquiera con ficha vinculada, siempre SU ficha (sale de la sesión, nunca del
+ * navegador). Las reglas son `motivoParaNoApuntarse`, las mismas que usa la pantalla.
+ *
+ * ESCRIBE CON LA CLAVE DE SERVICIO tras comprobarlo todo aquí: la RLS de
+ * `club_tournament_players` solo deja escribir a la junta, y abrirla al socio exigiría
+ * meter en una policy "en inscripción y sin rondas". Mismo patrón que las propuestas de
+ * resultado (0057). Diseño en `docs/superpowers/specs/2026-12-05-autoinscripcion-design.md`.
+ *
+ * LA CARRERA CON LA RONDA 1. `generarRonda` lee la lista, reclama el torneo y la vuelve a
+ * leer: lo que cambie hasta esa segunda lectura lo ve y para. Lo que llegue DESPUÉS (este
+ * cambio se escribió con el torneo ya reclamado) lo arregla esta acción: tras escribir
+ * mira el estado y, si el torneo ya no está en inscripción, espera a ver la ronda 1 y
+ * decide por ella (`desenlaceTrasEmpezar`): quien se apuntó y no sale en ella se
+ * desapunta, y quien se desapuntó y sí sale vuelve a estar inscrito con su misma fila.
+ *
+ * Sin aviso a la junta (decisión del propietario): ve la lista de inscritos.
+ */
+export async function apuntarme(tournamentId: string, apuntar: boolean): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion) return { error: "Tu sesión ha caducado. Vuelve a entrar." };
+  const miFicha = sesion.playerId ?? null;
+
+  const admin = createAdminClient();
+  const [torneoLeido, fichaLeida, rondas] = await Promise.all([
+    admin.from("club_tournaments").select("estado").eq("id", tournamentId).maybeSingle(),
+    miFicha
+      ? admin.from("players").select("activo").eq("id", miFicha).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    tieneRondas(admin, tournamentId),
+  ]);
+  if (torneoLeido.error) return { error: torneoLeido.error.message };
+  if (!torneoLeido.data) return { error: "Ese torneo ya no existe." };
+  if (fichaLeida.error) return { error: fichaLeida.error.message };
+  if ("error" in rondas) return { error: rondas.error };
+
+  const motivo = motivoParaNoApuntarse({
+    miFicha,
+    estadoTorneo: torneoLeido.data.estado,
+    hayRondas: rondas.hay,
+    fichaActiva: fichaLeida.data?.activo === true,
+    apuntar,
+  });
+  if (motivo || !miFicha) return { error: motivo ?? NO_TIENE_FICHA };
+
+  const quitarme = () =>
+    admin
+      .from("club_tournament_players")
+      .delete()
+      .eq("tournament_id", tournamentId)
+      .eq("player_id", miFicha)
+      .select("tournament_id, player_id, elo_inicial, tpn, elo_siembra, created_at");
+
+  if (!apuntar) {
+    const { data: quitadas, error } = await quitarme();
+    if (error) return { error: error.message };
+    refrescar(tournamentId);
+    const fila = (quitadas ?? [])[0];
+    if (!fila) return {}; // no estaba inscrito: nada que hacer
+
+    const desenlace = await desenlaceSiHaEmpezado(admin, tournamentId, miFicha);
+    if (desenlace === "dentro") {
+      // Le han emparejado con la lista de antes: vuelve su fila tal cual (con su TPN).
+      const { error: errorVolver } = await admin.from("club_tournament_players").insert(fila);
+      if (errorVolver) {
+        console.error("[torneo] no se pudo devolver al inscrito", tournamentId, miFicha, errorVolver.message);
+      }
+      refrescar(tournamentId);
+      return { error: "El torneo acaba de empezar y ya estabas emparejado: sigues inscrito. Si no vas a jugar, habla con la junta." };
+    }
+    if (desenlace === "incierto") return { aviso: EMPEZANDO };
+    return {};
+  }
+
+  // `ignoreDuplicates`: si ya estaba dentro (doble toque, o la junta lo apuntó antes) no
+  // se pisa su fila; el ELO de partida es el mismo que pone la junta.
+  const { data: insertadas, error } = await admin
+    .from("club_tournament_players")
+    .upsert(
+      { tournament_id: tournamentId, player_id: miFicha, elo_inicial: ELO_POR_DEFECTO },
+      { onConflict: "tournament_id,player_id", ignoreDuplicates: true }
+    )
+    .select("player_id");
+  if (error) return { error: error.message };
+  refrescar(tournamentId);
+  // Si ya estaba inscrito de antes, esta llamada no ha cambiado nada que deshacer.
+  if ((insertadas ?? []).length === 0) return {};
+
+  const desenlace = await desenlaceSiHaEmpezado(admin, tournamentId, miFicha);
+  if (desenlace === "fuera") {
+    const { error: errorQuitar } = await quitarme();
+    if (errorQuitar) {
+      console.error("[torneo] no se pudo quitar al inscrito tardío", tournamentId, miFicha, errorQuitar.message);
+    }
+    refrescar(tournamentId);
+    return { error: YA_CERRADO };
+  }
+  if (desenlace === "incierto") return { aviso: EMPEZANDO };
+  return {};
+}
+
+const EMPEZANDO =
+  "El torneo está empezando ahora mismo. Recarga en un momento para ver si sales en la ronda 1; si no, habla con la junta.";
+
+/**
+ * Tras un cambio en la lista: si el torneo sigue en inscripción, "abierto" sin más. Si
+ * no, espera (hasta ~6 s) a que la ronda 1 esté escrita o el torneo vuelva a inscripción
+ * y devuelve lo que diga `desenlaceTrasEmpezar`; si no se aclara, "incierto".
+ */
+async function desenlaceSiHaEmpezado(
+  admin: ReturnType<typeof createAdminClient>,
+  tournamentId: string,
+  miFicha: string
+): Promise<"abierto" | "dentro" | "fuera" | "incierto"> {
+  for (let intento = 0; intento < 12; intento++) {
+    if (intento > 0) await new Promise((r) => setTimeout(r, 500));
+    const [torneo, ronda] = await Promise.all([
+      admin.from("club_tournaments").select("estado").eq("id", tournamentId).maybeSingle(),
+      admin
+        .from("club_rounds")
+        .select("id, descansa_id")
+        .eq("tournament_id", tournamentId)
+        .eq("numero", 1)
+        .maybeSingle(),
+    ]);
+    if (torneo.error || ronda.error || !torneo.data) continue;
+    let pares: { blancas: string; negras: string }[] = [];
+    if (ronda.data) {
+      const { data, error } = await admin
+        .from("club_pairings")
+        .select("blancas_id, negras_id")
+        .eq("round_id", ronda.data.id);
+      if (error) continue;
+      pares = (data ?? []).map((p) => ({ blancas: p.blancas_id as string, negras: p.negras_id as string }));
+    }
+    const desenlace = desenlaceTrasEmpezar(
+      {
+        estadoTorneo: torneo.data.estado,
+        ronda: ronda.data ? { descansa: (ronda.data.descansa_id as string | null) ?? null } : null,
+        pares,
+      },
+      miFicha
+    );
+    if (desenlace !== "esperar") return desenlace;
+  }
+  return "incierto";
+}
+
+/**
  * Genera la ronda siguiente.
  *
  * QUÉ RONDA SALE lo decide `decidirRonda` (`decidir-ronda.ts`, puro y probado): el suizo
@@ -411,6 +568,23 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     return { error: mensaje };
   };
 
+  // LA LISTA DE INSCRITOS, OTRA VEZ, YA CON EL TORNEO RECLAMADO. Se leyó ANTES de
+  // reclamar, y en ese hueco alguien pudo apuntarse o desapuntarse (desde el 2026-12-05
+  // los socios se apuntan solos, ver `apuntarme`). Con el torneo ya en 'en_curso' nadie
+  // más entra ni sale (las dos acciones lo comprueban y `apuntarme` deshace lo suyo si
+  // llega tarde), así que esta segunda lectura es la lista definitiva: si no es la misma
+  // que se ha emparejado, se vuelve a inscripción y la junta pulsa otra vez.
+  if (reclamado) {
+    const { data: ahora, error: errorReleer } = await supabase
+      .from("club_tournament_players")
+      .select("player_id")
+      .eq("tournament_id", tournamentId);
+    if (errorReleer) return fallar(errorReleer.message);
+    if (!mismasFichas(fichas, (ahora ?? []).map((f) => f.player_id as string))) {
+      return fallar(LISTA_CAMBIADA);
+    }
+  }
+
   if (siembra) {
     // EL UNIQUE (tournament_id, tpn) NO ES DIFERIBLE: escribir encima de un TPN viejo
     // podría chocar con otro que aún no se ha movido. Primero todos a null, luego uno a uno.
@@ -429,10 +603,14 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
           })
           .eq("tournament_id", tournamentId)
           .eq("player_id", s.ficha)
+          .select("player_id")
       )
     );
     const fallo = escritos.find((r) => r.error)?.error;
     if (fallo) return fallar(fallo.message);
+    // Una fila que ya no está: se ha desapuntado justo ahora. Sin su TPN no se puede
+    // seguir (emparejarlo sin estar inscrito dejaría la tabla sin él).
+    if (escritos.some((r) => (r.data ?? []).length === 0)) return fallar(LISTA_CAMBIADA);
   }
 
   if (colorSorteado) {
@@ -613,6 +791,8 @@ export async function anotarResultado(
 // ---------------------------------------------------------------------------
 
 const HA_CAMBIADO = "Esto ha cambiado mientras tanto, mira otra vez.";
+const LISTA_CAMBIADA =
+  "Alguien se ha apuntado o desapuntado justo ahora. Mira la lista y vuelve a generar la ronda 1.";
 
 type ParaJugador = {
   tournamentId: string;

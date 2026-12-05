@@ -17,6 +17,8 @@ import { nombreVisible } from "@/lib/club/nombre-socio";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loQueDice, marcador, quePuede, textoFirma } from "@/lib/torneos/resultado-jugadores";
 import { TuMesa, type TuMesaVista } from "./TuMesa";
+import { BotonApuntarme } from "./BotonApuntarme";
+import { motivoParaNoApuntarse, mostrarApuntarme } from "@/lib/torneos/autoinscripcion";
 
 /**
  * 60 SEGUNDOS para las acciones de esta página (en esta versión de Next, el tiempo de las
@@ -71,6 +73,18 @@ export default async function TorneoInternoPage({
   }));
 
   const nombreDe = (ficha: string) => nombrePorFicha.get(ficha) ?? "Socio";
+
+  // APUNTARSE UNO MISMO: las MISMAS reglas que usa la acción `apuntarme` para negar. Su
+  // ficha está activa si sale en la lista de activos de arriba (la consulta ya filtra).
+  const miFicha = sesion?.playerId ?? null;
+  const paraApuntarse = {
+    miFicha,
+    estadoTorneo: torneo.estado,
+    hayRondas: torneo.rondas.length > 0,
+    fichaActiva: (jugadores ?? []).some((j) => j.id === miFicha),
+  };
+  const apuntarmeVisible = mostrarApuntarme(paraApuntarse);
+  const yoInscrito = miFicha !== null && inscritoPorFicha.has(miFicha);
   const esJunta = Boolean(sesion?.esJunta);
 
   const rondas: RondaVista[] = torneo.rondas.map((r) => ({
@@ -162,6 +176,14 @@ export default async function TorneoInternoPage({
           <TuMesa
             key={"descansa" in tuMesa ? `descansa-${tuMesa.ronda}` : tuMesa.pairingId}
             vista={tuMesa}
+          />
+        )}
+        {/* APUNTARME, también en los de ChessPairings: las inscripciones son nuestras. */}
+        {apuntarmeVisible && (
+          <BotonApuntarme
+            tournamentId={torneo.id}
+            inscrito={yoInscrito}
+            bloqueado={motivoParaNoApuntarse({ ...paraApuntarse, apuntar: true })}
           />
         )}
         {torneo.estado === "terminado" && (
