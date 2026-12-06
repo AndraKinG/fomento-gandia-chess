@@ -1046,13 +1046,15 @@ export function GestionTorneo({
               </Boton>
             </div>
           ) : (
-            <button
-              type="button"
+            // UN BOTÓN DE VERDAD, EN ROJO (2026-12-06): como enlace subrayado en gris
+            // no se encontraba. Sigue pidiendo confirmación antes de borrar.
+            <Boton
+              variante="secundario"
+              className="border-peligro text-sm text-peligro-texto"
               onClick={() => setConfirmandoBorrar(true)}
-              className="text-sm text-tinta-suave underline"
             >
               Borrar el torneo
-            </button>
+            </Boton>
           )}
         </div>
       )}

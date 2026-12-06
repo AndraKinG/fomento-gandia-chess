@@ -5,7 +5,9 @@ import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Boton } from "@/components/ui/Boton";
 import { EstadoVacio } from "@/components/ui/EstadoVacio";
-import { formatearRangoFechas } from "@/lib/torneos/fechas";
+import { formatearRangoFechas, hoyISO } from "@/lib/torneos/fechas";
+import { aniosConTorneos, elegirAnio, torneosDelAnio } from "@/lib/torneos/por-anio";
+import { SelectorAnio } from "@/components/ui/SelectorAnio";
 import { Contenedor, REJILLA } from "@/components/ui/Contenedor";
 import { PestanasJugar } from "@/components/ui/Pestanas";
 import { RefrescarEnDirecto } from "@/components/club/RefrescarEnDirecto";
@@ -16,16 +18,30 @@ const ETIQUETA_ESTADO: Record<string, string> = {
   terminado: "Terminado",
 };
 
-export default async function InternoPage() {
-  const supabase = await createServerSupabase();
-  const sesion = await sesionActual();
+export default async function InternoPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ anio?: string }>;
+}) {
+  const [supabase, sesion, { anio: anioPedido }] = await Promise.all([
+    createServerSupabase(),
+    sesionActual(),
+    searchParams,
+  ]);
 
-  const { data: torneos } = await supabase
+  const { data: todos } = await supabase
     .from("club_tournaments")
-    .select("id, nombre, sistema, estado, rondas_totales, fecha_inicio, organizado_en")
+    .select("id, nombre, sistema, estado, rondas_totales, fecha_inicio, organizado_en, created_at")
     .order("created_at", { ascending: false });
 
-  const ids = (torneos ?? []).map((t) => t.id);
+  // POR AÑOS (2026-12-06): se ve el año elegido; en el actual, también los torneos de
+  // antes que siguen vivos. Reglas en `src/lib/torneos/por-anio.ts`.
+  const anioActual = Number(hoyISO().slice(0, 4));
+  const anios = aniosConTorneos(todos ?? [], anioActual);
+  const anio = elegirAnio(anioPedido, anios, anioActual);
+  const torneos = torneosDelAnio(todos ?? [], anio, anioActual);
+
+  const ids = torneos.map((t) => t.id);
   const { data: inscritos } =
     ids.length > 0
       ? await supabase
@@ -54,6 +70,7 @@ export default async function InternoPage() {
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <PestanasJugar activa="torneos" />
           <div className="flex flex-wrap items-center gap-2">
+            <SelectorAnio anios={anios} actual={anioActual} elegido={anio} ruta="/club/jugar/torneos" />
             {/* El botón del ranking de ELO del club está fuera desde el 2026-08-13:
                 el ELO interno se apagó para no confundirlo con el de la FACV. El
                 motivo entero, y cómo volver a encenderlo, en `ranking/page.tsx`. */}
@@ -69,7 +86,15 @@ export default async function InternoPage() {
           </div>
         </div>
 
-        {(torneos ?? []).length === 0 && (
+        {torneos.length === 0 && (todos ?? []).length > 0 && (
+          <EstadoVacio
+            icono="♛"
+            titulo={`No hay torneos en ${anio}`}
+            detalle="Cambia de año arriba para ver los de otros años."
+          />
+        )}
+
+        {(todos ?? []).length === 0 && (
           <EstadoVacio
             icono="♛"
             titulo="Todavía no hay torneos internos"
@@ -82,7 +107,7 @@ export default async function InternoPage() {
         )}
 
         <ul className={REJILLA[3]}>
-          {(torneos ?? []).map((t) => (
+          {torneos.map((t) => (
             // TODAS LAS TARJETAS IGUAL DE ALTAS. Dos cosas hacen falta y ninguna
             // basta sola: `h-full` en los tres eslabones (li, Link, Tarjeta) para que
             // la altura de la fila llegue al borde de la tarjeta, y una ESTRUCTURA FIJA
