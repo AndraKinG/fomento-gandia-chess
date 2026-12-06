@@ -30,7 +30,24 @@ import { RefrescarCada } from "@/components/club/RefrescarCada";
 /** "1", "0.5", "0" → lo que se pinta en la mesa, desde las blancas. */
 const MARCA: Record<string, string> = { "1": "1–0", "0.5": "½–½", "0": "0–1" };
 
-export async function TorneoChessPairings({
+/**
+ * LA MISMA DISTRIBUCIÓN QUE UN TORNEO DE LA APP (2026-12-06, petición del propietario): la
+ * ronda va en la columna ancha, debajo de la información del torneo, y la clasificación
+ * en la de al lado. Por eso esto son tres piezas —leer una vez, y pintar la ronda y la
+ * clasificación donde toque— y no un bloque que lo pone todo a lo ancho.
+ */
+type Lectura = Awaited<ReturnType<typeof leerTorneoChessPairings>>;
+type Socio = { ficha: string; nombre: string };
+export type DatosChessPairings = {
+  urlPublica: string;
+  rutaTorneo: string;
+  lectura: Lectura;
+  /** El socio del club que hay detrás de uno de sus jugadores, si es uno de los nuestros. */
+  socioDe: (idJugador: number | null, nombreSuyo: string) => Socio | null;
+};
+
+/** Lee su página y prepara el cruce con nuestras fichas. null si no hay enlace. */
+export async function cargarChessPairings({
   urlPublica,
   rutaTorneo,
   ronda,
@@ -40,10 +57,59 @@ export async function TorneoChessPairings({
   rutaTorneo: string;
   /** La ronda pedida en la dirección; sin ella, la en curso. */
   ronda?: number;
-}) {
+}): Promise<DatosChessPairings | null> {
   if (!urlPublica) return null;
 
   const lectura = await leerTorneoChessPairings(urlPublica, ronda);
+  if (lectura.error) {
+    return { urlPublica, rutaTorneo, lectura, socioDe: () => null };
+  }
+
+  // NUESTROS MOTES. Dos vías de cruce, y las dos hacen falta: el FIDE ID es exacto pero
+  // solo lo tienen los federados, y el nombre cubre al resto.
+  const supabase = await createServerSupabase();
+  const { data: fichas } = await supabase
+    .from("players")
+    .select("id, nombre, apodo, fide_id")
+    .eq("activo", true);
+  const porFide = new Map<string, Socio>();
+  for (const f of fichas ?? []) {
+    if (f.fide_id) {
+      porFide.set(String(f.fide_id), { ficha: f.id as string, nombre: nombreDeFila(f) });
+    }
+  }
+  const porNombre = new Map(
+    (fichas ?? []).map((f) => [f.id as string, { ficha: f.id as string, nombre: nombreDeFila(f) }])
+  );
+  const indice = indicePorNombre(
+    (fichas ?? []).map((f) => ({ id: f.id as string, nombre: f.nombre as string }))
+  );
+  /** Los datos de su tabla de inscritos, indexados por el id que usa su página. */
+  const fidePorJugador = new Map(
+    lectura.inscritos
+      .filter((i) => i.idJugador !== null && i.fideId !== null)
+      .map((i) => [i.idJugador as number, i.fideId as string])
+  );
+
+  const socioDe = (idJugador: number | null, nombreSuyo: string) => {
+    const fide = idJugador === null ? undefined : fidePorJugador.get(idJugador);
+    if (fide) {
+      const porId = porFide.get(fide);
+      if (porId) return porId;
+    }
+    const encontrada = buscarFicha(nombreSuyo, indice);
+    return encontrada ? (porNombre.get(encontrada) ?? null) : null;
+  };
+
+  return { urlPublica, rutaTorneo, lectura, socioDe };
+}
+
+/**
+ * La ronda (o el aviso si su página falla), para la columna ancha. Lleva el refresco de
+ * cada minuto: es la pieza que se pinta siempre.
+ */
+export function RondaChessPairings({ datos }: { datos: DatosChessPairings }) {
+  const { lectura, urlPublica, rutaTorneo, socioDe } = datos;
 
   if (lectura.error) {
     // SE DICE QUÉ PASA Y QUÉ HACER: un hueco en blanco donde debería estar la
@@ -75,57 +141,69 @@ export async function TorneoChessPairings({
     );
   }
 
-  // NUESTROS MOTES. Dos vías de cruce, y las dos hacen falta: el FIDE ID es exacto pero
-  // solo lo tienen los federados, y el nombre cubre al resto.
-  const supabase = await createServerSupabase();
-  const { data: fichas } = await supabase
-    .from("players")
-    .select("id, nombre, apodo, fide_id")
-    .eq("activo", true);
-  const porFide = new Map<string, { ficha: string; nombre: string }>();
-  for (const f of fichas ?? []) {
-    if (f.fide_id) {
-      porFide.set(String(f.fide_id), { ficha: f.id as string, nombre: nombreDeFila(f) });
-    }
-  }
-  const porNombre = new Map(
-    (fichas ?? []).map((f) => [f.id as string, { ficha: f.id as string, nombre: nombreDeFila(f) }])
-  );
-  const indice = indicePorNombre(
-    (fichas ?? []).map((f) => ({ id: f.id as string, nombre: f.nombre as string }))
-  );
-  /** Los datos de su tabla de inscritos, indexados por el id que usa su página. */
-  const fidePorJugador = new Map(
-    lectura.inscritos
-      .filter((i) => i.idJugador !== null && i.fideId !== null)
-      .map((i) => [i.idJugador as number, i.fideId as string])
-  );
-
-  /** El socio del club que hay detrás de uno de sus jugadores, si es uno de los nuestros. */
-  const socioDe = (idJugador: number | null, nombreSuyo: string) => {
-    const fide = idJugador === null ? undefined : fidePorJugador.get(idJugador);
-    if (fide) {
-      const porId = porFide.get(fide);
-      if (porId) return porId;
-    }
-    const encontrada = buscarFicha(nombreSuyo, indice);
-    return encontrada ? (porNombre.get(encontrada) ?? null) : null;
-  };
-
-  const hayDesempates = lectura.clasificacion.some((f) => f.buc1 !== null || f.sb !== null);
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {/* SE ACTUALIZA SOLO mientras la pestaña esté delante: el servidor recachea cada
           60 s, pero eso no repinta una pantalla ya abierta. */}
       <RefrescarCada segundos={60} />
+      {lectura.emparejamientos.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
+              {lectura.rondaMostrada ? `Ronda ${lectura.rondaMostrada}` : "Emparejamientos"}
+              {lectura.rondaMostrada &&
+                lectura.ronda &&
+                lectura.rondaMostrada < lectura.ronda && (
+                  <span className="ml-2 font-normal normal-case tracking-normal">· jugada</span>
+                )}
+            </h2>
+            {lectura.ronda && lectura.ronda > 1 && (
+              <SelectorRonda
+                rutaTorneo={rutaTorneo}
+                enCurso={lectura.ronda}
+                mostrada={lectura.rondaMostrada ?? lectura.ronda}
+              />
+            )}
+          </div>
+          <Tarjeta compacta>
+            <ul className="divide-y divide-borde">
+              {lectura.emparejamientos.map((m) => {
+                const b = m.blancas ? socioDe(m.blancas.idJugador, m.blancas.nombre) : null;
+                const n = m.negras ? socioDe(m.negras.idJugador, m.negras.nombre) : null;
+                return (
+                  <li key={m.mesa} className="flex items-center gap-2 py-1.5 text-sm">
+                    <span className="w-6 shrink-0 text-xs tabular-nums text-tinta-suave">
+                      {m.mesa}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-tinta">
+                      {b?.nombre ?? m.blancas?.nombre ?? ""}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-tinta-suave">
+                      {m.esBye ? "descansa" : m.resultado ? MARCA[m.resultado] : "—"}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-right text-tinta">
+                      {m.esBye ? "" : (n?.nombre ?? m.negras?.nombre ?? "")}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </Tarjeta>
+        </section>
+      )}
+    </div>
+  );
+}
 
-      {/* CLASIFICACIÓN A LA IZQUIERDA Y RONDA A LA DERECHA desde `lg` (petición del
-          propietario, 2026-10-19): apiladas estiraban la página y dejaban medio monitor
-          vacío. En el móvil va primero la ronda, que es lo que se busca el viernes
-          ("¿contra quién juego?"); la tabla, debajo. */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-      <section className="order-2 space-y-2 lg:order-1">
+/** La clasificación y la nota de dónde salen los datos, para la columna de al lado. */
+export function ClasificacionChessPairings({ datos }: { datos: DatosChessPairings }) {
+  const { lectura, urlPublica, socioDe } = datos;
+  if (lectura.error) return null;
+  const hayDesempates = lectura.clasificacion.some((f) => f.buc1 !== null || f.sb !== null);
+
+  return (
+    <div className="space-y-2">
+      <section className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
             Clasificación
@@ -227,54 +305,6 @@ export async function TorneoChessPairings({
           </Tarjeta>
         )}
       </section>
-
-      {lectura.emparejamientos.length > 0 && (
-        <section className="order-1 space-y-2 lg:order-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
-              {lectura.rondaMostrada ? `Ronda ${lectura.rondaMostrada}` : "Emparejamientos"}
-              {lectura.rondaMostrada &&
-                lectura.ronda &&
-                lectura.rondaMostrada < lectura.ronda && (
-                  <span className="ml-2 font-normal normal-case tracking-normal">· jugada</span>
-                )}
-            </h2>
-            {lectura.ronda && lectura.ronda > 1 && (
-              <SelectorRonda
-                rutaTorneo={rutaTorneo}
-                enCurso={lectura.ronda}
-                mostrada={lectura.rondaMostrada ?? lectura.ronda}
-              />
-            )}
-          </div>
-          <Tarjeta compacta>
-            <ul className="divide-y divide-borde">
-              {lectura.emparejamientos.map((m) => {
-                const b = m.blancas ? socioDe(m.blancas.idJugador, m.blancas.nombre) : null;
-                const n = m.negras ? socioDe(m.negras.idJugador, m.negras.nombre) : null;
-                return (
-                  <li key={m.mesa} className="flex items-center gap-2 py-1.5 text-sm">
-                    <span className="w-6 shrink-0 text-xs tabular-nums text-tinta-suave">
-                      {m.mesa}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-tinta">
-                      {b?.nombre ?? m.blancas?.nombre ?? ""}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-tinta-suave">
-                      {m.esBye ? "descansa" : m.resultado ? MARCA[m.resultado] : "—"}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-right text-tinta">
-                      {m.esBye ? "" : (n?.nombre ?? m.negras?.nombre ?? "")}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </Tarjeta>
-        </section>
-      )}
-      </div>
-
       <p className="px-1 text-xs text-tinta-suave">
         Datos de ChessPairings, que es donde se lleva el torneo. Se actualizan cada minuto
         mientras tengas esta pantalla delante.{" "}

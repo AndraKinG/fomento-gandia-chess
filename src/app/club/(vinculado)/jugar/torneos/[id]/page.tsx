@@ -12,7 +12,11 @@ import { leerTorneo, type TorneoInterno } from "../datos";
 import { GestionTorneo, type CambioManualVista, type RondaVista, type SocioVista } from "./GestionTorneo";
 import { TusAusencias } from "./TusAusencias";
 import { AusenciasJunta } from "./AusenciasJunta";
-import { TorneoChessPairings } from "@/components/club/TorneoChessPairings";
+import {
+  ClasificacionChessPairings,
+  RondaChessPairings,
+  cargarChessPairings,
+} from "@/components/club/TorneoChessPairings";
 import { BotonCompartir } from "@/components/club/BotonCompartir";
 import { enlace, mensajeTorneoClub } from "@/lib/compartir/mensaje";
 import { formatearRangoFechas } from "@/lib/torneos/fechas";
@@ -366,6 +370,16 @@ export default async function TorneoInternoPage({
 
   // Compartirlo sirve para DOS cosas según el momento: mientras admite gente, para que
   // se apunten; una vez empezado, para enseñar cómo va. El mensaje cambia solo.
+  // ChessPairings se lee una vez y se pinta en dos sitios (ronda y clasificación).
+  const datosChessPairings =
+    torneo.organizadoEn === "chesspairings"
+      ? await cargarChessPairings({
+          urlPublica: torneo.urlPublica,
+          rutaTorneo: `/club/jugar/torneos/${torneo.id}`,
+          ronda,
+        })
+      : null;
+
   const textoCompartir = mensajeTorneoClub({
     nombre: torneo.nombre,
     sistema: torneo.sistema,
@@ -453,17 +467,10 @@ export default async function TorneoInternoPage({
         {/* Rondas y clasificación en paralelo desde `lg`, igual que en el detalle de
             equipo: la tabla es estrecha, y apilada empujaba las rondas fuera de la
             vista además de dejar medio monitor vacío a su lado. */}
-        {/* EN UNO DE CHESSPAIRINGS NO HAY REPARTO EN COLUMNAS AQUÍ: las rondas propias
-            van vacías, así que la columna ancha se quedaba con una tarjeta de texto y los
-            datos de verdad apretados a la derecha. Allí todo va a lo ancho y es el
-            componente de ChessPairings el que pone tabla y ronda lado a lado. */}
-        <div
-          className={
-            torneo.organizadoEn === "chesspairings"
-              ? "space-y-4"
-              : "grid grid-cols-1 gap-4 lg:grid-cols-3"
-          }
-        >
+        {/* EN UNO DE CHESSPAIRINGS, LA MISMA DISTRIBUCIÓN (2026-12-06, petición del
+            propietario): su ronda va en la columna ancha, debajo de la información, y su
+            clasificación en la de al lado, como en los de la app. */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
         <GestionTorneo
           tournamentId={torneo.id}
@@ -515,21 +522,19 @@ export default async function TorneoInternoPage({
             />
           </div>
         )}
-        </div>
-
-        {/* LA CLASIFICACIÓN DE CHESSPAIRINGS, pintada aquí con nuestros motes. Va en la
-            columna de al lado, en el hueco donde en un torneo de la app está la
-            clasificación propia: es la misma pregunta, respondida por quien la calcula.
-            Si su página no responde, el componente enseña el enlace y no rompe nada. */}
-        {torneo.organizadoEn === "chesspairings" && (
-          <div className="space-y-4">
-            <TorneoChessPairings
-              urlPublica={torneo.urlPublica}
-              rutaTorneo={`/club/jugar/torneos/${torneo.id}`}
-              ronda={ronda}
-            />
+        {/* LA RONDA DE CHESSPAIRINGS, debajo de la información, donde en un torneo de la
+            app están sus rondas. Si su página no responde, aquí sale el aviso. */}
+        {datosChessPairings && (
+          <div className="mt-4">
+            <RondaChessPairings datos={datosChessPairings} />
           </div>
         )}
+        </div>
+
+        {/* LA CLASIFICACIÓN DE CHESSPAIRINGS, pintada aquí con nuestros motes, en el hueco
+            donde en un torneo de la app está la clasificación propia: es la misma pregunta,
+            respondida por quien la calcula. */}
+        {datosChessPairings && <ClasificacionChessPairings datos={datosChessPairings} />}
 
         {/* CLASIFICACIÓN POR PAREJAS (0062): puntos de encuentro, puntos de partidas y el
             desempate de su sistema. */}
