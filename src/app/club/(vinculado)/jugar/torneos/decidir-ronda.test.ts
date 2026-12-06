@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { decidirRonda, rondaVacia } from "./decidir-ronda";
+import { decidirRonda, decidirRondaParejas, rondaVacia } from "./decidir-ronda";
 import type { TorneoInterno } from "./datos";
 import type { EntradaHolandes, SalidaHolandes } from "@/lib/club/holandes";
 import type { Resultado, RondaJugada } from "@/lib/club/clasificacion";
@@ -36,9 +36,11 @@ function torneo(
     tpn?: Record<string, number | null>;
     /** Incorporación tardía y retirada por ficha (0060). */
     participacion?: Record<string, { entraEnRonda?: number; retiradoDesde?: number | null }>;
+    /** Pareja y tablero por ficha, en un torneo por parejas (0062). */
+    enPareja?: Record<string, [string, 1 | 2]>;
   }
 ): TorneoInterno {
-  const { fichas, rondas = [], tpn, participacion = {}, ...resto } = datos;
+  const { fichas, rondas = [], tpn, participacion = {}, enPareja = {}, ...resto } = datos;
   return {
     id: "t1",
     nombre: "Torneo de prueba",
@@ -54,6 +56,8 @@ function torneo(
     byesMedioPunto: 2,
     rondasFinalesSinBye: 1,
     descansosPedidos: [],
+    porParejas: false,
+    parejas: [],
     ...resto,
     inscritos: fichas.map((ficha, i) => ({
       ficha,
@@ -63,6 +67,8 @@ function torneo(
       eloSiembra: null,
       entraEnRonda: participacion[ficha]?.entraEnRonda ?? 1,
       retiradoDesde: participacion[ficha]?.retiradoDesde ?? null,
+      pareja: enPareja[ficha]?.[0] ?? null,
+      tablero: enPareja[ficha]?.[1] ?? null,
     })),
     rondas: rondas.map((r) => ({
       ...r,
@@ -483,5 +489,101 @@ describe("decidirRonda: solo los activos (0060)", () => {
     const motor = vi.fn((e: EntradaHolandes) => exito({ pares: [], descansa: e.jugadores[0].ficha }));
     decidirRonda(t, 2, motor);
     expect(motor.mock.calls[0][0].jugadores.map((j) => j.ficha).sort()).toEqual(["a", "b", "c"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Por parejas (0062)
+// ---------------------------------------------------------------------------
+
+describe("decidirRondaParejas", () => {
+  /** n parejas "P1".."Pn" con jugadores "p1a" (tablero 1) y "p1b" (tablero 2). */
+  function porParejas(n: number, sistema: "suizo" | "liguilla", rondasTotales: number | null) {
+    const parejas = Array.from({ length: n }, (_, i) => ({ id: `P${i + 1}`, nombre: `Pareja ${i + 1}` }));
+    const enPareja: Record<string, [string, 1 | 2]> = {};
+    const fichas: string[] = [];
+    for (const p of parejas) {
+      const k = p.id.toLowerCase();
+      enPareja[`${k}a`] = [p.id, 1];
+      enPareja[`${k}b`] = [p.id, 2];
+      fichas.push(`${k}a`, `${k}b`);
+    }
+    return { parejas, enPareja, fichas, sistema, rondasTotales, porParejas: true };
+  }
+
+  /** Juega el torneo entero con resultados fijos (gana siempre blancas en el tablero 1, tablas en el 2). */
+  function jugarTodo(n: number, sistema: "suizo" | "liguilla", rondasTotales: number | null) {
+    const base = porParejas(n, sistema, rondasTotales);
+    const rondas: RondaJugada[] = [];
+    const cruces = new Set<string>();
+    const descansos: string[] = [];
+    const total = sistema === "liguilla" ? (n % 2 === 0 ? n - 1 : n) : (rondasTotales ?? 0);
+    for (let numero = 1; numero <= total; numero++) {
+      const d = decidirRondaParejas(torneo({ ...base, rondas }), numero);
+      if ("error" in d) throw new Error(`ronda ${numero}: ${d.error}`);
+      const sentados = d.emparejamientos.flatMap((e) => [e.blancas, e.negras]);
+      expect(new Set(sentados).size).toBe(sentados.length);
+      // Dos partidas por encuentro: tablero 1 contra tablero 1, y el 2 con los colores al revés.
+      for (let i = 0; i < d.emparejamientos.length; i += 2) {
+        const t1 = d.emparejamientos[i];
+        const t2 = d.emparejamientos[i + 1];
+        expect(base.enPareja[t1.blancas][1]).toBe(1);
+        expect(base.enPareja[t2.blancas][1]).toBe(2);
+        expect(base.enPareja[t2.negras][0]).toBe(base.enPareja[t1.blancas][0]);
+        const cruce = [base.enPareja[t1.blancas][0], base.enPareja[t1.negras][0]].sort().join("-");
+        expect(cruces.has(cruce)).toBe(false);
+        cruces.add(cruce);
+      }
+      const parejasSentadas = new Set(sentados.map((f) => base.enPareja[f][0]));
+      const fuera = base.parejas.map((p) => p.id).filter((id) => !parejasSentadas.has(id));
+      expect(fuera.length).toBe(n % 2);
+      descansos.push(...fuera);
+      rondas.push(
+        ronda(
+          numero,
+          d.emparejamientos.map((e, i) => [e.blancas, e.negras, i % 2 === 0 ? "1" : "0.5"] as [string, string, Resultado]),
+          null
+        )
+      );
+    }
+    return { cruces, descansos };
+  }
+
+  it("liguilla de 4 parejas: cada pareja se cruza una vez con cada otra", () => {
+    const { cruces } = jugarTodo(4, "liguilla", null);
+    expect(cruces.size).toBe(6);
+  });
+
+  it("liguilla de 5 parejas: todos contra todos y cada una descansa una vez", () => {
+    const { cruces, descansos } = jugarTodo(5, "liguilla", null);
+    expect(cruces.size).toBe(10);
+    expect(new Set(descansos).size).toBe(5);
+  });
+
+  it("suizo de 5 parejas a 3 rondas: sin revanchas y nunca descansa dos veces la misma", () => {
+    const { descansos } = jugarTodo(5, "suizo", 3);
+    expect(new Set(descansos).size).toBe(descansos.length);
+  });
+
+  it("habla de parejas, no de jugadores, al pasarse de rondas", () => {
+    const d = decidirRondaParejas(torneo({ ...porParejas(4, "suizo", 3) }), 1);
+    expect("error" in d && d.error).toMatch(/^Con 4 parejas caben 2 rondas/);
+  });
+
+  it("no sale con una pareja a medias", () => {
+    const base = porParejas(2, "suizo", 1);
+    const d = decidirRondaParejas(
+      torneo({ ...base, fichas: [...base.fichas, "suelto"], enPareja: { ...base.enPareja } }),
+      1
+    );
+    expect(d).toEqual({ error: "suelto está inscrito sin pareja: ponle pareja o quítalo." });
+  });
+
+  it("no genera la siguiente con un tablero sin resultado", () => {
+    const base = porParejas(4, "suizo", 2);
+    const d1 = decidirRondaParejas(torneo({ ...base }), 1);
+    if ("error" in d1) throw new Error(d1.error);
+    const r1 = ronda(1, d1.emparejamientos.map((e, i) => [e.blancas, e.negras, i === 1 ? null : "1"] as [string, string, Resultado | null]));
+    expect(decidirRondaParejas(torneo({ ...base, rondas: [r1] }), 2)).toHaveProperty("error");
   });
 });

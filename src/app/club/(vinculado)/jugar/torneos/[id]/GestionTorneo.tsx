@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition } from "react";
 import { AnadirInvitado } from "./AnadirInvitado";
+import { GestionParejas, type ParejaVista } from "./GestionParejas";
 import { useRouter } from "next/navigation";
 import { clienteEnVivo } from "@/lib/supabase/vivo";
 import Link from "next/link";
@@ -54,6 +55,11 @@ export type ParVista = {
   liveId: string | null;
   /** Quién no se presentó (0060). null = se jugó o aún no hay resultado. */
   incomparecencia: "blancas" | "negras" | "ambas" | null;
+  /**
+   * Por parejas (0062): en la primera partida de cada encuentro, la cabecera con las dos
+   * parejas y su marcador ("Alfiles 1½–½ Caballos"). null en el resto.
+   */
+  encuentro?: string | null;
 };
 
 /** Incomparecencia escrita como en las actas: "+" el que gana sin jugar, "−" el que no vino. */
@@ -65,6 +71,8 @@ export type RondaVista = {
   /** Cuándo se juega, en ISO. null = sin hora puesta (migración 0037). */
   fechaHora: string | null;
   descansaNombre: string | null;
+  /** Lo que suma el descanso, entre paréntesis. Por defecto "+½"; por parejas, otro. */
+  descansaPuntos?: string;
   /** Quien no juega esta ronda y por qué: "Ana (descanso pedido, +½)" (0060). */
   noJuegan: string[];
   pares: ParVista[];
@@ -109,6 +117,7 @@ export function GestionTorneo({
   cambioManual = null,
   byesMedioPunto = 2,
   rondasFinalesSinBye = 1,
+  parejas = null,
 }: {
   tournamentId: string;
   estado: "inscripcion" | "en_curso" | "terminado";
@@ -128,6 +137,8 @@ export function GestionTorneo({
   /** La regla del descanso pedido (0060), para el control de formato. */
   byesMedioPunto?: number;
   rondasFinalesSinBye?: number;
+  /** Torneo por parejas (0062): sus parejas. null = torneo individual. */
+  parejas?: ParejaVista[] | null;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -257,7 +268,7 @@ export function GestionTorneo({
   // los inscritos que hay y las rondas que tendrá el torneo.
   const avisoSuizo =
     sistema === "suizo" && estado === "inscripcion"
-      ? avisoDeSuizo(inscritos.length, rondasTotales ?? 0)
+      ? avisoDeSuizo(parejas ? parejas.length : inscritos.length, rondasTotales ?? 0)
       : null;
   const editandoInscritos = abriendoInscritos && puedeCambiarInscritos;
 
@@ -383,7 +394,7 @@ export function GestionTorneo({
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
-            Inscritos ({inscritos.length})
+            {parejas ? `Parejas (${parejas.length})` : `Inscritos (${inscritos.length})`}
           </h2>
           {puedeCambiarInscritos && (
             // Pastilla y no un enlace subrayado: es el botón que abre y cierra un
@@ -404,7 +415,35 @@ export function GestionTorneo({
           )}
         </div>
 
-        {inscritos.length === 0 && !editandoInscritos && (
+        {/* POR PAREJAS (0062): la lista es de parejas, y se forman con su panel. */}
+        {parejas && !editandoInscritos && parejas.length > 0 && (
+          <Tarjeta compacta>
+            <ul className="space-y-1">
+              {parejas.map((p) => (
+                <li key={p.id} className="text-sm text-tinta">
+                  <span className="font-semibold">{p.nombre}</span>
+                  <span className="text-tinta-suave">
+                    {" "}
+                    · 1: {p.tablero1} · 2: {p.tablero2}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Tarjeta>
+        )}
+        {parejas && editandoInscritos && (
+          <Tarjeta>
+            <GestionParejas
+              tournamentId={tournamentId}
+              parejas={parejas}
+              libres={socios
+                .filter((s) => !s.inscrito)
+                .map((s) => ({ ficha: s.ficha, nombre: s.nombre, invitado: s.invitado }))}
+            />
+          </Tarjeta>
+        )}
+
+        {(parejas ? parejas.length === 0 : inscritos.length === 0) && !editandoInscritos && (
           <Tarjeta compacta>
             <p className="text-sm text-tinta-suave">
               Todavía no hay nadie inscrito.
@@ -413,7 +452,7 @@ export function GestionTorneo({
           </Tarjeta>
         )}
 
-        {!editandoInscritos && inscritos.length > 0 && (
+        {!parejas && !editandoInscritos && inscritos.length > 0 && (
           <Tarjeta compacta>
             <p className="text-sm text-tinta">
               {inscritos.map((s) => s.nombre).join(" · ")}
@@ -421,7 +460,7 @@ export function GestionTorneo({
           </Tarjeta>
         )}
 
-        {editandoInscritos && (
+        {!parejas && editandoInscritos && (
           <Tarjeta>
             <p className="mb-2 text-xs text-tinta-suave">
               {/* Aquí se decía con qué ELO empieza cada uno. Fuera desde el 2026-08-13:
@@ -559,7 +598,7 @@ export function GestionTorneo({
           )}
           {rondaActual.descansaNombre && (
             <p className="border-b border-borde bg-tarjeta-suave px-3 py-1.5 text-xs text-tinta-suave">
-              Descansa {rondaActual.descansaNombre} (+½)
+              Descansa {rondaActual.descansaNombre} ({rondaActual.descansaPuntos ?? "+½"})
             </p>
           )}
           {rondaActual.noJuegan.length > 0 && (
@@ -587,8 +626,11 @@ export function GestionTorneo({
                     ? null
                     : p.textoPropuesta;
               return (
+              <Fragment key={p.id}>
+              {p.encuentro && (
+                <li className="bg-tarjeta-suave px-3 py-1 text-xs font-semibold text-tinta">{p.encuentro}</li>
+              )}
               <li
-                key={p.id}
                 // Dos líneas en móvil y una desde `sm`: con los tres botones de
                 // resultado al lado, dos nombres largos se quedaban en tres letras.
                 className="flex flex-col gap-1 px-3 py-2 sm:flex-row sm:items-center sm:gap-3"
@@ -780,6 +822,7 @@ export function GestionTorneo({
                   )}
                 </span>
               </li>
+              </Fragment>
               );
             })}
           </ul>

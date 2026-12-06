@@ -33,6 +33,10 @@ export type TorneoInterno = {
   rondasFinalesSinBye: number;
   /** Descansos pedidos ("no vengo a la ronda X"), de todos (0060). */
   descansosPedidos: { ficha: string; ronda: number }[];
+  /** Torneo por parejas (0062): se empareja y se clasifica por parejas. */
+  porParejas: boolean;
+  /** Las parejas del torneo (0062), en orden de creación. Vacío si no es por parejas. */
+  parejas: { id: string; nombre: string }[];
   inscritos: {
     ficha: string;
     nombre: string;
@@ -45,6 +49,9 @@ export type TorneoInterno = {
     entraEnRonda: number;
     /** Primera ronda en la que ya NO se le empareja (0060). null = sigue. */
     retiradoDesde: number | null;
+    /** Su pareja y su tablero, en un torneo por parejas (0062). */
+    pareja: string | null;
+    tablero: 1 | 2 | null;
   }[];
   rondas: (RondaJugada & {
     id: string;
@@ -88,7 +95,7 @@ export async function leerTorneo(
   const { data: t, error: errorTorneo } = await supabase
     .from("club_tournaments")
     .select(
-      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial, byes_medio_punto, rondas_finales_sin_bye"
+      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial, byes_medio_punto, rondas_finales_sin_bye, por_parejas"
     )
     .eq("id", id)
     .maybeSingle();
@@ -99,10 +106,11 @@ export async function leerTorneo(
     { data: inscritos, error: errorInscritos },
     { data: rondas, error: errorRondas },
     { data: pedidos, error: errorPedidos },
+    { data: parejas, error: errorParejas },
   ] = await Promise.all([
     supabase
       .from("club_tournament_players")
-      .select("player_id, elo_inicial, tpn, elo_siembra, entra_en_ronda, retirado_desde, players(nombre, apodo)")
+      .select("player_id, elo_inicial, tpn, elo_siembra, entra_en_ronda, retirado_desde, team_id, tablero, players(nombre, apodo)")
       .eq("tournament_id", id)
       .order("elo_inicial", { ascending: false }),
     supabase
@@ -111,8 +119,9 @@ export async function leerTorneo(
       .eq("tournament_id", id)
       .order("numero"),
     supabase.from("club_tournament_byes").select("player_id, ronda").eq("tournament_id", id).order("ronda"),
+    supabase.from("club_tournament_teams").select("id, nombre").eq("tournament_id", id).order("created_at"),
   ]);
-  const errorLista = errorInscritos ?? errorRondas ?? errorPedidos;
+  const errorLista = errorInscritos ?? errorRondas ?? errorPedidos ?? errorParejas;
   if (errorLista) throw new Error(`No se ha podido leer el torneo: ${errorLista.message}`);
 
   const idsRondas = (rondas ?? []).map((r) => r.id);
@@ -144,6 +153,8 @@ export async function leerTorneo(
     byesMedioPunto: t.byes_medio_punto ?? 2,
     rondasFinalesSinBye: t.rondas_finales_sin_bye ?? 1,
     descansosPedidos: (pedidos ?? []).map((p) => ({ ficha: p.player_id as string, ronda: p.ronda as number })),
+    porParejas: t.por_parejas === true,
+    parejas: (parejas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string })),
     inscritos: (inscritos ?? []).map((i) => ({
       ficha: i.player_id,
       nombre: nombreDeFila(i.players),
@@ -152,6 +163,8 @@ export async function leerTorneo(
       eloSiembra: i.elo_siembra ?? null,
       entraEnRonda: i.entra_en_ronda ?? 1,
       retiradoDesde: i.retirado_desde ?? null,
+      pareja: (i.team_id as string | null) ?? null,
+      tablero: i.tablero === 1 || i.tablero === 2 ? i.tablero : null,
     })),
     rondas: (rondas ?? []).map((r) => {
       const suyos = (pares ?? []).filter((p) => p.round_id === r.id);

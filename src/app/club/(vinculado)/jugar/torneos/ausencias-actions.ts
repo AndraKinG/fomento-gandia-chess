@@ -53,6 +53,11 @@ async function cargarSuizo(db: Db, tournamentId: string): Promise<TorneoInterno 
   }
   if (!torneo) return { error: "Ese torneo no existe." };
   if (torneo.organizadoEn !== "app") return { error: "Este torneo se lleva en ChessPairings." };
+  // Por parejas (0062) no hay descansos, retiradas ni cambios a mano: quien falta pierde su
+  // partida por incomparecencia.
+  if (torneo.porParejas) {
+    return { error: "En un torneo por parejas quien no venga pierde su partida por incomparecencia." };
+  }
   if (torneo.sistema !== "suizo") {
     return { error: "En una liguilla el calendario es fijo: quien no venga pierde por incomparecencia." };
   }

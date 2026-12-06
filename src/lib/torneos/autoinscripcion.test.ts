@@ -6,6 +6,7 @@ import {
   mostrarApuntarme,
   motivoParaNoApuntarse,
   NO_TIENE_FICHA,
+  POR_PAREJAS_SOLO_JUNTA,
   SOLO_APP,
   YA_CERRADO,
   type ParaApuntarse,
@@ -73,6 +74,11 @@ describe("mostrarApuntarme", () => {
     expect(mostrarApuntarme({ ...vista, organizadoEn: "chesspairings" })).toBe(false);
     expect(mostrarApuntarme({ ...vista, estadoTorneo: "en_curso" })).toBe(false);
     expect(mostrarApuntarme({ ...vista, hayRondas: true })).toBe(false);
+  });
+
+  it("no se enseña en un torneo por parejas: las parejas las forma la junta (0062)", () => {
+    expect(mostrarApuntarme({ ...vista, porParejas: true })).toBe(false);
+    expect(motivoParaNoApuntarse({ ...BASE, porParejas: true })).toBe(POR_PAREJAS_SOLO_JUNTA);
   });
 });
 

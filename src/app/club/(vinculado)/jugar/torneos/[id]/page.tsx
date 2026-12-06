@@ -20,6 +20,15 @@ import { nombreVisible } from "@/lib/club/nombre-socio";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loQueDice, marcador, quePuede, textoFirma } from "@/lib/torneos/resultado-jugadores";
 import { TuMesa, type TuMesaVista } from "./TuMesa";
+import type { ParejaVista } from "./GestionParejas";
+import {
+  DESEMPATES_PAREJAS,
+  clasificarParejas,
+  encuentrosDeRonda,
+  mapaDeParejas,
+  parejasListas,
+  type ParejaCompleta,
+} from "@/lib/club/parejas";
 import { BotonApuntarme } from "./BotonApuntarme";
 import { motivoParaNoApuntarse, mostrarApuntarme } from "@/lib/torneos/autoinscripcion";
 
@@ -78,6 +87,28 @@ export default async function TorneoInternoPage({
 
   const nombreDe = (ficha: string) => nombrePorFicha.get(ficha) ?? "Socio";
 
+  // POR PAREJAS (0062). Las parejas completas (para encuentros y clasificación) y, para la
+  // lista, todas, también una a medias.
+  const porParejas = torneo.porParejas && torneo.organizadoEn === "app";
+  const listas = porParejas
+    ? parejasListas(
+        torneo.parejas,
+        torneo.inscritos.map((i) => ({ ficha: i.ficha, nombre: i.nombre, pareja: i.pareja, tablero: i.tablero }))
+      )
+    : null;
+  const parejasCompletas: ParejaCompleta[] = listas && "parejas" in listas ? listas.parejas : [];
+  const parejaDe = mapaDeParejas(parejasCompletas);
+  const nombrePareja = new Map(torneo.parejas.map((p) => [p.id, p.nombre]));
+  const parejasVista: ParejaVista[] | null = porParejas
+    ? torneo.parejas.map((p) => {
+        const de = (t: 1 | 2) => {
+          const i = torneo.inscritos.find((x) => x.pareja === p.id && x.tablero === t);
+          return i ? nombreDe(i.ficha) : "—";
+        };
+        return { id: p.id, nombre: p.nombre, tablero1: de(1), tablero2: de(2) };
+      })
+    : null;
+
   // QUÉ LE PASA A CADA UNO EN CADA RONDA (0060): la misma fuente que la clasificación y el
   // emparejador (`situaciones`), para que la pantalla no cuente otra cosa.
   const regla = reglaDelTorneo(torneo);
@@ -108,6 +139,8 @@ export default async function TorneoInternoPage({
             ? `; en ${regla.finalesSinBye === 1 ? "la última ronda" : `las ${regla.finalesSinBye} últimas rondas`} no puntúan`
             : ""
         }.`;
+
+  const cifra = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(1));
 
   // PETICIONES DE JUGAR EN LA APP (0059) de mis partidas sin resultado: quién la ha pedido.
   // La RLS de `challenges` solo deja ver las propias, que son justo estas.
@@ -159,20 +192,45 @@ export default async function TorneoInternoPage({
     estadoTorneo: torneo.estado,
     hayRondas: torneo.rondas.length > 0,
     fichaActiva: (jugadores ?? []).some((j) => j.id === miFicha),
+    porParejas: torneo.porParejas,
   };
   const apuntarmeVisible = mostrarApuntarme(paraApuntarse);
   const yoInscrito = miFicha !== null && inscritoPorFicha.has(miFicha);
   const esJunta = Boolean(sesion?.esJunta);
 
-  const rondas: RondaVista[] = torneo.rondas.map((r) => ({
+  const rondas: RondaVista[] = torneo.rondas.map((r) => {
+    // Por parejas: los encuentros de la ronda, para la cabecera de cada uno y el descanso.
+    const deParejas = porParejas
+      ? encuentrosDeRonda(r, parejaDe, parejasCompletas.map((p) => p.id))
+      : null;
+    const cabeceraDe = (blancas: string): string | null => {
+      if (!deParejas) return null;
+      const yo = parejaDe.get(blancas);
+      if (!yo || yo.tablero !== 1) return null;
+      const enc = deParejas.encuentros.find((x) => x.blancas === yo.pareja);
+      if (!enc) return null;
+      const marcador = enc.puntos ? ` ${cifra(enc.puntos.blancas)}–${cifra(enc.puntos.negras)} ` : " – ";
+      return `${nombrePareja.get(enc.blancas) ?? "Pareja"}${marcador}${nombrePareja.get(enc.negras) ?? "Pareja"}`;
+    };
+    return {
     id: r.id,
     numero: r.numero,
     fechaHora: r.fechaHora,
-    descansaNombre: r.descansa ? (nombrePorFicha.get(r.descansa) ?? "Socio") : null,
-    noJuegan: torneo.inscritos.flatMap((i) => {
-      const motivo = porQueNoJuega(sits.get(i.ficha)?.get(r.numero));
-      return motivo ? [`${nombreDe(i.ficha)} (${motivo})`] : [];
-    }),
+    descansaNombre: deParejas
+      ? deParejas.descansa
+        ? `la pareja ${nombrePareja.get(deParejas.descansa) ?? ""}`
+        : null
+      : r.descansa
+        ? (nombrePorFicha.get(r.descansa) ?? "Socio")
+        : null,
+    ...(deParejas ? { descansaPuntos: "+1 de encuentro" } : {}),
+    // Por parejas no hay descansos pedidos ni retiradas: nadie más "no juega".
+    noJuegan: deParejas
+      ? []
+      : torneo.inscritos.flatMap((i) => {
+          const motivo = porQueNoJuega(sits.get(i.ficha)?.get(r.numero));
+          return motivo ? [`${nombreDe(i.ficha)} (${motivo})`] : [];
+        }),
     pares: r.emparejamientos.map((e, i) => {
       const par = r.pares[i];
       // Una propuesta solo cuenta mientras no hay resultado. El trigger de la 0057 la
@@ -208,11 +266,13 @@ export default async function TorneoInternoPage({
         peticion: par ? (peticionPorPar.get(par.id) ?? null) : null,
         liveId: par ? (vivaPorPar.get(par.id) ?? null) : null,
         incomparecencia: e.incomparecencia ?? null,
+        encuentro: cabeceraDe(e.blancas),
       };
     }),
-  }));
+    };
+  });
 
-  const tuMesa = await calcularTuMesa(torneo, sesion?.playerId ?? null, nombreDe, supabase, sits);
+  const tuMesa = await calcularTuMesa(torneo, sesion?.playerId ?? null, nombreDe, supabase, sits, parejaDe);
 
   // LA ÚLTIMA RONDA, PARA CAMBIARLA A MANO (0060): suizo de la app en curso, con mesas y
   // sin nada apuntado todavía. El servidor lo vuelve a comprobar (y las partidas en vivo).
@@ -221,6 +281,7 @@ export default async function TorneoInternoPage({
     esJunta &&
     torneo.organizadoEn === "app" &&
     torneo.sistema === "suizo" &&
+    !porParejas &&
     torneo.estado === "en_curso" &&
     ultimaRonda &&
     ultimaRonda.emparejamientos.length > 0 &&
@@ -253,7 +314,7 @@ export default async function TorneoInternoPage({
     regla: reglaDelTorneo(torneo),
   });
   const esSuizo = torneo.sistema === "suizo";
-  const cifra = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(1));
+  const tablaParejas = porParejas ? clasificarParejas(torneo.rondas, parejasCompletas, torneo.sistema) : [];
   const hayPartidas = torneo.rondas.some((r) =>
     r.emparejamientos.some((e) => e.resultado !== null)
   );
@@ -276,7 +337,7 @@ export default async function TorneoInternoPage({
     <main className="min-h-dvh bg-fondo pb-10">
       <Cabecera
         titulo={torneo.nombre}
-        subtitulo={`${torneo.sistema === "liguilla" ? "Liguilla" : "Suizo"}${
+        subtitulo={`${torneo.sistema === "liguilla" ? "Liguilla" : "Suizo"}${porParejas ? " por parejas" : ""}${
           torneo.rondasTotales ? ` · ${torneo.rondasTotales} rondas` : ""
         }`}
         volverA="/club/jugar/torneos" medida="panel"
@@ -304,7 +365,7 @@ export default async function TorneoInternoPage({
         )}
         {/* TUS AUSENCIAS (0060): pedir descanso para una ronda aún sin emparejar o
             retirarse. Solo en los suizos de la app. */}
-        {yo && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && torneo.estado !== "terminado" && (
+        {yo && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && !porParejas && torneo.estado !== "terminado" && (
           <TusAusencias
             tournamentId={torneo.id}
             rondas={rondasFuturas
@@ -318,9 +379,13 @@ export default async function TorneoInternoPage({
         {torneo.estado === "terminado" && (
           <Banner tipo="ok">
             Torneo terminado.
-            {hayPartidas && tabla.length > 0
-              ? ` Gana ${nombrePorFicha.get(tabla[0].ficha) ?? "el primero de la tabla"}.`
-              : ""}
+            {porParejas
+              ? hayPartidas && tablaParejas.length > 0
+                ? ` Gana la pareja ${tablaParejas[0].nombre}.`
+                : ""
+              : hayPartidas && tabla.length > 0
+                ? ` Gana ${nombrePorFicha.get(tabla[0].ficha) ?? "el primero de la tabla"}.`
+                : ""}
           </Banner>
         )}
         {torneo.notas && (
@@ -384,8 +449,9 @@ export default async function TorneoInternoPage({
           cambioManual={cambioManual}
           byesMedioPunto={torneo.byesMedioPunto}
           rondasFinalesSinBye={torneo.rondasFinalesSinBye}
+          parejas={parejasVista}
         />
-        {esJunta && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && torneo.estado !== "terminado" && (
+        {esJunta && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && !porParejas && torneo.estado !== "terminado" && (
           <div className="mt-4">
             <AusenciasJunta
               tournamentId={torneo.id}
@@ -418,7 +484,67 @@ export default async function TorneoInternoPage({
           </div>
         )}
 
-        {hayPartidas && (
+        {/* CLASIFICACIÓN POR PAREJAS (0062): puntos de encuentro, puntos de partidas y el
+            desempate de su sistema. */}
+        {porParejas && hayPartidas && (
+          <section className="space-y-2">
+            <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
+              Clasificación
+            </h2>
+            <Tarjeta compacta>
+              <table className="w-full table-fixed text-sm">
+                <colgroup>
+                  <col className="w-6" />
+                  <col />
+                  <col className="w-10" />
+                  <col className="w-11" />
+                  <col className="w-10" />
+                </colgroup>
+                <thead>
+                  <tr className="text-left text-xs text-tinta-suave">
+                    <th className="pb-1 pr-1 font-medium">#</th>
+                    <th className="pb-1 pr-2 font-medium">Pareja</th>
+                    <th className="pb-1 text-right font-medium" title="Puntos de encuentro (2 ganar, 1 empatar)">
+                      Pts
+                    </th>
+                    <th className="pb-1 text-right font-medium" title="Puntos de las partidas">
+                      Part.
+                    </th>
+                    <th className="pb-1 text-right font-medium" title={esSuizo ? "Buchholz" : "Sonneborn-Berger"}>
+                      {esSuizo ? "Bu" : "SB"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tablaParejas.map((f, i) => {
+                    const p = parejasCompletas.find((x) => x.id === f.pareja);
+                    return (
+                      <tr key={f.pareja} className="border-t border-borde">
+                        <td className="py-1.5 pr-1 align-top text-tinta-suave">{i + 1}</td>
+                        <td className="py-1.5 pr-2 text-tinta">
+                          <span className="block truncate">{f.nombre}</span>
+                          {p && (
+                            <span className="block truncate text-xs text-tinta-suave">
+                              {nombreDe(p.tablero1)} · {nombreDe(p.tablero2)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1.5 text-right align-top font-semibold tabular-nums text-tinta">
+                          {cifra(f.puntos)}
+                        </td>
+                        <td className="py-1.5 text-right align-top tabular-nums text-tinta-suave">{cifra(f.partidas)}</td>
+                        <td className="py-1.5 text-right align-top tabular-nums text-tinta-suave">{cifra(f.desempate)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-tinta-suave">{DESEMPATES_PAREJAS[torneo.sistema]}</p>
+            </Tarjeta>
+          </section>
+        )}
+
+        {!porParejas && hayPartidas && (
           <section className="space-y-2">
             <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
               Clasificación
@@ -528,11 +654,20 @@ async function calcularTuMesa(
   miFicha: string | null,
   nombreDe: (ficha: string) => string,
   supabase: Awaited<ReturnType<typeof createServerSupabase>>,
-  sits: Map<string, Map<number, Situacion>>
+  sits: Map<string, Map<number, Situacion>>,
+  parejaDe: ReadonlyMap<string, { pareja: string; tablero: 1 | 2 }>
 ): Promise<TuMesaVista | null> {
   const ultima = torneo.rondas[torneo.rondas.length - 1];
   if (!miFicha || !ultima) return null;
   if (torneo.organizadoEn !== "app" || torneo.estado !== "en_curso") return null;
+
+  // POR PAREJAS (0062): si tu pareja no juega esta ronda, descansa (las dos partidas).
+  if (torneo.porParejas) {
+    const sentado = ultima.emparejamientos.some((e) => e.blancas === miFicha || e.negras === miFicha);
+    if (!sentado && parejaDe.has(miFicha) && ultima.emparejamientos.length > 0) {
+      return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansa tu pareja (+1 de encuentro)" };
+    }
+  }
 
   if (ultima.descansa === miFicha) {
     return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansas (+½)" };

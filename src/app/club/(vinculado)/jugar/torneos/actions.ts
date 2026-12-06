@@ -37,7 +37,7 @@ import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
 import { instanteDesdeHoraMadrid } from "@/lib/fecha-madrid";
 import { leerTorneo, type TorneoInterno } from "./datos";
 import { refrescar } from "./refrescar";
-import { decidirRonda } from "./decidir-ronda";
+import { decidirRonda, decidirRondaParejas } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
 
@@ -125,6 +125,8 @@ export async function crearTorneoInterno(datos: {
   byesMedioPunto?: number;
   /** En las últimas N rondas un descanso pedido vale 0 (0060). Por defecto 1. */
   rondasFinalesSinBye?: number;
+  /** Torneo por parejas (0062). Solo en los que se juegan en la app. */
+  porParejas?: boolean;
 }): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
@@ -183,6 +185,8 @@ export async function crearTorneoInterno(datos: {
       base_min: baseMin,
       incremento_s: incrementoS,
       rondas_totales: rondasTotales,
+      // POR PAREJAS solo en la app: en ChessPairings el formato lo lleva ChessPairings.
+      por_parejas: datos.porParejas === true && organizadoEn === "app",
       ...regla,
     })
     .select("id")
@@ -281,11 +285,13 @@ export async function cambiarInscripcion(
   const supabase = await createServerSupabase();
   const { data: torneo } = await supabase
     .from("club_tournaments")
-    .select("estado")
+    .select("estado, por_parejas")
     .eq("id", tournamentId)
     .single();
   const YA_EMPEZADO = "El torneo ya ha empezado: no se puede cambiar la lista de inscritos.";
   if (torneo?.estado !== "inscripcion") return { error: YA_EMPEZADO };
+  // Por parejas se inscribe la PAREJA entera (`crearPareja`): un jugador suelto no juega.
+  if (torneo.por_parejas === true) return { error: POR_PAREJAS };
   const rondas = await tieneRondas(supabase, tournamentId);
   if ("error" in rondas) return { error: rondas.error };
   if (rondas.hay) return { error: YA_EMPEZADO };
@@ -313,6 +319,107 @@ export async function cambiarInscripcion(
     if (error) return { error: error.message };
   }
 
+  await refrescar(tournamentId);
+  return {};
+}
+
+const POR_PAREJAS = "Este torneo es por parejas: se apunta la pareja entera, con «Formar pareja».";
+
+/**
+ * La junta forma una PAREJA (0062) e inscribe a sus dos jugadores, cada uno en su tablero
+ * (fijo todo el torneo). Solo en inscripción y antes de la ronda 1, como la lista de
+ * siempre. Si inscribir falla, la pareja se deshace: no queda una pareja vacía.
+ */
+export async function crearPareja(
+  tournamentId: string,
+  nombreEscrito: string,
+  tablero1: string,
+  tablero2: string
+): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.esJunta) return { error: "No autorizado" };
+
+  const nombre = nombreEscrito.replace(/\s+/g, " ").trim();
+  if (nombre.length < 1 || nombre.length > 60) return { error: "Ponle a la pareja un nombre de hasta 60 letras." };
+  if (!tablero1 || !tablero2) return { error: "Elige a los dos jugadores de la pareja." };
+  if (tablero1 === tablero2) return { error: "Una pareja son dos jugadores distintos." };
+
+  const supabase = await createServerSupabase();
+  const { data: torneo, error: errorTorneo } = await supabase
+    .from("club_tournaments")
+    .select("estado, por_parejas")
+    .eq("id", tournamentId)
+    .maybeSingle();
+  if (errorTorneo) return { error: "No se ha podido leer el torneo. Prueba otra vez." };
+  if (!torneo) return { error: "Ese torneo no existe." };
+  if (torneo.por_parejas !== true) return { error: "Este torneo no es por parejas." };
+  const YA_EMPEZADO = "El torneo ya ha empezado: no se pueden cambiar las parejas.";
+  if (torneo.estado !== "inscripcion") return { error: YA_EMPEZADO };
+  const rondas = await tieneRondas(supabase, tournamentId);
+  if ("error" in rondas) return { error: rondas.error };
+  if (rondas.hay) return { error: YA_EMPEZADO };
+
+  const { data: yaDentro, error: errorDentro } = await supabase
+    .from("club_tournament_players")
+    .select("player_id")
+    .eq("tournament_id", tournamentId)
+    .in("player_id", [tablero1, tablero2]);
+  if (errorDentro) return { error: "No se ha podido comprobar la lista. Prueba otra vez." };
+  if ((yaDentro ?? []).length > 0) return { error: "Alguno de los dos ya está en otra pareja de este torneo." };
+
+  const { data: pareja, error: errorPareja } = await supabase
+    .from("club_tournament_teams")
+    .insert({ tournament_id: tournamentId, nombre })
+    .select("id")
+    .single();
+  if (errorPareja) {
+    return {
+      error: errorPareja.code === "23505" ? `Ya hay una pareja que se llama «${nombre}».` : "No se ha podido crear la pareja.",
+    };
+  }
+
+  const { error: errorInscribir } = await supabase.from("club_tournament_players").insert([
+    { tournament_id: tournamentId, player_id: tablero1, elo_inicial: ELO_POR_DEFECTO, team_id: pareja.id, tablero: 1 },
+    { tournament_id: tournamentId, player_id: tablero2, elo_inicial: ELO_POR_DEFECTO, team_id: pareja.id, tablero: 2 },
+  ]);
+  if (errorInscribir) {
+    await supabase.from("club_tournament_teams").delete().eq("id", pareja.id);
+    await refrescar(tournamentId);
+    return {
+      error:
+        errorInscribir.code === "23505"
+          ? "Alguno de los dos ya está en otra pareja de este torneo."
+          : "No se ha podido inscribir a la pareja. Prueba otra vez.",
+    };
+  }
+
+  await refrescar(tournamentId);
+  return {};
+}
+
+/** Deshace una pareja (0062): sus dos inscripciones se van con ella (cascada de la 0062). */
+export async function borrarPareja(tournamentId: string, parejaId: string): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.esJunta) return { error: "No autorizado" };
+
+  const supabase = await createServerSupabase();
+  const { data: torneo } = await supabase
+    .from("club_tournaments")
+    .select("estado")
+    .eq("id", tournamentId)
+    .maybeSingle();
+  const YA_EMPEZADO = "El torneo ya ha empezado: no se pueden cambiar las parejas.";
+  if (torneo?.estado !== "inscripcion") return { error: YA_EMPEZADO };
+  const rondas = await tieneRondas(supabase, tournamentId);
+  if ("error" in rondas) return { error: rondas.error };
+  if (rondas.hay) return { error: YA_EMPEZADO };
+
+  const { error } = await supabase
+    .from("club_tournament_teams")
+    .delete()
+    .eq("id", parejaId)
+    .eq("tournament_id", tournamentId);
+  if (error) return { error: "No se ha podido deshacer la pareja." };
   await refrescar(tournamentId);
   return {};
 }
@@ -346,7 +453,7 @@ export async function crearInvitado(
   const admin = createAdminClient();
   const { data: torneo, error: errorTorneo } = await admin
     .from("club_tournaments")
-    .select("estado, organizado_en, sistema")
+    .select("estado, organizado_en, sistema, por_parejas")
     .eq("id", tournamentId)
     .maybeSingle();
   if (errorTorneo) return { error: "No se ha podido leer el torneo. Prueba otra vez." };
@@ -355,7 +462,10 @@ export async function crearInvitado(
   // En inscripción vale cualquier torneo, también los de ChessPairings (la lista de
   // inscritos es nuestra, como con los socios). Empezado, solo un suizo de la app: es el
   // único al que se incorpora a alguien tarde (0060).
-  if (torneo.estado !== "inscripcion" && (torneo.organizado_en !== "app" || torneo.sistema !== "suizo")) {
+  if (
+    torneo.estado !== "inscripcion" &&
+    (torneo.organizado_en !== "app" || torneo.sistema !== "suizo" || torneo.por_parejas === true)
+  ) {
     return { error: "El torneo ya ha empezado: no se puede meter a nadie más." };
   }
 
@@ -385,6 +495,12 @@ export async function crearInvitado(
       .single();
     if (error || !creada) return { error: "No se ha podido crear el invitado. Prueba otra vez." };
     ficha = creada.id as string;
+  }
+
+  // POR PAREJAS (0062) no se inscribe suelto: se elige al formar la pareja.
+  if (torneo.por_parejas === true) {
+    await refrescar(tournamentId);
+    return { aviso: `${datos.nombre} ya está creado como invitado: elígelo al formar una pareja.` };
   }
 
   // Con el torneo en inscripción y sin rondas, se inscribe ya (como marcar su casilla).
@@ -437,7 +553,7 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
 
   const admin = createAdminClient();
   const [torneoLeido, fichaLeida, rondas] = await Promise.all([
-    admin.from("club_tournaments").select("estado, organizado_en").eq("id", tournamentId).maybeSingle(),
+    admin.from("club_tournaments").select("estado, organizado_en, por_parejas").eq("id", tournamentId).maybeSingle(),
     miFicha
       ? admin.from("players").select("activo").eq("id", miFicha).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -455,6 +571,7 @@ export async function apuntarme(tournamentId: string, apuntar: boolean): Promise
     hayRondas: rondas.hay,
     fichaActiva: fichaLeida.data?.activo === true,
     apuntar,
+    porParejas: torneoLeido.data.por_parejas === true,
   });
   if (motivo || !miFicha) return { error: motivo ?? NO_TIENE_FICHA };
 
@@ -650,6 +767,9 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   // un resultado borrado en una ronda vieja daría puntos y colores falsos al emparejador.
   const numero = torneo.rondas.length + 1;
   const fichas = torneo.inscritos.map((i) => i.ficha);
+  // Lo que se empareja: jugadores o, en un torneo por parejas (0062), parejas. Cuenta para
+  // las rondas de una liguilla.
+  const unidades = torneo.porParejas ? torneo.parejas.map((p) => p.id) : fichas;
 
   // ORDEN INICIAL (TPN). Se reutilizan solo si son exactamente 1..N (`tpnsCompletos`):
   // con alguno a null (los torneos de antes de la 0058, que entran aquí con la fuerza de
@@ -695,7 +815,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       : torneo.inscritos,
   };
 
-  const decision = decidirRonda(preparado, numero);
+  const decision = torneo.porParejas ? decidirRondaParejas(preparado, numero) : decidirRonda(preparado, numero);
   if ("error" in decision) return { error: decision.error };
 
   // EL TORNEO SE RECLAMA ANTES DE ESCRIBIR LA RONDA 1. Pasar a 'en_curso' condicionado a
@@ -710,7 +830,7 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
       .from("club_tournaments")
       .update(
         torneo.sistema === "liguilla"
-          ? { estado: "en_curso", rondas_totales: calendarioLiguilla(fichas).length }
+          ? { estado: "en_curso", rondas_totales: calendarioLiguilla(unidades).length }
           : { estado: "en_curso" }
       )
       .eq("id", tournamentId)
@@ -779,18 +899,25 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   if (numero === 1) {
     const { data: ahora, error: errorReleer } = await supabase
       .from("club_tournament_players")
-      .select("player_id")
+      .select("player_id, team_id, tablero")
       .eq("tournament_id", tournamentId);
     if (errorReleer) return fallar(errorReleer.message);
     if (!mismasFichas(fichas, (ahora ?? []).map((f) => f.player_id as string))) {
       return fallar(LISTA_CAMBIADA, true);
+    }
+    // Por parejas, también quién va con quién y en qué tablero: deshacer una pareja y
+    // rehacerla con los mismos jugadores no cambia la lista, pero sí la ronda.
+    if (torneo.porParejas) {
+      const antes = torneo.inscritos.map((i) => `${i.ficha}|${i.pareja}|${i.tablero}`);
+      const despues = (ahora ?? []).map((f) => `${f.player_id}|${f.team_id}|${f.tablero}`);
+      if (!mismasFichas(antes, despues)) return fallar(LISTA_CAMBIADA, true);
     }
     // Una liguilla que se reclamó con otra lista (la llamada que paró por LISTA_CAMBIADA)
     // tiene guardadas las rondas de aquella: se ponen las de esta, que es la definitiva.
     if (!reclamado && torneo.sistema === "liguilla") {
       const { error: errorTotales } = await supabase
         .from("club_tournaments")
-        .update({ rondas_totales: calendarioLiguilla(fichas).length })
+        .update({ rondas_totales: calendarioLiguilla(unidades).length })
         .eq("id", tournamentId);
       if (errorTotales) return fallar(errorTotales.message);
     }
@@ -880,7 +1007,8 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   // él). Las acciones de ausencias hacen lo mismo al revés (escriben y luego miran la
   // ronda): con "escribir y luego leer" en los dos lados, uno de los dos ve al otro.
   // Si no cuadra, la ronda se deshace y la junta pulsa otra vez.
-  if (torneo.sistema === "suizo") {
+  // (Por parejas no hay ausencias: no hace falta.)
+  if (torneo.sistema === "suizo" && !torneo.porParejas) {
     const [{ data: filas, error: errorFilas }, { data: pedidos, error: errorPedidos }] = await Promise.all([
       supabase
         .from("club_tournament_players")

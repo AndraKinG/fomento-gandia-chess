@@ -122,6 +122,7 @@ export const GUIA: readonly SeccionGuia[] = [
       "Suizo con el sistema holandés de la FIDE (nunca repite rival) o liguilla, con su ritmo de juego",
       "Apuntar o quitar inscritos; los socios también se apuntan solos",
       "Añadir invitados que no son del club, con su nombre y su ELO: juegan el torneo pero no salen en los socios",
+      "Torneos por parejas (suizo o liguilla): la junta forma cada pareja con su tablero 1 y su tablero 2; gana el encuentro quien más puntos suma (2 ganar, 1 empatar)",
       "Generar cada ronda cuando la anterior tenga todos los resultados",
       "Poner la hora de la ronda (hora de Madrid): a quien juega le llega un aviso una hora antes",
       "Apuntar incomparecencias (no vino blancas, negras o ninguno): no cuentan como partida jugada",

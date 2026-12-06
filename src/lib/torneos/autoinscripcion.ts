@@ -22,6 +22,8 @@ export type ParaApuntarse = {
   fichaActiva: boolean;
   /** true para apuntarse, false para desapuntarse. */
   apuntar: boolean;
+  /** Torneo por parejas (0062): se apunta la pareja, y eso lo hace la junta. */
+  porParejas?: boolean;
 };
 
 export const NO_TIENE_FICHA =
@@ -30,6 +32,8 @@ export const YA_CERRADO =
   "El torneo ya ha empezado: la lista de inscritos está cerrada. Si hace falta un cambio, habla con la junta.";
 export const SOLO_APP =
   "Este torneo se lleva en ChessPairings: las inscripciones van como digan sus bases (normalmente, por el WhatsApp del club).";
+export const POR_PAREJAS_SOLO_JUNTA =
+  "Este torneo es por parejas: las parejas las forma la junta. Díselo si quieres jugar.";
 export const DE_BAJA =
   "Tu ficha está dada de baja en el club. Habla con la junta si quieres apuntarte.";
 
@@ -40,6 +44,7 @@ export function motivoParaNoApuntarse(d: ParaApuntarse): string | null {
   // 2026-10-07): la lista de inscritos ni se enseña, y apuntarse aquí sería escribir en
   // una lista que nadie mira.
   if (d.organizadoEn !== "app") return SOLO_APP;
+  if (d.porParejas) return POR_PAREJAS_SOLO_JUNTA;
   if (d.estadoTorneo !== "inscripcion" || d.hayRondas) return YA_CERRADO;
   // Desapuntarse se deja siempre mientras la lista esté abierta: alguien de baja que
   // seguía inscrito no tiene por qué quedarse dentro.
@@ -53,10 +58,14 @@ export function motivoParaNoApuntarse(d: ParaApuntarse): string | null {
  * baja sí, con el motivo en vez del botón, para que sepa por qué no puede.
  */
 export function mostrarApuntarme(
-  d: Pick<ParaApuntarse, "miFicha" | "organizadoEn" | "estadoTorneo" | "hayRondas">
+  d: Pick<ParaApuntarse, "miFicha" | "organizadoEn" | "estadoTorneo" | "hayRondas" | "porParejas">
 ): boolean {
   return (
-    Boolean(d.miFicha) && d.organizadoEn === "app" && d.estadoTorneo === "inscripcion" && !d.hayRondas
+    Boolean(d.miFicha) &&
+    d.organizadoEn === "app" &&
+    !d.porParejas &&
+    d.estadoTorneo === "inscripcion" &&
+    !d.hayRondas
   );
 }
 

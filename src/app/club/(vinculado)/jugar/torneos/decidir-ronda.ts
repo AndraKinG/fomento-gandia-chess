@@ -11,6 +11,13 @@ import {
 import { emparejarHolandes, type EntradaHolandes, type SalidaHolandes } from "@/lib/club/holandes";
 import { derivarEstado } from "@/lib/club/holandes/estado";
 import { juegaLaRonda, reglaDelTorneo } from "@/lib/club/situacion";
+import {
+  mapaDeParejas,
+  ordenDeParejas,
+  parejasListas,
+  partidasDeEncuentros,
+  rondaDeParejas,
+} from "@/lib/club/parejas";
 import type { ViolacionColor } from "@/lib/club/holandes/tipos";
 import type { TorneoInterno } from "./datos";
 
@@ -228,4 +235,82 @@ function rondaLiguilla(
     rondaLiguillaPorCalendario(porTpn, torneo.rondas) ?? siguienteRondaLiguilla(porTpn, torneo.rondas);
   if (!ronda) return { error: SIN_EMPAREJAMIENTO };
   return { emparejamientos: ronda.emparejamientos, descansa: ronda.descansa };
+}
+
+/**
+ * La ronda `numero` de un torneo POR PAREJAS (0062). Se le presenta al mismo `decidirRonda`
+ * un torneo en el que cada pareja es un "jugador" y cada encuentro una "partida"
+ * (`rondaDeParejas`), y lo que sale se convierte en partidas, dos por encuentro
+ * (`partidasDeEncuentros`). Así el suizo oficial y la liguilla, con todas sus guardas
+ * (nunca revancha, rondas completas, ronda sin partidas), valen igual para parejas.
+ *
+ * Las parejas tienen que estar completas (`parejasListas`) y los jugadores con su TPN: el
+ * orden de las parejas sale de ellos (`ordenDeParejas`). Una pareja que descansa no se
+ * guarda en ningún sitio: es la que no juega.
+ */
+/** "Con 4 jugadores caben…" → "Con 4 parejas caben…" (y "dos jugadores" → "dos parejas"). */
+export function deJugadoresAParejas(texto: string): string {
+  return texto.replace(/\bjugadores\b/g, "parejas").replace(/\bjugador\b/g, "pareja");
+}
+
+export function decidirRondaParejas(
+  torneo: TorneoInterno,
+  numero: number,
+  emparejar: Emparejador = emparejarHolandes
+): DecisionRonda {
+  const listas = parejasListas(
+    torneo.parejas,
+    torneo.inscritos.map((i) => ({ ficha: i.ficha, nombre: i.nombre, pareja: i.pareja, tablero: i.tablero }))
+  );
+  if ("error" in listas) return listas;
+
+  const tpnDe = new Map<string, number>();
+  for (const i of torneo.inscritos) {
+    if (i.tpn === null) return { error: FALLO };
+    tpnDe.set(i.ficha, i.tpn);
+  }
+  const orden = ordenDeParejas(listas.parejas, tpnDe);
+  const parejaDe = mapaDeParejas(listas.parejas);
+  const ids = listas.parejas.map((p) => p.id);
+
+  const comoParejas: TorneoInterno = {
+    ...torneo,
+    // Sin ausencias por parejas: quien falta pierde su partida por incomparecencia.
+    descansosPedidos: [],
+    inscritos: listas.parejas.map((p) => ({
+      ficha: p.id,
+      nombre: p.nombre,
+      eloInicial: 0,
+      tpn: orden.get(p.id) ?? null,
+      eloSiembra: null,
+      entraEnRonda: 1,
+      retiradoDesde: null,
+      pareja: null,
+      tablero: null,
+    })),
+    rondas: torneo.rondas.map((r) => rondaDeParejas(r, parejaDe, ids)),
+  };
+
+  const decision = decidirRonda(comoParejas, numero, emparejar);
+  // Los textos de `decidirRonda` hablan de jugadores; aquí los "jugadores" son parejas.
+  if ("error" in decision) return { error: deJugadoresAParejas(decision.error) };
+
+  let partidas: { blancas: string; negras: string }[];
+  try {
+    partidas = partidasDeEncuentros(decision.emparejamientos, new Map(listas.parejas.map((p) => [p.id, p])));
+  } catch (e) {
+    console.error("[torneo] decidirRondaParejas", torneo.id, numero, e);
+    return { error: FALLO };
+  }
+  const descansa = decision.descansa
+    ? ` Descansa la pareja «${listas.parejas.find((p) => p.id === decision.descansa)?.nombre ?? "?"}».`
+    : "";
+  return {
+    emparejamientos: partidas,
+    // El descanso es de la PAREJA: ninguno de sus dos se sienta, y ninguna ficha "descansa".
+    descansa: null,
+    ...(decision.aviso || descansa
+      ? { aviso: `${decision.aviso ?? `Ronda ${numero} generada.`}${descansa}` }
+      : {}),
+  };
 }

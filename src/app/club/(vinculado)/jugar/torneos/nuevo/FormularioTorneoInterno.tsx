@@ -17,6 +17,8 @@ export function FormularioTorneoInterno() {
   const [finalesSinBye, setFinalesSinBye] = useState("1");
   // Dónde se organiza. Es la primera decisión y condiciona el resto del formulario.
   const [donde, setDonde] = useState<"app" | "chesspairings">("app");
+  /** Por parejas (0062): equipos de 2, cada uno en su tablero. Solo en la app. */
+  const [porParejas, setPorParejas] = useState(false);
   const [cadencia, setCadencia] = useState<Cadencia>({ baseMin: 10, incrementoS: 5 });
   const [pendiente, startTransition] = useTransition();
   const router = useRouter();
@@ -41,6 +43,7 @@ export function FormularioTorneoInterno() {
               fechaInicio: String(fd.get("fechaInicio") ?? ""),
               notas: String(fd.get("notas") ?? ""),
               organizadoEn: donde,
+              porParejas: donde === "app" && porParejas,
               ...(donde === "app" && sistema === "suizo"
                 ? {
                     rondas: Number(rondas),
@@ -118,6 +121,27 @@ export function FormularioTorneoInterno() {
           )}
         </div>
 
+        {/* POR PAREJAS (0062): se elige al crearlo y no cambia. */}
+        {donde === "app" && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-tinta">Modalidad</span>
+          <div className="flex gap-2">
+            <Opcion
+              activo={!porParejas}
+              onClick={() => setPorParejas(false)}
+              titulo="Individual"
+              detalle="Cada uno juega por sí mismo."
+            />
+            <Opcion
+              activo={porParejas}
+              onClick={() => setPorParejas(true)}
+              titulo="Por parejas"
+              detalle="Equipos de 2: cada uno siempre en su tablero. Gana el encuentro quien más puntos suma."
+            />
+          </div>
+        </div>
+        )}
+
         {donde === "app" && (
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-tinta">Sistema de juego</span>
@@ -153,13 +177,16 @@ export function FormularioTorneoInterno() {
                 className="w-28 rounded-xl border border-borde bg-tarjeta p-3 text-tinta"
               />
               <p className="text-xs text-tinta-suave">
-                Sin repetir rival caben la mitad de los jugadores, redondeando hacia arriba: con 8 jugadores, 4 rondas; con 10, 5.
+                {porParejas
+                  ? "Sin repetir rival caben la mitad de las parejas, redondeando hacia arriba: con 6 parejas, 3 rondas; con 8, 4."
+                  : "Sin repetir rival caben la mitad de los jugadores, redondeando hacia arriba: con 8 jugadores, 4 rondas; con 10, 5."}
               </p>
             </div>
           )}
           {/* EL DESCANSO PEDIDO (0060): quien avisa de que no viene a una ronda no se
               empareja y suma lo que diga esta regla. Solo en los suizos de la app. */}
-          {sistema === "suizo" && donde === "app" && (
+          {/* Por parejas no hay descansos pedidos: quien falta pierde su partida. */}
+          {sistema === "suizo" && donde === "app" && !porParejas && (
             <div className="flex flex-wrap gap-4">
               <div className="flex flex-col gap-1">
                 <label htmlFor="byes-medio-punto" className="text-sm font-medium text-tinta">

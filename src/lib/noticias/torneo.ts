@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clasificar } from "@/lib/club/clasificacion";
+import { clasificarParejas, parejasListas } from "@/lib/club/parejas";
 import { reglaDelTorneo } from "@/lib/club/situacion";
 import { leerTorneoChessPairings } from "@/lib/import/chesspairings-leer";
 import { leerTorneo } from "@/app/club/(vinculado)/jugar/torneos/datos";
@@ -33,6 +34,26 @@ async function datosDeTorneoApp(id: string): Promise<DatosTorneo | null> {
     });
   }
 
+  const conResultados = torneo.rondas.some((r) => r.emparejamientos.some((e) => e.resultado !== null));
+
+  // POR PAREJAS (0062): el podio es de PAREJAS, por su nombre, con sus puntos de
+  // encuentro. La misma clasificación que la pantalla.
+  if (torneo.porParejas) {
+    const listas = parejasListas(
+      torneo.parejas,
+      torneo.inscritos.map((i) => ({ ficha: i.ficha, nombre: i.nombre, pareja: i.pareja, tablero: i.tablero }))
+    );
+    if ("error" in listas) return null;
+    const filas = clasificarParejas(torneo.rondas, listas.parejas, torneo.sistema);
+    return {
+      nombre: torneo.nombre,
+      jugadores: reales,
+      rondas: torneo.rondasTotales ?? torneo.rondas.length,
+      podio: filas.slice(0, 3).map((f, i) => ({ puesto: i + 1, nombre: f.nombre, puntos: f.puntos })),
+      conResultados,
+    };
+  }
+
   // Mismos desempates que la pantalla del torneo: el podio no puede salir distinto.
   const tabla = clasificar(torneo.rondas, torneo.inscritos, {
     sistema: torneo.sistema,
@@ -40,7 +61,6 @@ async function datosDeTorneoApp(id: string): Promise<DatosTorneo | null> {
     pedidos: torneo.descansosPedidos,
     regla: reglaDelTorneo(torneo),
   });
-  const conResultados = torneo.rondas.some((r) => r.emparejamientos.some((e) => e.resultado !== null));
   return {
     nombre: torneo.nombre,
     jugadores: reales,
