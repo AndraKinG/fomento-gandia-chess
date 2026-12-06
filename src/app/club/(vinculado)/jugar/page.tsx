@@ -26,7 +26,7 @@ export default async function JugarPage() {
     await Promise.all([
     supabase
       .from("live_games")
-      .select("id, blancas_id, negras_id, resultado, creada_en, base_ms, incremento_ms")
+      .select("id, blancas_id, negras_id, resultado, creada_en, base_ms, incremento_ms, jugadas")
       .order("creada_en", { ascending: false })
       .limit(20),
     yo
@@ -79,6 +79,9 @@ export default async function JugarPage() {
     .filter(
       (p) =>
         p.resultado !== null &&
+        // Una partida acabada SIN NINGUNA JUGADA (por tiempo antes de mover) no tiene
+        // nada que ver: abrirla enseñaba un tablero vacío y parecía que fallaba.
+        (p.jugadas ?? []).length > 0 &&
         !desPrueba.has(p.blancas_id) &&
         !desPrueba.has(p.negras_id)
     )
