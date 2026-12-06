@@ -49,11 +49,21 @@ export function VisorPartida({
       //
       // El original primero y el limpiado de respaldo, y no al revés, para no tocar
       // nada de lo que ya funcionaba: si el lector se lo traga, se usa su lectura.
-      const c = new Chess();
+      //
+      // Y SI AÚN FALLA, SIN CABECERAS: un nombre con comillas dentro ("Ana "La Torre"
+      // Gil") rompe la cabecera para `chess.js`, aunque vaya escapado, y con ella toda la
+      // partida. Las jugadas no dependen de las cabeceras.
+      let c = new Chess();
       try {
         c.loadPgn(pgn);
       } catch {
-        c.loadPgn(paraReproducir(pgn));
+        try {
+          c = new Chess();
+          c.loadPgn(paraReproducir(pgn));
+        } catch {
+          c = new Chess();
+          c.loadPgn(paraReproducir(pgn).replace(/^\s*\[.*\]\s*$/gm, "").trim());
+        }
       }
       const historial = c.history({ verbose: true });
       if (historial.length === 0) return { error: "sin-jugadas" as const };

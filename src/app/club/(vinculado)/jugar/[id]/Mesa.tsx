@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { Chess } from "chess.js";
 import { createClient } from "@/lib/supabase/client";
@@ -136,18 +136,23 @@ export function Mesa({
    * cartel modal delante de algo que ya has leído. El resumen no se pierde: se queda
    * en la columna de la derecha para siempre.
    */
-  const [yaVisto] = useState(() => {
-    // Se lee al crear el estado y no en un efecto: en un efecto, la ventana llegaría
-    // a pintarse un instante antes de esconderse, que es justo el parpadeo que se
-    // quiere evitar. En el servidor no hay `localStorage`, y ahí devuelve false.
-    if (typeof window === "undefined") return false;
-    try {
-      return window.localStorage.getItem(`resumen-visto-${inicial.id}`) === "1";
-    } catch {
-      // Sin almacenamiento (modo privado, permisos): se comporta como antes.
-      return false;
-    }
-  });
+  //
+  // CON `useSyncExternalStore` Y NO LEYENDO `localStorage` AL CREAR EL ESTADO: así el
+  // servidor pintaba la ventana (no tiene `localStorage`) y el navegador no, y React
+  // daba el error de hidratación #418 en toda partida ya vista. Ahora el servidor la da
+  // por vista (no la pinta) y el navegador decide nada más montar, sin parpadeo.
+  const yaVisto = useSyncExternalStore(
+    sinSuscripcion,
+    () => {
+      try {
+        return window.localStorage.getItem(`resumen-visto-${inicial.id}`) === "1";
+      } catch {
+        // Sin almacenamiento (modo privado, permisos): se comporta como antes.
+        return false;
+      }
+    },
+    () => true
+  );
   const marcarVisto = useCallback(() => {
     try {
       localStorage.setItem(`resumen-visto-${inicial.id}`, "1");
@@ -1065,6 +1070,11 @@ function GuardarEnRepositorio({
       {error && <Banner tipo="error">{error}</Banner>}
     </div>
   );
+}
+
+/** `localStorage` no avisa de cambios en la misma pestaña: no hay a qué suscribirse. */
+function sinSuscripcion(): () => void {
+  return () => {};
 }
 
 /** PGN de una partida en vivo, para copiarla. Se arma aquí porque lo piden dos

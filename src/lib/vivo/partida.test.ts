@@ -324,6 +324,15 @@ describe("aPgn", () => {
     expect(aPgn(enJuego(["e4"]), datos)).toContain('[Result "*"]');
   });
 
+  it("un nombre con comillas no rompe el PGN (mote con comillas)", () => {
+    const e: Estado = { ...enJuego(["e4", "e5"]), resultado: "1-0", motivo: "abandono" };
+    const pgn = aPgn(e, { ...datos, blancas: 'Ana "La Torre" Gil' });
+    expect(pgn).toContain(`[White "Ana 'La Torre' Gil"]`);
+    const c = posicionDe([]);
+    c.loadPgn(pgn);
+    expect(c.history()).toEqual(["e4", "e5"]);
+  });
+
   it("lo que sale se puede volver a leer", () => {
     // Es lo que va a acabar en el repositorio: si no se puede releer, no sirve.
     const e: Estado = { ...enJuego(["e4", "e5", "Nf3", "Nc6"]), resultado: "1/2-1/2", motivo: "tablas-acordadas" };

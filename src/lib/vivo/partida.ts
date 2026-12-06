@@ -270,12 +270,16 @@ export function aPgn(
   datos: { blancas: string; negras: string; fecha: string; evento?: string }
 ): string {
   const resultado = estado.resultado ?? "*";
+  // UNA COMILLA DENTRO DE UN NOMBRE rompe la cabecera (un mote como «"La Torre"») y,
+  // para muchos lectores de PGN, la partida entera: `chess.js` no la acepta ni escapada.
+  // Se cambia por la simple, y la barra invertida se quita.
+  const limpio = (v: string) => v.replaceAll('"', "'").replaceAll("\\", "");
   const cabeceras = [
-    `[Event "${datos.evento ?? "Partida en la app"}"]`,
+    `[Event "${limpio(datos.evento ?? "Partida en la app")}"]`,
     `[Site "Fomento de Gandia"]`,
     `[Date "${datos.fecha.replaceAll("-", ".")}"]`,
-    `[White "${datos.blancas}"]`,
-    `[Black "${datos.negras}"]`,
+    `[White "${limpio(datos.blancas)}"]`,
+    `[Black "${limpio(datos.negras)}"]`,
     `[Result "${resultado}"]`,
   ].join("\n");
 
