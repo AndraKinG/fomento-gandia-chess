@@ -33,6 +33,16 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 
   /**
+   * QUE SAFARI DEL IPHONE NO CONVIERTA NÚMEROS EN ENLACES (2026-12-06). Por su cuenta,
+   * envuelve en un enlace lo que le parece un teléfono, una fecha o una dirección (ELOs,
+   * horas de ronda, marcadores...). Eso cambia la página por debajo de React, y cuando
+   * React luego quita o cambia ese texto falla con "Failed to execute 'removeChild'"
+   * (llegó a Admin → Errores desde la página de un torneo, Safari · iOS). Aquí no hay
+   * nada que deba ser un enlace que no lo hayamos puesto nosotros.
+   */
+  formatDetection: { telephone: false, date: false, address: false, email: false, url: false },
+
+  /**
    * LA TARJETA DE VISTA PREVIA de cualquier enlace del club (WhatsApp, Telegram...).
    *
    * No existía (auditoría del 2026-10-08): un enlace compartido salía sin imagen, que es
