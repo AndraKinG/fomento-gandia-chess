@@ -993,7 +993,7 @@ export function GestionTorneo({
         </div>
       )}
 
-      {/* BORRAR EL TORNEO: solo quien lo creó (o un admin), y solo si no se ha jugado
+      {/* BORRAR EL TORNEO: la junta o quien lo creó (y un admin), y solo si no se ha jugado
           nada — el ELO del club se recalcula de las partidas, así que borrar un torneo
           jugado reescribiría el ranking sin forma de deshacerlo. El servidor lo
           comprueba igual; esto solo evita ofrecer un botón que va a decir no. */}

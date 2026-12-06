@@ -437,13 +437,14 @@ export default async function TorneoInternoPage({
           // le lleguen los avisos, es justo lo que ChessPairings no tiene.
           organizadoEn={torneo.organizadoEn}
           urlPublica={torneo.urlPublica}
-          // Borrar es para deshacer una equivocación: quien lo creó (o un admin) y
-          // solo mientras no se haya jugado nada, porque los resultados cuentan para
-          // el ELO del club. El servidor lo vuelve a comprobar, con la partida en vivo
-          // incluida; esto solo decide si el botón se ofrece.
+          // Borrar es para deshacer una equivocación: la junta o quien lo creó (y un
+          // admin), y solo mientras no se haya jugado nada, porque los resultados cuentan
+          // para el ELO del club. El servidor lo vuelve a comprobar, con la partida en
+          // vivo incluida; esto solo decide si el botón se ofrece.
           puedeBorrar={
-            Boolean(sesion?.esJunta) &&
-            (Boolean(sesion?.esAdmin) || torneo.creadoPor === sesion?.userId) &&
+            (Boolean(sesion?.esJunta) ||
+              Boolean(sesion?.esAdmin) ||
+              (torneo.creadoPor !== null && torneo.creadoPor === sesion?.userId)) &&
             !hayPartidas
           }
           cambioManual={cambioManual}

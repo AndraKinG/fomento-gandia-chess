@@ -1682,7 +1682,10 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
 }
 
 /**
- * Borra un torneo interno entero. Lo puede borrar QUIEN LO CREÓ (y cualquier admin).
+ * Borra un torneo interno entero. Lo puede borrar CUALQUIERA DE LA JUNTA o QUIEN LO CREÓ
+ * (aunque ya no sea de la junta), y cualquier admin (pedido del propietario, 2026-12-06:
+ * antes solo quien lo creó, y un torneo de prueba de otro de la junta no lo podía quitar
+ * nadie más).
  *
  * SOLO SI NO SE HA JUGADO NADA, y esta es la parte importante: el ELO del club no se
  * guarda en ninguna tabla, se recalcula recorriendo todas las partidas con resultado
@@ -1698,7 +1701,7 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
  */
 export async function borrarTorneoInterno(tournamentId: string): Promise<Resultado> {
   const sesion = await sesionVerificada();
-  if (!sesion?.esJunta) return { error: "No autorizado" };
+  if (!sesion) return { error: "No autorizado" };
 
   const supabase = await createServerSupabase();
   const { data: torneo, error: errorTorneo } = await supabase
@@ -1709,10 +1712,11 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
   if (errorTorneo) return { error: errorTorneo.message };
   if (!torneo) return { error: "Ese torneo ya no existe." };
 
-  // `creado_por` puede ser null (se borró la cuenta de quien lo creó): entonces es
-  // cosa de admin, porque no hay de quién decir que era.
-  if (!sesion.esAdmin && torneo.creado_por !== sesion.userId) {
-    return { error: "Solo puede borrarlo quien lo creó." };
+  // `creado_por` puede ser null (se borró la cuenta de quien lo creó): entonces es cosa
+  // de la junta.
+  const esCreador = torneo.creado_por !== null && torneo.creado_por === sesion.userId;
+  if (!sesion.esJunta && !sesion.esAdmin && !esCreador) {
+    return { error: "Solo puede borrarlo quien lo creó o la junta." };
   }
 
   // UN FALLO AL LEER NO ES "NO HAY" (fallo del 2026-12-06): si no, un corte puntual
@@ -1762,7 +1766,10 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
     }
   }
 
-  const { error } = await supabase.from("club_tournaments").delete().eq("id", tournamentId);
+  // Quien lo creó y ya no es de la junta no pasa la RLS de borrar (es de la junta): para
+  // él, la clave de servicio, ya comprobado todo arriba.
+  const borrador = sesion.esJunta ? supabase : createAdminClient();
+  const { error } = await borrador.from("club_tournaments").delete().eq("id", tournamentId);
   if (error) return { error: error.message };
 
   await refrescar(tournamentId);

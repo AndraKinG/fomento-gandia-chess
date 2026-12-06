@@ -209,6 +209,7 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 
 ## Borrar un torneo: quien lo creó
 
+- **AMPLIADO A TODA LA JUNTA (2026-12-06, pedido del propietario)**: borra un torneo del club cualquiera de la junta o quien lo creó (aunque ya no sea de la junta, con la clave de servicio porque la RLS de borrar es de la junta), y un admin. Las condiciones de abajo no cambian: con resultados o con una mesa abierta en la app, no se borra.
 - **BORRAR UN TORNEO LO PUEDE HACER QUIEN LO CREÓ (2026-08-11, pedido del propietario tras crear uno de prueba que hubo que borrar con un script)**: el botón vive en el propio torneo, no solo en el panel. Para los creados a mano hace falta `tournaments.creado_por` (migración 0038; los internos ya lo tenían de la 0015) y **los del calendario de la FACV NO se borran** —la sync del viernes los traería otra vez, así que se comprueba en el servidor y para esconderlos está el interruptor "de interés"—. **Un torneo interno con algún resultado anotado NO se borra**: el ELO del club no se guarda, se recalcula de las partidas, así que borrarlo reescribiría el ranking sin forma de deshacerlo (eso se cierra, no se borra); tampoco si alguna mesa se abrió en la app, porque `live_games.club_pairing_id` es `on delete set null` y quedaría suelta. Dos pulsaciones, y la segunda dice qué se lleva por delante.
 
 ## Hora de ronda y aviso "empieza en una hora"
