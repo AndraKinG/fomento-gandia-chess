@@ -6,6 +6,7 @@ import { Chess } from "chess.js";
 import { createClient } from "@/lib/supabase/client";
 import { clienteEnVivo } from "@/lib/supabase/vivo";
 import { Tablero } from "@/components/ajedrez/Tablero";
+import { VisorPartida } from "@/components/ajedrez/VisorPartida";
 import { Boton } from "@/components/ui/Boton";
 import { Banner } from "@/components/ui/Banner";
 import { BotonCopiar } from "@/components/ui/BotonCopiar";
@@ -789,6 +790,12 @@ export function Mesa({
           ms={msArriba}
           corriendo={enJuego && turnoArriba}
         />
+        {/* PARTIDA TERMINADA: el visor del repositorio en vez del tablero de jugar, para
+            poder repasarla jugada a jugada (y analizarla). Antes se quedaba en la posición
+            final y para verla había que copiar el PGN y llevársela a otro sitio. */}
+        {p.resultado && p.jugadas.length > 0 ? (
+          <VisorPartida pgn={pgnDe(p)} volteado={miColor === "b"} alFinal />
+        ) : (
         <Tablero
           filas={juego.board()}
           volteado={miColor === "b"}
@@ -808,6 +815,7 @@ export function Mesa({
           onCancelar={() => setElegida(null)}
           deshabilitado={!meToca}
         />
+        )}
         <Jugador
           nombre={nombreAbajo}
           ficha={arriba === "blancas" ? p.negrasId : p.blancasId}
@@ -901,6 +909,8 @@ export function Mesa({
           </div>
         )}
 
+        {/* Terminada, las jugadas y "Copiar PGN" ya están en el visor, junto al tablero. */}
+        {!(p.resultado && p.jugadas.length > 0) && (
         <div className="rounded-2xl border border-borde bg-tarjeta">
           {/* Copiar el PGN también aquí, y no solo en el resumen del final: el
               resumen se cierra y no vuelve, y a mitad de partida también se quiere
@@ -929,6 +939,7 @@ export function Mesa({
             ))}
           </p>
         </div>
+        )}
 
         {/* Quién más está mirando, AL FINAL de la columna de al lado y no pegado al
             tablero: ahí se metía entre el reloj y las piezas, que es justo donde no

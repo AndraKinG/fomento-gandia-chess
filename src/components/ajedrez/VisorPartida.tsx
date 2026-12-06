@@ -26,10 +26,16 @@ export function VisorPartida({
   pgn,
   volteado: volteadoInicial = false,
   sala,
+  alFinal = false,
 }: {
   pgn: string;
   /** Arranca desde el punto de vista del dueño de la partida. */
   volteado?: boolean;
+  /**
+   * Arranca en la posición final y no en la inicial. Para una partida en vivo que acaba
+   * de terminar: quien la abre espera ver cómo quedó, y desde ahí va hacia atrás.
+   */
+  alFinal?: boolean;
   /** Si se pasa, se enseña quién más está mirando esta partida. */
   sala?: string;
 }) {
@@ -82,7 +88,9 @@ export function VisorPartida({
     }
   }, [pgn]);
 
-  const [indice, setIndice] = useState(0);
+  const [indice, setIndice] = useState(() =>
+    alFinal && !("error" in analisis) ? analisis.posiciones.length - 1 : 0
+  );
   const [volteado, setVolteado] = useState(volteadoInicial);
   // El hook va aquí, ANTES del retorno del PGN ilegible: los hooks se llaman siempre
   // y en el mismo orden, y colocarlo más abajo lo saltaría en esa rama.
