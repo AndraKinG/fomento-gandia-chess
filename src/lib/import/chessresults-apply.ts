@@ -141,10 +141,13 @@ export async function sincronizarActasCore(): Promise<ResumenSyncActas> {
     // El `alias` (migración 0035) entra en el cruce: hay socios cuya ficha va con
     // el nombre de uso ("Ximo") y el acta con el de pila ("Joaquim").
     // Sin las fichas de prueba (0040, y las del ensayo): nunca salen en un acta de verdad.
+    // Ni los invitados de los torneos del club (0061): no juegan el Interclubs con nosotros,
+    // y un rival con el mismo nombre se cruzaría con su ficha.
     const { data: players } = await admin
       .from("players")
       .select("id, nombre, alias")
-      .eq("de_prueba", false);
+      .eq("de_prueba", false)
+      .eq("invitado", false);
     const indiceFichas = indicePorNombre(
       (players ?? []).map((p) => ({
         id: p.id as string,

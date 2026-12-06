@@ -60,8 +60,11 @@ export async function solicitarVinculo(playerId: string): Promise<{ error?: stri
   // ofrece, pero la acción se puede llamar con cualquier id. Se lee con el cliente de
   // servicio porque quien aún no tiene ficha no puede leer `players` (0009).
   const { data: pedida } = await createAdminClient()
-    .from("players").select("de_prueba").eq("id", playerId).maybeSingle();
-  if (!pedida || pedida.de_prueba === true) return { error: "Esa ficha no se puede pedir" };
+    .from("players").select("de_prueba, invitado").eq("id", playerId).maybeSingle();
+  // Tampoco la de un invitado de un torneo (0061): no es socio del club.
+  if (!pedida || pedida.de_prueba === true || pedida.invitado === true) {
+    return { error: "Esa ficha no se puede pedir" };
+  }
 
   const { error } = await supabase
     .from("link_requests")

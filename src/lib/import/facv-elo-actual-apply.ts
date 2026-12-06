@@ -47,7 +47,12 @@ export async function actualizarEloActualCore(): Promise<{
     }
 
     const admin = createAdminClient();
-    const { data: players } = await admin.from("players").select("id, nombre, alias, elo_fide");
+    // Sin invitados (0061): el ranking de la FACV filtrado por el club solo trae socios, y
+    // un invitado con el mismo nombre se llevaría el ELO de otro.
+    const { data: players } = await admin
+      .from("players")
+      .select("id, nombre, alias, elo_fide")
+      .eq("invitado", false);
     const indice = indicePorNombre(
       (players ?? []).map((p) => ({
         id: p.id as string,

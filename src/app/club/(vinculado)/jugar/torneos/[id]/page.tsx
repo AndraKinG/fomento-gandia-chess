@@ -52,7 +52,7 @@ export default async function TorneoInternoPage({
   // Todos los jugadores activos, para la lista de inscripción.
   const { data: jugadores } = await supabase
     .from("players")
-    .select("id, nombre, apodo, de_prueba")
+    .select("id, nombre, apodo, de_prueba, invitado")
     .eq("activo", true)
     .order("nombre");
   // Las fichas de prueba (0040 y las del ensayo del Interclubs) solo se ofrecen a quien
@@ -73,6 +73,7 @@ export default async function TorneoInternoPage({
     nombre: nombreVisible(j),
     inscrito: inscritoPorFicha.has(j.id),
     elo: inscritoPorFicha.get(j.id)?.eloInicial ?? 0,
+    invitado: j.invitado === true,
   }));
 
   const nombreDe = (ficha: string) => nombrePorFicha.get(ficha) ?? "Socio";

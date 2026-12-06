@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { AnadirInvitado } from "./AnadirInvitado";
 import { useRouter } from "next/navigation";
 import { clienteEnVivo } from "@/lib/supabase/vivo";
 import Link from "next/link";
@@ -85,7 +86,14 @@ export type CambioManualVista = {
  */
 const paraElInput = horaMadridParaInput;
 
-export type SocioVista = { ficha: string; nombre: string; inscrito: boolean; elo: number };
+export type SocioVista = {
+  ficha: string;
+  nombre: string;
+  inscrito: boolean;
+  elo: number;
+  /** No es del club (0061): sale con su chapa en la lista de inscripción. */
+  invitado: boolean;
+};
 
 export function GestionTorneo({
   tournamentId,
@@ -439,6 +447,11 @@ export function GestionTorneo({
                     <span className="min-w-0 flex-1 truncate text-sm text-tinta">
                       {s.nombre}
                     </span>
+                    {s.invitado && (
+                      <span className="shrink-0 rounded-full bg-tarjeta-suave px-2 py-0.5 text-xs text-tinta-suave">
+                        invitado
+                      </span>
+                    )}
                     {/* Sin cifra al lado del nombre: era el ELO del club, apagado el
                         2026-08-13. Antes de eso se pintaba un "0" a quien no estaba
                         inscrito, que parecía un dato suyo y no lo era. */}
@@ -446,6 +459,9 @@ export function GestionTorneo({
                 </li>
               ))}
             </ul>
+            <div className="mt-3">
+              <AnadirInvitado tournamentId={tournamentId} />
+            </div>
           </Tarjeta>
         )}
       </section>
@@ -715,6 +731,17 @@ export function GestionTorneo({
                         <option value="negras">No vino negras (+/−)</option>
                         <option value="ambas">No vino ninguno (−/−)</option>
                       </select>
+                      {/* "Corregir como junta" en tu propia mesa se puede cerrar: si no,
+                          los botones se quedaban abiertos hasta recargar (pulido de la 0057). */}
+                      {p.esJuntaYMia && (
+                        <button
+                          type="button"
+                          onClick={() => setCorrigiendo((ids) => ids.filter((x) => x !== p.id))}
+                          className="px-1 text-xs text-tinta-suave underline"
+                        >
+                          Listo
+                        </button>
+                      )}
                     </span>
                   ) : (
                     <>

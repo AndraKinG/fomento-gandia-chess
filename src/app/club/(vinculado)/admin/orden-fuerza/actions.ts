@@ -284,8 +284,9 @@ export async function importarOrdenFuerza(
   // que la sincronización con la FACV: en `players` conviven "Apellidos, Nombre" y
   // "Nombre Apellidos", y con nombre exacto una ficha hecha a mano se quedaba sin
   // reconocer y el respaldo creaba una SEGUNDA ficha de la misma persona.
+  // Sin invitados de los torneos del club (0061), como en la sincronización con la FACV.
   const { data: todasLasFichas } = await admin
-    .from("players").select("id, nombre, alias, fide_id, activo");
+    .from("players").select("id, nombre, alias, fide_id, activo").eq("invitado", false);
   const indice = indicePorNombre(
     (todasLasFichas ?? []).map((p) => ({
       id: p.id as string,
@@ -505,7 +506,7 @@ export async function crearFichaManual(formData: FormData): Promise<{
   // Si ya existe una ficha para esa persona no se crea otra: es justo el duplicado que
   // este módulo intenta evitar. Se compara por conjunto de palabras, no por cadena,
   // porque en la base conviven los dos formatos de nombre.
-  const { data: todas } = await admin.from("players").select("id, nombre, activo");
+  const { data: todas } = await admin.from("players").select("id, nombre, activo, invitado");
   const existente = buscarFicha(
     nombre,
     indicePorNombre((todas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string })))
@@ -517,6 +518,25 @@ export async function crearFichaManual(formData: FormData): Promise<{
     // recupera sus partidas, su historial y su ELO en lugar de empezar de cero con una
     // ficha nueva que además dejaría dos personas donde hay una.
     const fila = (todas ?? []).find((p) => p.id === existente);
+    // UN INVITADO QUE SE HACE SOCIO (0061): se aprovecha su ficha de invitado, que deja de
+    // serlo, y sigue el alta normal (orden de fuerza incluido). Así conserva lo que jugó
+    // en los torneos del club en vez de quedar partido en dos fichas.
+    if (fila && fila.invitado === true) {
+      const { error: errorSocio } = await admin
+        .from("players")
+        .update({
+          invitado: false,
+          activo: true,
+          ...(eloFide !== null ? { elo_fide: eloFide } : {}),
+          ...(eloFeda !== null ? { elo_feda: eloFeda } : {}),
+          ...(eloOtro !== null ? { elo_otro: eloOtro } : {}),
+          ...(fideId ? { fide_id: fideId } : {}),
+          ...(fedaId ? { feda_id: fedaId } : {}),
+        })
+        .eq("id", existente);
+      if (errorSocio) return { error: "No se pudo pasar la ficha de invitado a socio." };
+      return colocarAltaManual(admin, existente, nombre, { eloFide, eloFeda, eloOtro }, alOrden, season, true);
+    }
     if (fila && fila.activo === false) {
       const { error: errorAlta } = await admin
         .from("players")
@@ -543,8 +563,6 @@ export async function crearFichaManual(formData: FormData): Promise<{
     return { error: `Ya hay una ficha para ese nombre. Revísala en la lista antes de crear otra.` };
   }
 
-  const elos = { eloFide, eloFeda, eloOtro };
-
   const { data: creada, error: errorFicha } = await admin
     .from("players")
     .insert({
@@ -559,12 +577,31 @@ export async function crearFichaManual(formData: FormData): Promise<{
     .single();
   if (errorFicha) return { error: errorFicha.message };
 
+  return colocarAltaManual(admin, creada.id as string, nombre, { eloFide, eloFeda, eloOtro }, alOrden, season, false);
+}
+
+/**
+ * La segunda mitad del alta a mano: con la ficha ya hecha (nueva, o la de un invitado que
+ * se hace socio, `deInvitado`), la mete en el orden de fuerza si se ha pedido.
+ */
+async function colocarAltaManual(
+  admin: ReturnType<typeof createAdminClient>,
+  fichaId: string,
+  nombre: string,
+  elos: { eloFide: number | null; eloFeda: number | null; eloOtro: number | null },
+  alOrden: boolean,
+  season: { id: string; nombre: string } | null,
+  deInvitado: boolean
+) {
+  const hecho = deInvitado
+    ? `${nombre} era invitado de un torneo del club: su ficha pasa a ser de socio, con lo que ya había jugado.`
+    : `Ficha creada: ${nombre}.`;
   if (!alOrden || !season) {
     revalidatePath("/club/socios");
     revalidatePath("/club/vincular");
     return {
       ok:
-        `Ficha creada: ${nombre}. Ya sale en los socios del club y puede vincular su cuenta. ` +
+        `${hecho} Ya sale en los socios del club y puede vincular su cuenta. ` +
         `NO se ha metido en el orden de fuerza del Interclubs; cuando la FACV lo publique, la sincronización lo colocará.`,
     };
   }
@@ -588,7 +625,7 @@ export async function crearFichaManual(formData: FormData): Promise<{
 
   const { error: errorOrden } = await admin.from("force_order").insert({
     season_id: season.id,
-    player_id: creada.id,
+    player_id: fichaId,
     numero,
     bis_index: bisIndex,
     elo_oficial: eloOficialDe(elos),
@@ -615,7 +652,7 @@ export async function crearFichaManual(formData: FormData): Promise<{
     : `${numero}bis`;
   return {
     ok:
-      `Ficha creada: ${nombre}, colocada como nº ${posicion} por ELO ${eloOficialDe(elos)}. ` +
+      `${hecho} Colocada como nº ${posicion} por ELO ${eloOficialDe(elos)}. ` +
       `Ya puede vincular su cuenta. Cuando la FACV lo publique, la sincronización la funde con la oficial.`,
   };
 }

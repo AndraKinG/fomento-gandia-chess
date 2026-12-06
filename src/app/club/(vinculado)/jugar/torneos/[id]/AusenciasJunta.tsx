@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Boton } from "@/components/ui/Boton";
 import { Banner } from "@/components/ui/Banner";
+import { AnadirInvitado } from "./AnadirInvitado";
 import {
   deshacerRetirada,
   incorporarTarde,
@@ -238,6 +239,9 @@ export function AusenciasJunta({
             )}
           </form>
         )}
+
+        {/* Un invitado (0061) se crea aquí y luego se elige arriba en "Incorporar". */}
+        {empezado && rondasFuturas.length > 0 && <AnadirInvitado tournamentId={tournamentId} />}
       </div>
     </details>
   );

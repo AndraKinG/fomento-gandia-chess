@@ -108,8 +108,10 @@ export async function sincronizarOrdenFuerzaFACVCore(
     // el orden de fuerza. Con el índice se funden solas.
     // Con el `alias` (migración 0035): sus palabras cuentan al cruzar, igual que en las
     // actas — la ficha hecha a mano puede ir con el nombre de uso y la FACV con el de pila.
+    // Sin los invitados de los torneos del club (0061): si uno aparece en un orden de
+    // fuerza es que se ha hecho socio, y su ficha de socio se crea aparte.
     const { data: todasLasFichas } = await admin
-      .from("players").select("id, nombre, alias, fide_id, activo");
+      .from("players").select("id, nombre, alias, fide_id, activo").eq("invitado", false);
     const indicePorPalabras = indicePorNombre(
       (todasLasFichas ?? []).map((p) => ({
         id: p.id as string,
@@ -152,7 +154,7 @@ export async function sincronizarOrdenFuerzaFACVCore(
       }
       if (!playerId) {
         const { data, error: lookupErr } = await admin
-          .from("players").select("id, fide_id").eq("nombre", fila.nombre).maybeSingle();
+          .from("players").select("id, fide_id").eq("nombre", fila.nombre).eq("invitado", false).maybeSingle();
         if (lookupErr) {
           // maybeSingle() sólo devuelve error cuando hay más de una fila:
           // nombre duplicado en la BD. No decidimos automáticamente cuál es

@@ -50,6 +50,7 @@ export default async function SociosPage() {
       .select("id, nombre, apodo, elo_fide, elo_feda, elo_otro")
       .eq("activo", true)
       .eq("de_prueba", false)
+      .eq("invitado", false) // sin invitados (0061): no son del club
       .order("nombre"),
     // El número de orden, si lo tiene: se enseña al lado del nombre para poder cruzar
     // esta lista con el documento del Interclubs de un vistazo.

@@ -119,7 +119,8 @@ export default async function UsoPage({
       .from("players")
       .select("id", { count: "exact", head: true })
       .eq("activo", true)
-      .eq("de_prueba", false),
+      .eq("de_prueba", false)
+      .eq("invitado", false), // sin invitados (0061): no son del club
     // Dispositivos con notificaciones activas: es la mejor medida de adopción real
     // que tenemos, porque activarlas exige tener la app a mano (en iOS, instalada).
     admin.from("push_subscriptions").select("id", { count: "exact", head: true }),

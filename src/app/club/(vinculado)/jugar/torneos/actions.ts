@@ -22,6 +22,7 @@ import {
   type Valor,
 } from "@/lib/torneos/resultado-jugadores";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
+import { claveDeNombre, validarInvitado } from "@/lib/torneos/invitado";
 import {
   desenlaceTrasEmpezar,
   mismasFichas,
@@ -314,6 +315,97 @@ export async function cambiarInscripcion(
 
   await refrescar(tournamentId);
   return {};
+}
+
+/**
+ * La junta crea un JUGADOR INVITADO (alguien que no es del club, 0061) desde el torneo.
+ *
+ * Es una ficha de `players` con `invitado = true` y el ELO en `elo_otro` (el estimado: la
+ * siembra lo lee si no hay FIDE). Sin cuenta. Si el torneo está en inscripción, queda
+ * inscrito ya; con el torneo empezado (solo suizo) se crea y la junta lo incorpora con "Incorporar
+ * tarde" en las ausencias de la junta (las mismas reglas que a un socio que llega tarde).
+ *
+ * ESCRIBE CON LA CLAVE DE SERVICIO: la RLS de `players` solo deja escribir al admin, y
+ * dar invitados es cosa de la junta. Se comprueba aquí que es junta y el estado del torneo.
+ *
+ * NO DUPLICA: si ya hay un invitado con ese nombre (de otro torneo) se reutiliza su ficha,
+ * para que sus resultados queden juntos. Si el nombre es el de un socio, se para: casi
+ * seguro es él y hay que inscribirle desde la lista.
+ */
+export async function crearInvitado(
+  tournamentId: string,
+  nombreEscrito: string,
+  eloEscrito: string
+): Promise<Resultado> {
+  const sesion = await sesionVerificada();
+  if (!sesion?.esJunta) return { error: "No autorizado" };
+
+  const datos = validarInvitado(nombreEscrito, eloEscrito);
+  if ("error" in datos) return { error: datos.error };
+
+  const admin = createAdminClient();
+  const { data: torneo, error: errorTorneo } = await admin
+    .from("club_tournaments")
+    .select("estado, organizado_en, sistema")
+    .eq("id", tournamentId)
+    .maybeSingle();
+  if (errorTorneo) return { error: "No se ha podido leer el torneo. Prueba otra vez." };
+  if (!torneo) return { error: "Ese torneo no existe." };
+  if (torneo.estado === "terminado") return { error: "El torneo ya ha terminado." };
+  // En inscripción vale cualquier torneo, también los de ChessPairings (la lista de
+  // inscritos es nuestra, como con los socios). Empezado, solo un suizo de la app: es el
+  // único al que se incorpora a alguien tarde (0060).
+  if (torneo.estado !== "inscripcion" && (torneo.organizado_en !== "app" || torneo.sistema !== "suizo")) {
+    return { error: "El torneo ya ha empezado: no se puede meter a nadie más." };
+  }
+
+  const { data: fichas, error: errorFichas } = await admin
+    .from("players")
+    .select("id, nombre, invitado");
+  if (errorFichas) return { error: "No se han podido leer las fichas. Prueba otra vez." };
+  const clave = claveDeNombre(datos.nombre);
+  const mismas = (fichas ?? []).filter((f) => claveDeNombre(f.nombre as string) === clave);
+  if (mismas.some((f) => f.invitado !== true)) {
+    return {
+      error: `${datos.nombre} ya tiene ficha de socio: búscalo en la lista de inscripción en vez de crearlo como invitado.`,
+    };
+  }
+
+  let ficha = (mismas[0]?.id as string | undefined) ?? null;
+  if (ficha) {
+    if (datos.elo !== null) {
+      const { error } = await admin.from("players").update({ elo_otro: datos.elo }).eq("id", ficha);
+      if (error) return { error: "No se ha podido actualizar el ELO del invitado." };
+    }
+  } else {
+    const { data: creada, error } = await admin
+      .from("players")
+      .insert({ nombre: datos.nombre, elo_otro: datos.elo, invitado: true })
+      .select("id")
+      .single();
+    if (error || !creada) return { error: "No se ha podido crear el invitado. Prueba otra vez." };
+    ficha = creada.id as string;
+  }
+
+  // Con el torneo en inscripción y sin rondas, se inscribe ya (como marcar su casilla).
+  const rondas = await tieneRondas(admin, tournamentId);
+  if ("error" in rondas) return { error: rondas.error };
+  if (torneo.estado === "inscripcion" && !rondas.hay) {
+    const { error } = await admin
+      .from("club_tournament_players")
+      .upsert(
+        { tournament_id: tournamentId, player_id: ficha, elo_inicial: ELO_POR_DEFECTO },
+        { onConflict: "tournament_id,player_id" }
+      );
+    if (error) return { error: "El invitado está creado, pero no se ha podido inscribir: marca su casilla." };
+    await refrescar(tournamentId);
+    return {};
+  }
+
+  await refrescar(tournamentId);
+  return {
+    aviso: `${datos.nombre} ya está creado como invitado: elígelo en «Incorporar con el torneo empezado» para meterlo en el torneo.`,
+  };
 }
 
 /**

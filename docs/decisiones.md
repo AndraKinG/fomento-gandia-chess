@@ -482,6 +482,15 @@ Spec `docs/superpowers/specs/2026-12-03-interclubs-2027-design.md`, plan del mis
 - **NO SE BORRA UNA RONDA CON PARTIDAS JUGÁNDOSE EN LA APP (2026-12-06)**: quedaban sueltas (`on delete set null`) y su resultado no iba a ninguna parte. Riesgo aceptado: una petición aceptada en el mismo instante del borrado.
 - **UN FALLO AL LEER NO ES "NO HAY NADA" (2026-12-06)**: `leerTorneo` ahora lanza si falla cualquier lectura (antes daba rondas vacías y el emparejador sacaba revanchas); `generarRonda` se para con un error y la página cae en la de error, que tiene "reintentar". `borrarTorneoInterno` también se para ante cualquier fallo de lectura (antes podía borrar un torneo jugado).
 
+## Jugadores invitados en los torneos del club
+
+- **POR QUÉ (2026-12-06, migración 0061, decisión del propietario: "solo nombre y ELO")**: a un torneo del club a veces viene alguien de fuera, y hasta ahora todo inscrito tenía que ser una ficha de socio.
+- **UNA FICHA DE `players` CON `invitado = true`**, no una tabla aparte: todo lo del torneo (inscripción, siembra, emparejar, clasificar, resultados, partidas) sigue funcionando sin tocarlo. El ELO va a `elo_otro` (el estimado: la siembra lo usa si no hay FIDE). Sin cuenta: sus resultados los apunta el rival o la junta, como con un socio que no usa la app.
+- **LA CREA LA JUNTA DESDE EL TORNEO** (`crearInvitado` en `jugar/torneos/actions.ts`, con la clave de servicio porque la RLS de `players` solo deja escribir al admin): en inscripción (cualquier torneo, también los de ChessPairings) queda inscrito ya; con un suizo de la app empezado se crea y se elige en "Incorporar con el torneo empezado". Reglas puras en `src/lib/torneos/invitado.ts`.
+- **NO DUPLICA**: el mismo nombre (sin tildes, mayúsculas ni orden de palabras, `claveDeNombre`) reutiliza la ficha de invitado que ya hubiera, para que sus torneos queden juntos; si el nombre es el de un socio, se para.
+- **DÓNDE NO SALE**: lista de socios, equipos del admin, contadores de la portada y de uso, filtro de partidas, y sobre todo los CRUCES DE NOMBRES (orden de fuerza FACV, ELO actual, actas de chess-results, alta a mano): un rival o un socio con el mismo nombre se cruzaría con su ficha. Una ficha de invitado no se puede pedir en `/club/vincular`.
+- **SI SE HACE SOCIO**: `crearFichaManual` con su nombre pasa su ficha de invitado a socio (con lo que ya jugó) y sigue el alta normal, orden de fuerza incluido. La sincronización con la FACV no los mira: si aparece en un orden de fuerza antes de eso, se crea una ficha de socio aparte.
+
 ## Descansos pedidos, retiradas, tardíos, incomparecencias y cambios a mano
 
 - **POR QUÉ (2026-12-06, migración 0060, pedido del propietario para dejar ChessPairings)**: en cualquier torneo presencial alguien no puede venir a una ronda, lo deja a medias, llega tarde o no se presenta, y el árbitro tiene que tocar un emparejamiento. Spec: `docs/superpowers/specs/2026-12-06-ausencias-retiradas-incomparecencias-design.md` (reglas FIDE citadas allí).

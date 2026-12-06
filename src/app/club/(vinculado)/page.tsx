@@ -417,7 +417,8 @@ export default async function Home() {
       .from("players")
       .select("id", { count: "exact", head: true })
       .eq("activo", true)
-      .eq("de_prueba", false),
+      .eq("de_prueba", false)
+      .eq("invitado", false), // sin invitados (0061): no son del club
   ]);
 
   const asistenciaPorTorneo = new Map(

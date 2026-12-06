@@ -30,6 +30,7 @@ export async function cargarOpciones(
       .select("id, nombre")
       .eq("activo", true)
       .eq("de_prueba", false)
+      .eq("invitado", false) // sin invitados (0061): no son del club
       .order("nombre"),
   ]);
 
