@@ -448,10 +448,27 @@ export default async function TorneoInternoPage({
                 : ""}
           </Banner>
         )}
+        {/* LA INFORMACIÓN, PLEGADA EN EL MÓVIL (2026-12-06, petición del propietario): en
+            el Social eran diez líneas que empujaban la ronda y la clasificación fuera de
+            la pantalla. Se abre con un toque; desde `lg` hay sitio y va abierta. */}
         {torneo.notas && (
-          <Tarjeta compacta>
-            <p className="whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>
-          </Tarjeta>
+          <>
+            <details className="group rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm lg:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-tinta">
+                Información del torneo
+                <span
+                  aria-hidden
+                  className="shrink-0 text-tinta-suave transition-transform group-open:rotate-180"
+                >
+                  ▾
+                </span>
+              </summary>
+              <p className="mt-2 whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>
+            </details>
+            <Tarjeta compacta className="hidden lg:block">
+              <p className="whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>
+            </Tarjeta>
+          </>
         )}
 
         {/* Un torneo terminado ya no se comparte: no hay a qué apuntarse y la
