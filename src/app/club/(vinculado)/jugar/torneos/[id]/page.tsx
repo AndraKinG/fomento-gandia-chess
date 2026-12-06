@@ -521,6 +521,9 @@ export default async function TorneoInternoPage({
           byesMedioPunto={torneo.byesMedioPunto}
           rondasFinalesSinBye={torneo.rondasFinalesSinBye}
           parejas={parejasVista}
+          // La ronda de ChessPairings va dentro, donde las rondas de la app; si su página
+          // no responde, ahí sale el aviso.
+          rondaFuera={datosChessPairings ? <RondaChessPairings datos={datosChessPairings} /> : null}
         />
         {esJunta && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && !porParejas && torneo.estado !== "terminado" && (
           <div className="mt-4">
@@ -537,13 +540,6 @@ export default async function TorneoInternoPage({
               rondasFuturas={rondasFuturas}
               candidatos={socios.filter((s) => !s.inscrito).map((s) => ({ ficha: s.ficha, nombre: s.nombre }))}
             />
-          </div>
-        )}
-        {/* LA RONDA DE CHESSPAIRINGS, debajo de la información, donde en un torneo de la
-            app están sus rondas. Si su página no responde, aquí sale el aviso. */}
-        {datosChessPairings && (
-          <div className="mt-4">
-            <RondaChessPairings datos={datosChessPairings} />
           </div>
         )}
         </div>

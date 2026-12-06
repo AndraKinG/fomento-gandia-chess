@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState, useTransition } from "react";
+import { Fragment, useEffect, useState, useTransition, type ReactNode } from "react";
 import { AnadirInvitado } from "./AnadirInvitado";
 import { GestionParejas, type ParejaVista } from "./GestionParejas";
 import { useRouter } from "next/navigation";
@@ -120,6 +120,7 @@ export function GestionTorneo({
   byesMedioPunto = 2,
   rondasFinalesSinBye = 1,
   parejas = null,
+  rondaFuera = null,
 }: {
   tournamentId: string;
   /** La ronda de la dirección (`?ronda=N`), para abrir en ella. null = la última. */
@@ -145,6 +146,8 @@ export function GestionTorneo({
   rondasFinalesSinBye?: number;
   /** Torneo por parejas (0062): sus parejas. null = torneo individual. */
   parejas?: ParejaVista[] | null;
+  /** Torneo de ChessPairings: su ronda, ya pintada en el servidor. */
+  rondaFuera?: ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -321,47 +324,6 @@ export function GestionTorneo({
           {esJunta && (
             <EditorUrlPublica tournamentId={tournamentId} urlActual={urlPublica} />
           )}
-          {/* CERRARLO TAMBIÉN ES NUESTRO (2026-12-01). El bloque de gestión de abajo solo
-              sale en los torneos de la app (`puedeOrganizar`), y con él se iba también
-              "Cerrar el torneo": el Social Fomento 2026 terminó en ChessPairings y aquí
-              seguía "en curso", sin forma de cerrarlo ni de que saliera el borrador de
-              la crónica para la junta (que sí sabe leer el podio de ChessPairings).
-              Cerrar no toca rondas ni resultados, que siguen siendo de allí. */}
-          {esJunta && (
-            <div className="mt-3 border-t border-borde pt-3">
-              {estado === "terminado" ? (
-                <>
-                  <p className="text-sm text-tinta-suave">
-                    El torneo está cerrado. La clasificación final se sigue viendo aquí.
-                  </p>
-                  <Boton
-                    variante="secundario"
-                    className="mt-2 text-sm"
-                    disabled={pendiente}
-                    onClick={() => ejecutar(() => cambiarEstadoTorneo(tournamentId, "en_curso"))}
-                  >
-                    Reabrir el torneo
-                  </Boton>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-tinta-suave">
-                    Cuando haya terminado la última ronda en ChessPairings, ciérralo aquí:
-                    dejará de salir como «en curso» y la junta recibirá el borrador de la
-                    crónica con el podio para revisarlo.
-                  </p>
-                  <Boton
-                    variante="secundario"
-                    className="mt-2 text-sm"
-                    disabled={pendiente}
-                    onClick={() => ejecutar(() => cambiarEstadoTorneo(tournamentId, "terminado"))}
-                  >
-                    Cerrar el torneo
-                  </Boton>
-                </>
-              )}
-            </div>
-          )}
         </Tarjeta>
       )}
       {/* CAMBIAR EL FORMATO, solo antes de empezar: con una ronda generada el calendario
@@ -512,6 +474,11 @@ export function GestionTorneo({
         )}
       </section>
       )}
+
+      {/* LA RONDA DE CHESSPAIRINGS (2026-12-06): en el mismo sitio que las rondas de un
+          torneo de la app, para que debajo queden cerrar y borrar como en todos. La pinta
+          el servidor (`RondaChessPairings`) y llega hecha. */}
+      {rondaFuera}
 
       {/* ---- Rondas ----
           UNA RONDA A LA VISTA, en una caja de filas como el calendario de Interclubs.
@@ -1007,6 +974,49 @@ export function GestionTorneo({
           >
             Reabrir el torneo
           </Boton>
+        </div>
+      )}
+
+      {/* CERRARLO TAMBIÉN ES NUESTRO (2026-12-01). Va abajo, antes de borrar, como en
+          los de la app (2026-12-06). El bloque de gestión de abajo solo
+          sale en los torneos de la app (`puedeOrganizar`), y con él se iba también
+          "Cerrar el torneo": el Social Fomento 2026 terminó en ChessPairings y aquí
+          seguía "en curso", sin forma de cerrarlo ni de que saliera el borrador de
+          la crónica para la junta (que sí sabe leer el podio de ChessPairings).
+          Cerrar no toca rondas ni resultados, que siguen siendo de allí. */}
+      {organizadoEn === "chesspairings" && esJunta && (
+        <div className="border-t border-borde pt-3">
+          {estado === "terminado" ? (
+            <>
+              <p className="text-sm text-tinta-suave">
+                El torneo está cerrado. La clasificación final se sigue viendo aquí.
+              </p>
+              <Boton
+                variante="secundario"
+                className="mt-2 text-sm"
+                disabled={pendiente}
+                onClick={() => ejecutar(() => cambiarEstadoTorneo(tournamentId, "en_curso"))}
+              >
+                Reabrir el torneo
+              </Boton>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-tinta-suave">
+                Cuando haya terminado la última ronda en ChessPairings, ciérralo aquí:
+                dejará de salir como «en curso» y la junta recibirá el borrador de la
+                crónica con el podio para revisarlo.
+              </p>
+              <Boton
+                variante="secundario"
+                className="mt-2 text-sm"
+                disabled={pendiente}
+                onClick={() => ejecutar(() => cambiarEstadoTorneo(tournamentId, "terminado"))}
+              >
+                Cerrar el torneo
+              </Boton>
+            </>
+          )}
         </div>
       )}
 
