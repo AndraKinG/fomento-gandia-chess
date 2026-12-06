@@ -78,6 +78,16 @@ export async function proxy(request: NextRequest) {
   const user = await usuarioDeSesion(supabase);
 
   if (!user && request.nextUrl.pathname.startsWith(ZONA_SOCIOS)) {
+    // UNA ACCIÓN (un botón que guarda algo) SIN SESIÓN no se redirige: el navegador
+    // seguiría la redirección, recibiría la página de entrar en vez de la respuesta de la
+    // acción y Next diría "An unexpected response was received from the server", que no
+    // explica nada. Con 401 y texto plano, Next enseña este texto tal cual (2026-12-06).
+    if (request.headers.has("next-action")) {
+      return new NextResponse("Tu sesión ha caducado. Vuelve a entrar.", {
+        status: 401,
+        headers: { "content-type": "text/plain" },
+      });
+    }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);

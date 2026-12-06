@@ -141,6 +141,13 @@ export function mensajeParaFirma(mensaje: string): string {
  *   guarda páginas (solo la de sin conexión), así que no puede durar más que esa pestaña.
  *   Como el identificador cambia en cada versión, cada despliegue con alguien dentro
  *   mandaba un aviso "Error nuevo" que no hay forma de arreglar.
+ * - `An unexpected response was received from the server.` (2026-12-06): lo da Next en
+ *   el navegador cuando una acción recibe una página normal en vez de su respuesta. Pasa
+ *   con una pestaña de la versión anterior justo tras un despliegue (llegaron dos a la
+ *   vez, en /club y en /login, el minuto en que acababa uno). Si de verdad fallara el
+ *   servidor, ese fallo ya llega por su lado (`onRequestError`, `instrumentation.ts`).
+ * - `Tu sesión ha caducado` (2026-12-06): lo que contesta el proxy a una acción sin
+ *   sesión (`proxy.ts`). Es el socio, no la app.
  */
 const RUIDO = [
   /ResizeObserver loop/i,
@@ -149,6 +156,8 @@ const RUIDO = [
   /NEXT_(REDIRECT|NOT_FOUND|HTTP_ERROR)/,
   /^(TypeError: )?(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/i,
   /Server Action "[0-9a-f]+" was not found on the server/i,
+  /^(Error: )?An unexpected response was received from the server\.?$/i,
+  /^(Error: )?Tu sesión ha caducado/i,
 ];
 
 export function esRuido(mensaje: string, detalle?: string | null): boolean {

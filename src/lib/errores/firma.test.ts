@@ -100,6 +100,12 @@ describe("esRuido", () => {
     ).toBe(true);
   });
 
+  it("descarta la respuesta inesperada de una acción (pestaña de la versión anterior) y la sesión caducada", () => {
+    // Mensajes REALES del 2026-12-06, 19:59, en /club y /login, al terminar un despliegue.
+    expect(esRuido("An unexpected response was received from the server.")).toBe(true);
+    expect(esRuido("Tu sesión ha caducado. Vuelve a entrar.")).toBe(true);
+  });
+
   it("descarta lo que viene de una extensión del navegador", () => {
     expect(esRuido("x is undefined", "at f (chrome-extension://abc/content.js:1:1)")).toBe(true);
   });
