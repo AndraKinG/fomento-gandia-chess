@@ -29,7 +29,7 @@ export type ParejaCompleta = { id: string; nombre: string; tablero1: string; tab
 
 export type InscritoDePareja = { ficha: string; nombre: string; pareja: string | null; tablero: Tablero | null };
 
-/** Puntos de encuentro: ganar, empatar. El descanso vale como el individual (½ → 1). */
+/** Puntos de encuentro: ganar, empatar. El descanso vale como el individual (1 → ganar el encuentro: 2 y 2). */
 export const PUNTOS_GANAR_ENCUENTRO = 2;
 export const PUNTOS_EMPATAR_ENCUENTRO = 1;
 /** Una pareja que descansa: lo mismo que un descanso individual, en las dos escalas. */

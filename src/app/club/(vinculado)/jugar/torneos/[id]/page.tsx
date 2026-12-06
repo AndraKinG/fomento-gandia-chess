@@ -223,7 +223,7 @@ export default async function TorneoInternoPage({
       : r.descansa
         ? (nombrePorFicha.get(r.descansa) ?? "Socio")
         : null,
-    ...(deParejas ? { descansaPuntos: "+1 de encuentro" } : {}),
+    ...(deParejas ? { descansaPuntos: "+2 de encuentro" } : {}),
     // Por parejas no hay descansos pedidos ni retiradas: nadie más "no juega".
     noJuegan: deParejas
       ? []
@@ -665,12 +665,12 @@ async function calcularTuMesa(
   if (torneo.porParejas) {
     const sentado = ultima.emparejamientos.some((e) => e.blancas === miFicha || e.negras === miFicha);
     if (!sentado && parejaDe.has(miFicha) && ultima.emparejamientos.length > 0) {
-      return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansa tu pareja (+1 de encuentro)" };
+      return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansa tu pareja (+2 de encuentro)" };
     }
   }
 
   if (ultima.descansa === miFicha) {
-    return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansas (+½)" };
+    return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansas (+1)" };
   }
   // Un descanso pedido también se dice arriba: si no, quien lo pidió no ve nada y duda.
   const mia = sits.get(miFicha)?.get(ultima.numero);

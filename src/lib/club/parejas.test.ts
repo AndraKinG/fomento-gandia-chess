@@ -175,14 +175,14 @@ describe("clasificarParejas", () => {
     expect(filas.every((f) => f.puntos === 0 && f.perdidos === 1)).toBe(true);
   });
 
-  it("la pareja que descansa suma como un descanso (1 de encuentro, 1 de partidas)", () => {
+  it("la pareja que descansa suma como ganar el encuentro (2 de encuentro, 2 de partidas)", () => {
     const filas = clasificarParejas(
       [{ emparejamientos: [partida("a1", "b1", "1"), partida("b2", "a2", "1")] }],
       P.slice(0, 3),
       "suizo"
     );
     const p3 = filas.find((f) => f.pareja === "P3")!;
-    expect([p3.puntos, p3.partidas, p3.descansos]).toEqual([1, 1, 1]);
+    expect([p3.puntos, p3.partidas, p3.descansos]).toEqual([2, 2, 1]);
   });
 
   it("con dos empatadas en todo, decide el encuentro entre ellas", () => {

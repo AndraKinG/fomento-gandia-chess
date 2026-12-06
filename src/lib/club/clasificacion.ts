@@ -84,16 +84,17 @@ export const DESEMPATES: Record<"suizo" | "liguilla", string> = {
 };
 
 /**
- * Un descanso puntúa como TABLAS: medio punto.
+ * El descanso del IMPAR (quedarse sin rival por ser impares) vale UN PUNTO, como ganar.
  *
- * Regla del club, decidida por el propietario. Hay torneos que dan el punto
- * entero por incomparecencia ajena, pero aquí no: quien se queda sin rival por
- * ser impares no sale perjudicado, pero tampoco se le regala una victoria que no
- * ha jugado.
+ * Regla del club, decidida por el propietario el 2026-12-06 (antes valía medio punto):
+ * es lo que da el reglamento FIDE (C.04.1, "pairing-allocated bye") y lo que hacen los
+ * torneos de fuera. Solo se puede descansar así UNA vez por torneo (C2 del holandés, y
+ * en la liguilla cada uno descansa una vez). Los descansos PEDIDOS son otra cosa: ½ o 0
+ * según la regla de cada torneo (0060).
  *
  * No cuenta como partida jugada, así que no mueve su ELO ni su porcentaje.
  */
-export const PUNTOS_POR_DESCANSO = 0.5;
+export const PUNTOS_POR_DESCANSO = 1;
 
 /** Puntos de unas tablas: el tope del rival ficticio es esto × rondas (Art. 16.4.2). */
 const PUNTOS_POR_TABLAS = 0.5;

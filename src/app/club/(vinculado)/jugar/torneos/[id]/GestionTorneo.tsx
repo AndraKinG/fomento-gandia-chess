@@ -71,7 +71,7 @@ export type RondaVista = {
   /** Cuándo se juega, en ISO. null = sin hora puesta (migración 0037). */
   fechaHora: string | null;
   descansaNombre: string | null;
-  /** Lo que suma el descanso, entre paréntesis. Por defecto "+½"; por parejas, otro. */
+  /** Lo que suma el descanso del impar, entre paréntesis. Por defecto "+1"; por parejas, otro. */
   descansaPuntos?: string;
   /** Quien no juega esta ronda y por qué: "Ana (descanso pedido, +½)" (0060). */
   noJuegan: string[];
@@ -599,7 +599,7 @@ export function GestionTorneo({
           )}
           {rondaActual.descansaNombre && (
             <p className="border-b border-borde bg-tarjeta-suave px-3 py-1.5 text-xs text-tinta-suave">
-              Descansa {rondaActual.descansaNombre} ({rondaActual.descansaPuntos ?? "+½"})
+              Descansa {rondaActual.descansaNombre} ({rondaActual.descansaPuntos ?? "+1"})
             </p>
           )}
           {rondaActual.noJuegan.length > 0 && (

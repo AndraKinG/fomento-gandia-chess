@@ -80,10 +80,10 @@ describe("clasificar: puntos y partidas", () => {
     expect(fila(tabla, "cris").jugadas).toBe(1);
   });
 
-  it("un descanso puntúa como tablas, no es partida jugada ni victoria", () => {
+  it("el descanso del impar vale un punto, pero no es partida jugada ni victoria", () => {
     const dani = fila(clasificar([ronda(1, "", "dani")], cuatro, SUIZO(3)), "dani");
-    // Medio punto, no uno: regla del club.
-    expect(dani).toMatchObject({ puntos: 0.5, descansos: 1, jugadas: 0, victorias: 0 });
+    // Un punto (regla del club desde el 2026-12-06; antes, medio).
+    expect(dani).toMatchObject({ puntos: 1, descansos: 1, jugadas: 0, victorias: 0 });
   });
 
   it("todos los inscritos salen en la tabla, aunque no hayan jugado, con su TPN", () => {
@@ -151,7 +151,7 @@ describe("Buchholz (Art. 8.1) y Buchholz −1 (Art. 14.1.1)", () => {
 
 describe("El descanso en el suizo (Art. 16)", () => {
   // 5 jugadores, 3 rondas; descansan E, D y B (un bye por ronda).
-  // Puntos: A 3, E 2,5, C 1, B 0,5, D 0,5.
+  // Puntos (el descanso vale 1): A 3, E 3, C 1, B 1, D 1.
   const rondas = [
     ronda(1, "a-b 1, c-d 1", "e"),
     ronda(2, "a-c 1, e-b 1", "d"),
@@ -161,33 +161,33 @@ describe("El descanso en el suizo (Art. 16)", () => {
 
   it("16.3: a los rivales de quien descansó les cuentan sus puntos totales, bye incluido", () => {
     const tabla = clasificar(rondas, cinco, SUIZO(3));
-    expect(fila(tabla, "b").puntos).toBe(0.5);
-    expect(fila(tabla, "d").puntos).toBe(0.5);
-    // A jugó contra B (0,5), C (1) y D (0,5).
-    expect(fila(tabla, "a").bh).toBe(2);
+    expect(fila(tabla, "b").puntos).toBe(1);
+    expect(fila(tabla, "d").puntos).toBe(1);
+    // A jugó contra B (1), C (1) y D (1).
+    expect(fila(tabla, "a").bh).toBe(3);
   });
 
   it("16.4.2: en su propio BH el rival ficticio vale sus puntos con tope de 0,5 × rondas, y entra en el corte de BH-C1", () => {
     const tabla = clasificar(rondas, cinco, SUIZO(3));
-    // E (2,5): B 0,5 + C 1 + ficticio min(2,5; 0,5 × 3 = 1,5) = 3. Se corta B (0,5).
-    expect(fila(tabla, "e")).toMatchObject({ puntos: 2.5, bh: 3, bhC1: 2.5 });
-    // D (0,5): C 1 + ficticio min(0,5; 1,5) = 0,5 + A 3 = 4,5. El corte es el ficticio.
-    expect(fila(tabla, "d")).toMatchObject({ bh: 4.5, bhC1: 4 });
+    // E (3): ficticio min(3; 0,5 × 3 = 1,5) + B 1 + C 1 = 3,5. Se corta un 1.
+    expect(fila(tabla, "e")).toMatchObject({ puntos: 3, bh: 3.5, bhC1: 2.5 });
+    // D (1): C 1 + ficticio min(1; 1,5) = 1 + A 3 = 5. Se corta un 1.
+    expect(fila(tabla, "d")).toMatchObject({ bh: 5, bhC1: 4 });
   });
 
-  it("9.1 con 16.4: en el SB el rival ficticio cuenta sus puntos × 0,5 (lo que dio el bye)", () => {
+  it("9.1 con 16.4: en el SB el rival ficticio cuenta sus puntos × lo que dio el bye (1)", () => {
     const tabla = clasificar(rondas, cinco, SUIZO(3));
-    // E: 1 × B 0,5 + 1 × C 1 + 0,5 × ficticio 1,5 = 2,25.
-    expect(fila(tabla, "e").sb).toBe(2.25);
-    // D: 0 × C + 0 × A + 0,5 × ficticio 0,5 = 0,25.
-    expect(fila(tabla, "d").sb).toBe(0.25);
+    // E: 1 × ficticio 1,5 + 1 × B 1 + 1 × C 1 = 3,5.
+    expect(fila(tabla, "e").sb).toBe(3.5);
+    // D: 0 × C + 1 × ficticio 1 + 0 × A = 1.
+    expect(fila(tabla, "d").sb).toBe(1);
   });
 
   it("Review Focus 4: con rondasTotales null, el tope del rival ficticio usa las rondas que hay", () => {
-    // Con 5 rondas el tope sería 2,5 y el ficticio de E valdría sus 2,5 puntos.
-    expect(fila(clasificar(rondas, cinco, SUIZO(5)), "e").bh).toBe(4);
+    // Con 5 rondas el tope sería 2,5: el ficticio de E vale min(3; 2,5) = 2,5.
+    expect(fila(clasificar(rondas, cinco, SUIZO(5)), "e").bh).toBe(4.5);
     // Sin total conocido, se toman las 3 rondas que hay: tope 1,5.
-    expect(fila(clasificar(rondas, cinco, SUIZO(null)), "e").bh).toBe(3);
+    expect(fila(clasificar(rondas, cinco, SUIZO(null)), "e").bh).toBe(3.5);
   });
 });
 
@@ -201,13 +201,14 @@ describe("Sonneborn-Berger (Art. 9.1) y la liguilla", () => {
     const tres = inscribir(["a", "b", "c"]);
     const liguilla = clasificar(rondas, tres, LIGUILLA(3));
     const a = fila(liguilla, "a");
-    expect(a.puntos).toBe(2.5);
-    // 1 × B 1,5 + 1 × C 0,5 = 2; el descanso no tiene rival.
-    expect(a.sb).toBe(2);
+    // Con el descanso a 1: A 3, B 2, C 1.
+    expect(a.puntos).toBe(3);
+    // 1 × B 2 + 1 × C 1 = 3; el descanso no tiene rival.
+    expect(a.sb).toBe(3);
     // C.07 Art. 8 (nota de 2026): nada de Buchholz en liguilla. Se deja a 0.
     expect(liguilla.every((f) => f.bh === 0 && f.bhC1 === 0)).toBe(true);
-    // En un suizo, el mismo bye sí aportaría: 0,5 × min(2,5; 1,5) = 0,75 más.
-    expect(fila(clasificar(rondas, tres, SUIZO(3)), "a").sb).toBe(2.75);
+    // En un suizo, el mismo bye sí aportaría: 1 × min(3; 1,5) = 1,5 más.
+    expect(fila(clasificar(rondas, tres, SUIZO(3)), "a").sb).toBe(4.5);
   });
 
   /*
@@ -487,7 +488,8 @@ describe("rondas no jugadas (Art. 16): incomparecencias y descansos pedidos", ()
 
   it("orden y puntos", () => {
     expect(tabla.map((f) => f.ficha)).toEqual(["a", "d", "b", "c"]);
-    expect([de("a").puntos, de("d").puntos, de("b").puntos, de("c").puntos]).toEqual([2.5, 2, 0.5, 0.5]);
+    // B descansa en la ronda 3 (el impar): 1 punto.
+    expect([de("a").puntos, de("d").puntos, de("b").puntos, de("c").puntos]).toEqual([2.5, 2, 1, 0.5]);
   });
 
   it("la incomparecencia no es partida jugada ni victoria en el tablero (WON)", () => {
@@ -497,10 +499,14 @@ describe("rondas no jugadas (Art. 16): incomparecencias y descansos pedidos", ()
   });
 
   it("Buchholz, Buchholz −1 y Sonneborn-Berger con rival ficticio y puntos ajustados", () => {
-    expect([de("a").bh, de("a").bhC1, de("a").sb]).toEqual([3.5, 3, 2.5]);
+    // Ajustados (16.3): C 1 (su pedido de la última ronda cuenta como tablas); el resto, sus puntos.
+    // A: B 1 + ficticio min(2,5; C 1) + D 2 = 4; corte 1; SB 1 + 1 + 2 × ½ = 3.
+    expect([de("a").bh, de("a").bhC1, de("a").sb]).toEqual([4, 3, 3]);
     expect([de("c").bh, de("c").bhC1, de("c").sb]).toEqual([3, 2.5, 1]);
-    expect([de("b").bh, de("b").bhC1]).toEqual([5, 4.5]);
-    expect([de("d").bh, de("d").bhC1, de("d").sb]).toEqual([4, 3.5, 2.25]);
+    // B: A 2,5 + D 2 + ficticio min(1; 1,5) = 5,5; corte 1.
+    expect([de("b").bh, de("b").bhC1]).toEqual([5.5, 4.5]);
+    // D: C 1 + B 1 + A 2,5 = 4,5; corte 1; SB ½ × 1 + 1 × 1 + ½ × 2,5 = 2,75.
+    expect([de("d").bh, de("d").bhC1, de("d").sb]).toEqual([4.5, 3.5, 2.75]);
   });
 
   it("un descanso pedido dentro del cupo y fuera de las rondas finales vale ½", () => {

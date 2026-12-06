@@ -210,7 +210,7 @@ describe("decidirRonda: suizo, antes de emparejar", () => {
 });
 
 describe("decidirRonda: suizo con el holandés", () => {
-  it("pasa al motor el estado, la ronda, las rondas, el color y medio punto por descanso", () => {
+  it("pasa al motor el estado, la ronda, las rondas, el color y un punto por descanso", () => {
     const t = torneo({
       fichas: ["a", "b", "c"],
       rondasTotales: 2,
@@ -226,9 +226,9 @@ describe("decidirRonda: suizo con el holandés", () => {
       descansa: "b",
     });
     const entrada = motor.mock.calls[0][0];
-    expect(entrada).toMatchObject({ ronda: 2, rondasTotales: 2, colorInicial: "negras", puntosBye: 0.5 });
+    expect(entrada).toMatchObject({ ronda: 2, rondasTotales: 2, colorInicial: "negras", puntosBye: 1 });
     const c = entrada.jugadores.find((j) => j.ficha === "c")!;
-    expect(c).toMatchObject({ tpn: 3, puntos: 0.5, haTenidoBye: true });
+    expect(c).toMatchObject({ tpn: 3, puntos: 1, haTenidoBye: true });
   });
 
   it("ronda 1 de 4 con el motor de verdad: dos mesas, en el orden del motor", () => {
