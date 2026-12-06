@@ -34,9 +34,11 @@ function torneo(
     rondas?: RondaJugada[];
     /** TPN por ficha; por defecto, el orden de `fichas`. */
     tpn?: Record<string, number | null>;
+    /** Incorporación tardía y retirada por ficha (0060). */
+    participacion?: Record<string, { entraEnRonda?: number; retiradoDesde?: number | null }>;
   }
 ): TorneoInterno {
-  const { fichas, rondas = [], tpn, ...resto } = datos;
+  const { fichas, rondas = [], tpn, participacion = {}, ...resto } = datos;
   return {
     id: "t1",
     nombre: "Torneo de prueba",
@@ -49,6 +51,9 @@ function torneo(
     organizadoEn: "app",
     urlPublica: null,
     colorInicial: "blancas",
+    byesMedioPunto: 2,
+    rondasFinalesSinBye: 1,
+    descansosPedidos: [],
     ...resto,
     inscritos: fichas.map((ficha, i) => ({
       ficha,
@@ -56,6 +61,8 @@ function torneo(
       eloInicial: 1000,
       tpn: tpn ? (tpn[ficha] ?? null) : i + 1,
       eloSiembra: null,
+      entraEnRonda: participacion[ficha]?.entraEnRonda ?? 1,
+      retiradoDesde: participacion[ficha]?.retiradoDesde ?? null,
     })),
     rondas: rondas.map((r) => ({
       ...r,
@@ -405,5 +412,76 @@ describe("decidirRonda: guarda anti-revancha", () => {
     expect(decidirRonda(t, 2, motor)).toEqual({
       error: "Este emparejamiento repetía una partida y no se ha guardado. Avisa al administrador.",
     });
+  });
+});
+
+describe("decidirRonda: solo los activos (0060)", () => {
+  const jugada = ronda(1, [["a", "d", "1"], ["e", "b", "0"], ["c", "f", "0.5"]]);
+  const sentados = (r: ReturnType<typeof decidirRonda>) =>
+    "error" in r ? [] : [...r.emparejamientos.flatMap((e) => [e.blancas, e.negras]), r.descansa].filter(Boolean);
+
+  it("quien pidió descanso, el retirado y el que aún no entra no se sientan ni descansan", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d", "e", "f", "g"],
+      rondasTotales: 3,
+      estado: "en_curso",
+      rondas: [{ ...jugada, descansa: null }],
+      participacion: { f: { retiradoDesde: 2 }, g: { entraEnRonda: 3 } },
+      descansosPedidos: [{ ficha: "e", ronda: 2 }],
+    });
+    const r = decidirRonda(t, 2);
+    expect(r).not.toHaveProperty("error");
+    expect(new Set(sentados(r))).toEqual(new Set(["a", "b", "c", "d"]));
+  });
+
+  it("el tardío entra en su ronda", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d", "e", "f", "g"],
+      rondasTotales: 3,
+      estado: "en_curso",
+      rondas: [{ ...jugada, descansa: "g" }],
+      participacion: { g: { entraEnRonda: 1 } },
+    });
+    expect(sentados(decidirRonda(t, 2))).toContain("g");
+  });
+
+  it("con menos de dos activos, no hay ronda", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c"],
+      rondasTotales: 2,
+      estado: "en_curso",
+      rondas: [ronda(1, [["a", "b", "1"]], "c")],
+      participacion: { b: { retiradoDesde: 2 }, c: { retiradoDesde: 2 } },
+    });
+    expect(decidirRonda(t, 2)).toEqual({
+      error: "En la ronda 2 juegan menos de dos jugadores: no hay ronda que generar.",
+    });
+  });
+
+  it("la red de seguridad corta a un no activo sentado por el emparejador", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d"],
+      rondasTotales: 2,
+      estado: "en_curso",
+      rondas: [ronda(1, [["a", "c", "1"], ["d", "b", "0"]])],
+      descansosPedidos: [{ ficha: "d", ronda: 2 }],
+    });
+    const motor = () => exito({ pares: [{ blancas: "a", negras: "b" }, { blancas: "c", negras: "d" }] });
+    expect(decidirRonda(t, 2, motor)).toEqual({
+      error: "No se ha podido calcular la ronda y no se ha guardado nada. Avisa al administrador.",
+    });
+  });
+
+  it("al motor no le llega quien no juega", () => {
+    const t = torneo({
+      fichas: ["a", "b", "c", "d"],
+      rondasTotales: 2,
+      estado: "en_curso",
+      rondas: [ronda(1, [["a", "c", "1"], ["d", "b", "0"]])],
+      descansosPedidos: [{ ficha: "d", ronda: 2 }],
+    });
+    const motor = vi.fn((e: EntradaHolandes) => exito({ pares: [], descansa: e.jugadores[0].ficha }));
+    decidirRonda(t, 2, motor);
+    expect(motor.mock.calls[0][0].jugadores.map((j) => j.ficha).sort()).toEqual(["a", "b", "c"]);
   });
 });

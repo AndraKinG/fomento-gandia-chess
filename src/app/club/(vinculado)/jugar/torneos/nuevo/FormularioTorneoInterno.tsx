@@ -12,6 +12,9 @@ export function FormularioTorneoInterno() {
   const [error, setError] = useState<string | null>(null);
   const [sistema, setSistema] = useState("suizo");
   const [rondas, setRondas] = useState("5");
+  // La regla del descanso pedido (0060): por defecto 2 de medio punto y la última ronda a 0.
+  const [byesMedioPunto, setByesMedioPunto] = useState("2");
+  const [finalesSinBye, setFinalesSinBye] = useState("1");
   // Dónde se organiza. Es la primera decisión y condiciona el resto del formulario.
   const [donde, setDonde] = useState<"app" | "chesspairings">("app");
   const [cadencia, setCadencia] = useState<Cadencia>({ baseMin: 10, incrementoS: 5 });
@@ -38,7 +41,13 @@ export function FormularioTorneoInterno() {
               fechaInicio: String(fd.get("fechaInicio") ?? ""),
               notas: String(fd.get("notas") ?? ""),
               organizadoEn: donde,
-              ...(donde === "app" && sistema === "suizo" ? { rondas: Number(rondas) } : {}),
+              ...(donde === "app" && sistema === "suizo"
+                ? {
+                    rondas: Number(rondas),
+                    byesMedioPunto: Number(byesMedioPunto),
+                    rondasFinalesSinBye: Number(finalesSinBye),
+                  }
+                : {}),
               urlPublica: String(fd.get("urlPublica") ?? ""),
             });
             if (r.error) {
@@ -145,6 +154,47 @@ export function FormularioTorneoInterno() {
               />
               <p className="text-xs text-tinta-suave">
                 Sin repetir rival caben la mitad de los jugadores, redondeando hacia arriba: con 8 jugadores, 4 rondas; con 10, 5.
+              </p>
+            </div>
+          )}
+          {/* EL DESCANSO PEDIDO (0060): quien avisa de que no viene a una ronda no se
+              empareja y suma lo que diga esta regla. Solo en los suizos de la app. */}
+          {sistema === "suizo" && donde === "app" && (
+            <div className="flex flex-wrap gap-4">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="byes-medio-punto" className="text-sm font-medium text-tinta">
+                  Descansos pedidos de ½
+                </label>
+                <input
+                  id="byes-medio-punto"
+                  type="number"
+                  min={0}
+                  max={15}
+                  required
+                  value={byesMedioPunto}
+                  onChange={(e) => setByesMedioPunto(e.target.value)}
+                  className="w-28 rounded-xl border border-borde bg-tarjeta p-3 text-tinta"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="finales-sin-bye" className="text-sm font-medium text-tinta">
+                  Últimas rondas sin ½
+                </label>
+                <input
+                  id="finales-sin-bye"
+                  type="number"
+                  min={0}
+                  max={15}
+                  required
+                  value={finalesSinBye}
+                  onChange={(e) => setFinalesSinBye(e.target.value)}
+                  className="w-28 rounded-xl border border-borde bg-tarjeta p-3 text-tinta"
+                />
+              </div>
+              <p className="w-full text-xs text-tinta-suave">
+                Quien no pueda venir a una ronda pide descanso antes de que se empareje. Los
+                primeros valen medio punto, hasta ese número; los siguientes, y los de las últimas
+                rondas, valen 0.
               </p>
             </div>
           )}

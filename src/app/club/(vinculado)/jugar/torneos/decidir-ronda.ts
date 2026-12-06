@@ -10,6 +10,7 @@ import {
 } from "@/lib/club/emparejar";
 import { emparejarHolandes, type EntradaHolandes, type SalidaHolandes } from "@/lib/club/holandes";
 import { derivarEstado } from "@/lib/club/holandes/estado";
+import { juegaLaRonda, reglaDelTorneo } from "@/lib/club/situacion";
 import type { ViolacionColor } from "@/lib/club/holandes/tipos";
 import type { TorneoInterno } from "./datos";
 
@@ -91,10 +92,28 @@ export function decidirRonda(
     return { error: "La liguilla ya tiene todas sus rondas." };
   }
 
-  const inscritos: { ficha: string; tpn: number; nombre: string }[] = [];
+  const inscritos: Inscrito[] = [];
   for (const i of torneo.inscritos) {
     if (i.tpn === null) return { error: FALLO };
-    inscritos.push({ ficha: i.ficha, tpn: i.tpn, nombre: i.nombre });
+    inscritos.push({
+      ficha: i.ficha,
+      tpn: i.tpn,
+      nombre: i.nombre,
+      entraEnRonda: i.entraEnRonda,
+      retiradoDesde: i.retiradoDesde,
+    });
+  }
+
+  // SOLO SE EMPAREJA A LOS ACTIVOS DE ESTA RONDA (migración 0060): ya han entrado, no se
+  // han retirado y no han pedido descanso para ella (FIDE C.04.2 3.2 y 3.3). En una
+  // liguilla el calendario es fijo: entran todos, y quien no venga pierde por
+  // incomparecencia.
+  const activos =
+    torneo.sistema === "suizo"
+      ? inscritos.filter((i) => juegaLaRonda(i, numero, torneo.descansosPedidos))
+      : inscritos;
+  if (activos.length < 2) {
+    return { error: `En la ronda ${numero} juegan menos de dos jugadores: no hay ronda que generar.` };
   }
 
   let ronda: { emparejamientos: Emparejamiento[]; descansa: string | null; aviso?: string } | { error: string };
@@ -103,7 +122,7 @@ export function decidirRonda(
   try {
     ronda =
       torneo.sistema === "suizo"
-        ? rondaSuiza(torneo, numero, inscritos, emparejar)
+        ? rondaSuiza(torneo, numero, inscritos, activos, emparejar)
         : rondaLiguilla(torneo, inscritos);
   } catch (e) {
     console.error("[torneo] decidirRonda", torneo.id, numero, e);
@@ -111,11 +130,12 @@ export function decidirRonda(
   }
   if ("error" in ronda) return ronda;
 
-  // RED DE SEGURIDAD, venga la ronda de donde venga: cada inscrito exactamente una vez
-  // (en una mesa o descansando) y nadie de fuera. Si no, se guardaría una ronda a medias.
+  // RED DE SEGURIDAD, venga la ronda de donde venga: cada ACTIVO exactamente una vez (en
+  // una mesa o descansando) y nadie más. Si no, se guardaría una ronda a medias, o con
+  // alguien que pidió descanso o se retiró sentado en una mesa.
   const vistos = ronda.emparejamientos.flatMap((e) => [e.blancas, e.negras]);
   if (ronda.descansa !== null) vistos.push(ronda.descansa);
-  const fichas = new Set(inscritos.map((i) => i.ficha));
+  const fichas = new Set(activos.map((i) => i.ficha));
   if (vistos.length !== fichas.size || new Set(vistos).size !== vistos.length || vistos.some((f) => !fichas.has(f))) {
     console.error("[torneo] decidirRonda: ronda incompleta o con fichas de fuera", torneo.id, numero);
     return { error: FALLO };
@@ -128,16 +148,33 @@ export function decidirRonda(
   return ronda;
 }
 
+type Inscrito = {
+  ficha: string;
+  tpn: number;
+  nombre: string;
+  entraEnRonda: number;
+  retiradoDesde: number | null;
+};
+
 function rondaSuiza(
   torneo: TorneoInterno,
   numero: number,
-  inscritos: { ficha: string; tpn: number; nombre: string }[],
+  inscritos: Inscrito[],
+  activos: Inscrito[],
   emparejar: Emparejador
 ): DecisionRonda {
   if (torneo.colorInicial === null || torneo.rondasTotales === null) return { error: FALLO };
 
+  // El estado sale de TODOS (los puntos de quien pidió descanso cuentan para su grupo
+  // cuando vuelva), pero al motor solo van los activos de esta ronda.
+  const enJuego = new Set(activos.map((i) => i.ficha));
+  const estado = derivarEstado(torneo.rondas, inscritos, PUNTOS_POR_DESCANSO, {
+    pedidos: torneo.descansosPedidos,
+    regla: reglaDelTorneo(torneo),
+  }).filter((j) => enJuego.has(j.ficha));
+
   const salida = emparejar({
-    jugadores: derivarEstado(torneo.rondas, inscritos, PUNTOS_POR_DESCANSO),
+    jugadores: estado,
     ronda: numero,
     rondasTotales: torneo.rondasTotales,
     colorInicial: torneo.colorInicial,

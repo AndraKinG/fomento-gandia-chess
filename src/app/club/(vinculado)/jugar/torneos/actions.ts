@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -31,11 +30,12 @@ import {
   YA_CERRADO,
 } from "@/lib/torneos/autoinscripcion";
 import { calendarioLiguilla } from "@/lib/club/emparejar";
+import { juegaLaRonda } from "@/lib/club/situacion";
 import { ordenInicial, tpnsCompletos } from "@/lib/club/siembra";
 import { prepararNoticiaTorneo } from "@/lib/noticias/torneo";
-import { difundirTorneo } from "@/lib/vivo/difundir";
 import { instanteDesdeHoraMadrid } from "@/lib/fecha-madrid";
 import { leerTorneo, type TorneoInterno } from "./datos";
+import { refrescar } from "./refrescar";
 import { decidirRonda } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
@@ -66,6 +66,24 @@ function rondasValidas(rondas: unknown): rondas is number {
 }
 
 /**
+ * La regla de los descansos pedidos (0060), lo que llega del navegador: dos enteros de 0
+ * a RONDAS_MAXIMAS. Sin nada, los de por defecto (2 de medio punto; la última ronda, a 0).
+ */
+function reglaValida(
+  byesMedioPunto: unknown,
+  rondasFinalesSinBye: unknown
+): { byes_medio_punto: number; rondas_finales_sin_bye: number } | { error: string } {
+  const entero = (v: unknown, defecto: number) => (v === undefined || v === null ? defecto : v);
+  const medio = entero(byesMedioPunto, 2);
+  const finales = entero(rondasFinalesSinBye, 1);
+  const ok = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= RONDAS_MAXIMAS;
+  if (!ok(medio) || !ok(finales)) {
+    return { error: `Los descansos pedidos van de 0 a ${RONDAS_MAXIMAS}.` };
+  }
+  return { byes_medio_punto: medio as number, rondas_finales_sin_bye: finales as number };
+}
+
+/**
  * ¿Tiene el torneo alguna ronda? Defensa extra de las acciones que solo valen antes de
  * empezar: el estado 'inscripcion' debería bastar, pero si alguna vez queda una ronda en
  * un torneo en inscripción (un fallo a medias), no se cambia ni el formato ni la lista.
@@ -85,17 +103,6 @@ async function tieneRondas(
   return { hay: count > 0 };
 }
 
-async function refrescar(id?: string): Promise<void> {
-  revalidatePath("/club/jugar/torneos");
-  revalidatePath("/club/jugar/torneos/ranking");
-  if (id) revalidatePath(`/club/jugar/torneos/${id}`);
-  // TODO EN TIEMPO REAL (2026-12-06): `revalidatePath` solo sirve a quien navega
-  // después; quien ya tiene abierta la pantalla del torneo (o la lista) se entera por
-  // la difusión, y la pantalla se rehace sola. Por eso va aquí y no acción por acción:
-  // así ninguna acción que cambie el torneo se puede olvidar de avisar.
-  await difundirTorneo(id ?? null);
-}
-
 /** Crea un torneo interno. Lo organizan junta y admin. */
 export async function crearTorneoInterno(datos: {
   nombre: string;
@@ -113,6 +120,10 @@ export async function crearTorneoInterno(datos: {
    * declaran antes de empezar). En liguilla salen solas; en ChessPairings, allí.
    */
   rondas?: number;
+  /** Descansos pedidos de medio punto por jugador (0060, solo suizo). Por defecto 2. */
+  byesMedioPunto?: number;
+  /** En las últimas N rondas un descanso pedido vale 0 (0060). Por defecto 1. */
+  rondasFinalesSinBye?: number;
 }): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
@@ -140,6 +151,8 @@ export async function crearTorneoInterno(datos: {
     if (!rondasValidas(datos.rondas)) return { error: ELIGE_RONDAS };
     rondasTotales = datos.rondas;
   }
+  const regla = reglaValida(datos.byesMedioPunto, datos.rondasFinalesSinBye);
+  if ("error" in regla) return regla;
   const url = datos.urlPublica?.trim() || null;
   // LA MISMA PUERTA QUE AL CAMBIAR EL ENLACE (`ponerUrlPublica`): solo ChessPairings, y
   // el atajo que reparte su botón de compartir se resuelve ya al crear. Antes aquí bastaba
@@ -169,6 +182,7 @@ export async function crearTorneoInterno(datos: {
       base_min: baseMin,
       incremento_s: incrementoS,
       rondas_totales: rondasTotales,
+      ...regla,
     })
     .select("id")
     .single();
@@ -187,7 +201,13 @@ export async function crearTorneoInterno(datos: {
  */
 export async function cambiarFormato(
   tournamentId: string,
-  datos: { sistema: "suizo" | "liguilla"; rondas?: number }
+  datos: {
+    sistema: "suizo" | "liguilla";
+    rondas?: number;
+    /** La regla de los descansos pedidos (0060). Sin ella, la que ya tenga. */
+    byesMedioPunto?: number;
+    rondasFinalesSinBye?: number;
+  }
 ): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
@@ -215,12 +235,20 @@ export async function cambiarFormato(
     if (!rondasValidas(datos.rondas)) return { error: ELIGE_RONDAS };
     rondasTotales = datos.rondas;
   }
+  let regla: Partial<{ byes_medio_punto: number; rondas_finales_sin_bye: number }> = {};
+  // LOS DOS O NINGUNO: con uno solo, `reglaValida` pondría el otro a su valor por defecto
+  // y se perdería lo que ya tenía guardado.
+  if (datos.byesMedioPunto !== undefined && datos.rondasFinalesSinBye !== undefined) {
+    const leida = reglaValida(datos.byesMedioPunto, datos.rondasFinalesSinBye);
+    if ("error" in leida) return leida;
+    regla = leida;
+  }
 
   // CONDICIONADO A QUE SIGA EN INSCRIPCIÓN: si otro de la junta genera la ronda 1 entre
   // la lectura y aquí, no se cambia el formato de un torneo ya empezado.
   const { data: escrito, error } = await supabase
     .from("club_tournaments")
-    .update({ sistema, rondas_totales: rondasTotales })
+    .update({ sistema, rondas_totales: rondasTotales, ...regla })
     .eq("id", tournamentId)
     .eq("estado", "inscripcion")
     .eq("organizado_en", "app")
@@ -536,6 +564,19 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
   // hoy, o alguien que se apuntó tras un intento fallido) o con un hueco (alguien que se
   // desapuntó tras ese intento) se recalculan TODOS.
   let siembra: { ficha: string; tpn: number; eloSiembra: number | null }[] | null = null;
+  // CON EL TORNEO EMPEZADO Y TODOS CON TPN, UN HUECO ES UNA INCORPORACIÓN TARDÍA A MEDIAS
+  // (0060: `incorporarTarde` corre los TPN de uno en uno). Recalcularlos todos con la
+  // fuerza de hoy cambiaría el orden de un torneo en marcha: se espera a que acabe.
+  if (
+    numero > 1 &&
+    torneo.inscritos.every((i) => i.tpn !== null) &&
+    !tpnsCompletos(torneo.inscritos.map((i) => i.tpn))
+  ) {
+    return {
+      error:
+        "Alguien se está incorporando al torneo justo ahora. Prueba otra vez en unos segundos; si este aviso no se va, avisa al administrador.",
+    };
+  }
   if (!tpnsCompletos(torneo.inscritos.map((i) => i.tpn))) {
     siembra = ordenInicial(await leerFuerzaParaSiembra(supabase, fichas));
     if (siembra.length !== fichas.length) {
@@ -741,6 +782,58 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     return fallar(errorPares.message);
   }
 
+  // LAS AUSENCIAS, OTRA VEZ, YA CON LA RONDA ESCRITA (0060, fallo encontrado en la
+  // revisión). El torneo se leyó al principio y el motor tarda: en ese hueco alguien pudo
+  // pedir descanso, retirarse o incorporarse, y la ronda saldría con él sentado (o sin
+  // él). Las acciones de ausencias hacen lo mismo al revés (escriben y luego miran la
+  // ronda): con "escribir y luego leer" en los dos lados, uno de los dos ve al otro.
+  // Si no cuadra, la ronda se deshace y la junta pulsa otra vez.
+  if (torneo.sistema === "suizo") {
+    const [{ data: filas, error: errorFilas }, { data: pedidos, error: errorPedidos }] = await Promise.all([
+      supabase
+        .from("club_tournament_players")
+        .select("player_id, entra_en_ronda, retirado_desde")
+        .eq("tournament_id", tournamentId),
+      supabase.from("club_tournament_byes").select("player_id, ronda").eq("tournament_id", tournamentId).eq("ronda", numero),
+    ]);
+    const deberian = new Set(
+      (filas ?? [])
+        .filter((f) =>
+          juegaLaRonda(
+            {
+              ficha: f.player_id as string,
+              entraEnRonda: (f.entra_en_ronda as number | null) ?? 1,
+              retiradoDesde: (f.retirado_desde as number | null) ?? null,
+            },
+            numero,
+            (pedidos ?? []).map((p) => ({ ficha: p.player_id as string, ronda: p.ronda as number }))
+          )
+        )
+        .map((f) => f.player_id as string)
+    );
+    const sentados = [
+      ...decision.emparejamientos.flatMap((e) => [e.blancas, e.negras]),
+      ...(decision.descansa ? [decision.descansa] : []),
+    ];
+    const cuadra =
+      !errorFilas && !errorPedidos && sentados.length === deberian.size && sentados.every((f) => deberian.has(f));
+    if (!cuadra) {
+      const { error: errorDeshacer } = await supabase.from("club_rounds").delete().eq("id", rondaCreada.id);
+      if (errorDeshacer) {
+        console.error("[torneo] ronda con ausencias cambiadas sin deshacer", tournamentId, numero, errorDeshacer.message);
+        await refrescar(tournamentId);
+        return {
+          error: `Alguien ha cambiado su ausencia mientras se generaba la ronda ${numero} y no se ha podido deshacer. Bórrala con «Borrar ronda ${numero}» y genérala otra vez.`,
+        };
+      }
+      return fallar(
+        errorFilas || errorPedidos
+          ? "No se ha podido comprobar quién juega y no se ha generado nada. Prueba otra vez."
+          : `Alguien acaba de pedir descanso, retirarse o incorporarse: pulsa otra vez «Generar ronda ${numero}».`
+      );
+    }
+  }
+
   await refrescar(tournamentId);
   return decision.aviso ? { aviso: decision.aviso } : {};
 }
@@ -810,10 +903,20 @@ export async function ponerHoraDeRonda(
 export async function anotarResultado(
   tournamentId: string,
   pairingId: string,
-  resultado: "1" | "0.5" | "0" | null
+  resultado: "1" | "0.5" | "0" | null,
+  /**
+   * Quién NO se presentó (migración 0060). Con él, el resultado sale de aquí y lo que
+   * llegue en `resultado` se ignora: 'blancas' → '0', 'negras' → '1', 'ambas' → '0' (y
+   * la app da 0 a los dos). Sin él (o null), la mesa se jugó.
+   */
+  incomparecencia: "blancas" | "negras" | "ambas" | null = null
 ): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
+  if (incomparecencia !== null && !["blancas", "negras", "ambas"].includes(incomparecencia)) {
+    return { error: "Esa incomparecencia no vale." };
+  }
+  if (incomparecencia !== null) resultado = incomparecencia === "negras" ? "1" : "0";
   // Lo que llega del navegador no es de fiar: con la clave de servicio no hay RLS que
   // frene, y el CHECK de la base contestaría con un error de Postgres ilegible.
   if (resultado !== null && !esValor(resultado)) return { error: "Ese resultado no vale." };
@@ -839,11 +942,14 @@ export async function anotarResultado(
     return { error: "Este torneo se lleva en ChessPairings." };
   }
 
+  // `incomparecencia` va SIEMPRE, también a null: un resultado normal sobre una mesa que
+  // antes fue incomparecencia la tiene que limpiar (el CHECK de la 0060 lo exige).
   const cambios =
     resultado === null
-      ? { resultado: null, firma: null, firmado_por: null, firmado_en: null }
+      ? { resultado: null, incomparecencia: null, firma: null, firmado_por: null, firmado_en: null }
       : {
           resultado,
+          incomparecencia,
           firma: "junta",
           firmado_por: sesion.playerId ?? null,
           firmado_en: new Date().toISOString(),
@@ -1273,6 +1379,24 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
       .eq("id", tournamentId)
       .maybeSingle();
     if (errorSistema) return { error: errorSistema.message };
+    // Los descansos de las rondas que un tardío se perdió (0060) sobran: vuelve a entrar
+    // desde la ronda 1 como todos. Sus descansos pedidos de verdad, para rondas en las que
+    // ya estaba, se quedan.
+    const { data: tardios, error: errorTardios } = await supabase
+      .from("club_tournament_players")
+      .select("player_id, entra_en_ronda")
+      .eq("tournament_id", tournamentId)
+      .gt("entra_en_ronda", 1);
+    if (errorTardios) return { error: errorTardios.message };
+    for (const t of tardios ?? []) {
+      const { error: errorSobran } = await supabase
+        .from("club_tournament_byes")
+        .delete()
+        .eq("tournament_id", tournamentId)
+        .eq("player_id", t.player_id)
+        .lt("ronda", t.entra_en_ronda);
+      if (errorSobran) return { error: errorSobran.message };
+    }
     const [{ error: errorTorneo }, { error: errorInscritos }] = await Promise.all([
       supabase
         .from("club_tournaments")
@@ -1284,9 +1408,10 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
             : { estado: "inscripcion", color_inicial: null }
         )
         .eq("id", tournamentId),
+      // Vuelve a inscripción: todos empiezan en la ronda 1 y nadie está retirado (0060).
       supabase
         .from("club_tournament_players")
-        .update({ tpn: null, elo_siembra: null })
+        .update({ tpn: null, elo_siembra: null, entra_en_ronda: 1, retirado_desde: null })
         .eq("tournament_id", tournamentId),
     ]);
     const fallo = errorTorneo ?? errorInscritos;

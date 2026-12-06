@@ -27,7 +27,8 @@ export type TuMesaVista =
       /** Para el "responder": "Joan dice que ganó él". */
       frase: string | null;
     }
-  | { descansa: true; ronda: number };
+  /** Esta ronda no juega: el descanso del impar o uno pedido (0060). */
+  | { descansa: true; ronda: number; texto: string };
 
 const BOTONES: { desenlace: Desenlace; texto: string }[] = [
   { desenlace: "gane", texto: "Gané" },
@@ -104,7 +105,7 @@ export function TuMesa({ vista }: { vista: TuMesaVista }) {
     return (
       <Tarjeta destacada>
         <p className="text-sm font-semibold text-tinta">Ronda {vista.ronda}</p>
-        <p className="mt-1 text-sm text-tinta-suave">Esta ronda descansas (+½)</p>
+        <p className="mt-1 text-sm text-tinta-suave">{vista.texto}</p>
       </Tarjeta>
     );
   }

@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clasificar } from "@/lib/club/clasificacion";
+import { reglaDelTorneo } from "@/lib/club/situacion";
 import { leerTorneoChessPairings } from "@/lib/import/chesspairings-leer";
 import { leerTorneo } from "@/app/club/(vinculado)/jugar/torneos/datos";
 import { claveTorneo, debeRedactarTorneo, type DatosTorneo } from "./cronica";
@@ -36,6 +37,8 @@ async function datosDeTorneoApp(id: string): Promise<DatosTorneo | null> {
   const tabla = clasificar(torneo.rondas, torneo.inscritos, {
     sistema: torneo.sistema,
     rondasTotales: torneo.rondasTotales,
+    pedidos: torneo.descansosPedidos,
+    regla: reglaDelTorneo(torneo),
   });
   const conResultados = torneo.rondas.some((r) => r.emparejamientos.some((e) => e.resultado !== null));
   return {

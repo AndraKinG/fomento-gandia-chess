@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ordenInicial, tpnsCompletos } from "./siembra";
+import { ordenInicial, tpnsCompletos, tpnsConTardio } from "./siembra";
 
 describe("tpnsCompletos", () => {
   it("vale con 1..N en cualquier orden", () => {
@@ -62,5 +62,48 @@ describe("ordenInicial", () => {
     expect(r.map((x) => x.tpn)).toEqual([1, 2, 3]);
     expect(r.map((x) => x.ficha)).toEqual(["a", "b", "c"]);
     expect(r.every((x) => x.eloSiembra === null)).toBe(true);
+  });
+});
+
+describe("tpnsConTardio (incorporación tardía, C.04.2 2.3 y 2.4)", () => {
+  const actuales = [
+    { ficha: "b", nombreOficial: "Beto", eloSiembra: 2000, tpn: 1 },
+    { ficha: "c", nombreOficial: "Cris", eloSiembra: 1700, tpn: 2 },
+    { ficha: "a", nombreOficial: "Ana", eloSiembra: 1500, tpn: 3 },
+  ];
+
+  it("antes de emparejar la ronda 4, se le coloca por fuerza y se renumera", () => {
+    expect(tpnsConTardio(actuales, j("x", "Xavi", 1800), 3).map((t) => [t.ficha, t.tpn])).toEqual([
+      ["b", 1],
+      ["x", 2],
+      ["c", 3],
+      ["a", 4],
+    ]);
+  });
+
+  it("el más fuerte de todos pasa a ser el 1", () => {
+    expect(tpnsConTardio(actuales, j("x", "Xavi", 2400), 1)[0]).toEqual({ ficha: "x", tpn: 1, eloSiembra: 2400 });
+  });
+
+  it("sin ELO, al final; con el mismo ELO, por nombre oficial", () => {
+    expect(tpnsConTardio(actuales, j("x", "Xavi", null), 1).at(-1)).toEqual({ ficha: "x", tpn: 4, eloSiembra: null });
+    expect(tpnsConTardio(actuales, j("x", "Bea", 1700), 1).map((t) => t.ficha)).toEqual(["b", "x", "c", "a"]);
+  });
+
+  it("emparejada la ronda 4, va al final aunque sea el más fuerte", () => {
+    expect(tpnsConTardio(actuales, j("x", "Xavi", 2400), 4).map((t) => [t.ficha, t.tpn])).toEqual([
+      ["b", 1],
+      ["c", 2],
+      ["a", 3],
+      ["x", 4],
+    ]);
+  });
+
+  it("con un orden guardado que no sigue el ELO, entra delante del primero más flojo que él y nadie más se mueve", () => {
+    const raros = [
+      { ficha: "a", nombreOficial: "Ana", eloSiembra: 1500, tpn: 1 },
+      { ficha: "b", nombreOficial: "Beto", eloSiembra: 2000, tpn: 2 },
+    ];
+    expect(tpnsConTardio(raros, j("x", "Xavi", 1800), 1).map((t) => t.ficha)).toEqual(["x", "a", "b"]);
   });
 });

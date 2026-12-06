@@ -351,6 +351,17 @@ describe("repiteEnfrentamiento", () => {
     expect(repiteEnfrentamiento(rondas, [{ blancas: "d", negras: "c" }])).not.toBeNull();
   });
 
+  it("una incomparecencia no cuenta como haberse enfrentado (C.04.2 3.5)", () => {
+    const conInc: RondaJugada[] = [
+      {
+        numero: 1,
+        descansa: null,
+        emparejamientos: [{ blancas: "a", negras: "b", resultado: "0", incomparecencia: "blancas" }],
+      },
+    ];
+    expect(repiteEnfrentamiento(conInc, [{ blancas: "b", negras: "a" }])).toBeNull();
+  });
+
   it("devuelve null si no hay revancha", () => {
     expect(
       repiteEnfrentamiento(rondas, [

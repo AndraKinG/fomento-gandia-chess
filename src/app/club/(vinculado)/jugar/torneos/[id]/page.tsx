@@ -6,8 +6,11 @@ import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Banner } from "@/components/ui/Banner";
 import { clasificar, DESEMPATES } from "@/lib/club/clasificacion";
+import { reglaDelTorneo, situaciones, valoresDeDescansos, type Situacion } from "@/lib/club/situacion";
 import { leerTorneo, type TorneoInterno } from "../datos";
-import { GestionTorneo, type RondaVista, type SocioVista } from "./GestionTorneo";
+import { GestionTorneo, type CambioManualVista, type RondaVista, type SocioVista } from "./GestionTorneo";
+import { TusAusencias } from "./TusAusencias";
+import { AusenciasJunta } from "./AusenciasJunta";
 import { TorneoChessPairings } from "@/components/club/TorneoChessPairings";
 import { BotonCompartir } from "@/components/club/BotonCompartir";
 import { enlace, mensajeTorneoClub } from "@/lib/compartir/mensaje";
@@ -74,6 +77,37 @@ export default async function TorneoInternoPage({
 
   const nombreDe = (ficha: string) => nombrePorFicha.get(ficha) ?? "Socio";
 
+  // QUÉ LE PASA A CADA UNO EN CADA RONDA (0060): la misma fuente que la clasificación y el
+  // emparejador (`situaciones`), para que la pantalla no cuente otra cosa.
+  const regla = reglaDelTorneo(torneo);
+  const sits = situaciones(torneo.rondas, torneo.inscritos, torneo.descansosPedidos, regla);
+  const ultimaGenerada = torneo.rondas.reduce((m, r) => Math.max(m, r.numero), 0);
+  const rondasFuturas =
+    torneo.sistema === "suizo" && torneo.organizadoEn === "app" && torneo.rondasTotales && torneo.estado !== "terminado"
+      ? Array.from({ length: Math.max(0, torneo.rondasTotales - ultimaGenerada) }, (_, k) => ultimaGenerada + 1 + k)
+      : [];
+  const valoresDe = (ficha: string) =>
+    valoresDeDescansos(
+      torneo.descansosPedidos.filter((d) => d.ficha === ficha).map((d) => d.ronda),
+      regla
+    );
+  const porQueNoJuega = (s: Situacion | undefined): string | null => {
+    if (!s) return null;
+    if (s.tipo === "pedido") return s.puntos > 0 ? "descanso pedido, +½" : "descanso pedido, 0";
+    if (s.tipo === "fuera") {
+      return s.motivo === "retirado" ? "retirado" : s.motivo === "antes" ? "aún no había entrado" : "sin mesa";
+    }
+    return null;
+  };
+  const textoRegla =
+    regla.medioPunto === 0
+      ? "Los descansos pedidos no puntúan."
+      : `Cada jugador tiene ${regla.medioPunto} de medio punto${
+          regla.finalesSinBye > 0
+            ? `; en ${regla.finalesSinBye === 1 ? "la última ronda" : `las ${regla.finalesSinBye} últimas rondas`} no puntúan`
+            : ""
+        }.`;
+
   // PETICIONES DE JUGAR EN LA APP (0059) de mis partidas sin resultado: quién la ha pedido.
   // La RLS de `challenges` solo deja ver las propias, que son justo estas.
   const misPares = torneo.rondas.flatMap((r) =>
@@ -134,6 +168,10 @@ export default async function TorneoInternoPage({
     numero: r.numero,
     fechaHora: r.fechaHora,
     descansaNombre: r.descansa ? (nombrePorFicha.get(r.descansa) ?? "Socio") : null,
+    noJuegan: torneo.inscritos.flatMap((i) => {
+      const motivo = porQueNoJuega(sits.get(i.ficha)?.get(r.numero));
+      return motivo ? [`${nombreDe(i.ficha)} (${motivo})`] : [];
+    }),
     pares: r.emparejamientos.map((e, i) => {
       const par = r.pares[i];
       // Una propuesta solo cuenta mientras no hay resultado. El trigger de la 0057 la
@@ -168,11 +206,41 @@ export default async function TorneoInternoPage({
         esJuntaYMia: esJunta && esMia,
         peticion: par ? (peticionPorPar.get(par.id) ?? null) : null,
         liveId: par ? (vivaPorPar.get(par.id) ?? null) : null,
+        incomparecencia: e.incomparecencia ?? null,
       };
     }),
   }));
 
-  const tuMesa = await calcularTuMesa(torneo, sesion?.playerId ?? null, nombreDe, supabase);
+  const tuMesa = await calcularTuMesa(torneo, sesion?.playerId ?? null, nombreDe, supabase, sits);
+
+  // LA ÚLTIMA RONDA, PARA CAMBIARLA A MANO (0060): suizo de la app en curso, con mesas y
+  // sin nada apuntado todavía. El servidor lo vuelve a comprobar (y las partidas en vivo).
+  const ultimaRonda = torneo.rondas[torneo.rondas.length - 1];
+  const cambioManual: CambioManualVista =
+    esJunta &&
+    torneo.organizadoEn === "app" &&
+    torneo.sistema === "suizo" &&
+    torneo.estado === "en_curso" &&
+    ultimaRonda &&
+    ultimaRonda.emparejamientos.length > 0 &&
+    ultimaRonda.emparejamientos.every((e) => e.resultado === null) &&
+    ultimaRonda.pares.every((p) => p.resultadoPropuesto === null)
+      ? {
+          roundId: ultimaRonda.id,
+          numero: ultimaRonda.numero,
+          mesas: ultimaRonda.emparejamientos.map((e) => ({ blancas: e.blancas, negras: e.negras })),
+          descansa: ultimaRonda.descansa,
+          nombres: Object.fromEntries(
+            [
+              ...ultimaRonda.emparejamientos.flatMap((e) => [e.blancas, e.negras]),
+              ...(ultimaRonda.descansa ? [ultimaRonda.descansa] : []),
+            ].map((f) => [f, nombreDe(f)])
+          ),
+        }
+      : null;
+
+  const yo = miFicha ? inscritoPorFicha.get(miFicha) : undefined;
+  const misPedidos = miFicha ? valoresDe(miFicha) : new Map<number, number>();
 
   // La clasificación (con los desempates FIDE) sale de `clasificar`. El emparejador no
   // usa este módulo: saca puntos y colores de lo jugado con `derivarEstado`
@@ -180,6 +248,8 @@ export default async function TorneoInternoPage({
   const tabla = clasificar(torneo.rondas, torneo.inscritos, {
     sistema: torneo.sistema,
     rondasTotales: torneo.rondasTotales,
+    pedidos: torneo.descansosPedidos,
+    regla: reglaDelTorneo(torneo),
   });
   const esSuizo = torneo.sistema === "suizo";
   const cifra = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(1));
@@ -229,6 +299,19 @@ export default async function TorneoInternoPage({
             tournamentId={torneo.id}
             inscrito={yoInscrito}
             bloqueado={motivoParaNoApuntarse({ ...paraApuntarse, apuntar: true })}
+          />
+        )}
+        {/* TUS AUSENCIAS (0060): pedir descanso para una ronda aún sin emparejar o
+            retirarse. Solo en los suizos de la app. */}
+        {yo && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && torneo.estado !== "terminado" && (
+          <TusAusencias
+            tournamentId={torneo.id}
+            rondas={rondasFuturas
+              .filter((n) => n >= yo.entraEnRonda && (yo.retiradoDesde === null || n < yo.retiradoDesde))
+              .map((n) => ({ numero: n, pedido: misPedidos.has(n) ? misPedidos.get(n)! : null }))}
+            retiradoDesde={yo.retiradoDesde}
+            puedeRetirarse={torneo.estado === "en_curso" && rondasFuturas.length > 0}
+            regla={textoRegla}
           />
         )}
         {torneo.estado === "terminado" && (
@@ -297,7 +380,27 @@ export default async function TorneoInternoPage({
             (Boolean(sesion?.esAdmin) || torneo.creadoPor === sesion?.userId) &&
             !hayPartidas
           }
+          cambioManual={cambioManual}
+          byesMedioPunto={torneo.byesMedioPunto}
+          rondasFinalesSinBye={torneo.rondasFinalesSinBye}
         />
+        {esJunta && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && torneo.estado !== "terminado" && (
+          <div className="mt-4">
+            <AusenciasJunta
+              tournamentId={torneo.id}
+              empezado={torneo.estado === "en_curso"}
+              inscritos={torneo.inscritos.map((i) => ({
+                ficha: i.ficha,
+                nombre: nombreDe(i.ficha),
+                entraEnRonda: i.entraEnRonda,
+                retiradoDesde: i.retiradoDesde,
+                pedidos: [...valoresDe(i.ficha).entries()].map(([ronda, vale]) => ({ ronda, vale })),
+              }))}
+              rondasFuturas={rondasFuturas}
+              candidatos={socios.filter((s) => !s.inscrito).map((s) => ({ ficha: s.ficha, nombre: s.nombre }))}
+            />
+          </div>
+        )}
         </div>
 
         {/* LA CLASIFICACIÓN DE CHESSPAIRINGS, pintada aquí con nuestros motes. Va en la
@@ -377,6 +480,9 @@ export default async function TorneoInternoPage({
                       <td className="py-1.5 pr-1 text-tinta-suave">{i + 1}</td>
                       <td className="truncate py-1.5 pr-2 text-tinta">
                         {nombrePorFicha.get(f.ficha) ?? "Socio"}
+                        {f.retirado && (
+                          <span className="ml-1 rounded bg-tarjeta-suave px-1 text-xs text-tinta-suave">retirado</span>
+                        )}
                       </td>
                       <td className="py-1.5 text-right font-semibold tabular-nums text-tinta">
                         {cifra(f.puntos)}
@@ -420,13 +526,25 @@ async function calcularTuMesa(
   torneo: TorneoInterno,
   miFicha: string | null,
   nombreDe: (ficha: string) => string,
-  supabase: Awaited<ReturnType<typeof createServerSupabase>>
+  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
+  sits: Map<string, Map<number, Situacion>>
 ): Promise<TuMesaVista | null> {
   const ultima = torneo.rondas[torneo.rondas.length - 1];
   if (!miFicha || !ultima) return null;
   if (torneo.organizadoEn !== "app" || torneo.estado !== "en_curso") return null;
 
-  if (ultima.descansa === miFicha) return { descansa: true, ronda: ultima.numero };
+  if (ultima.descansa === miFicha) {
+    return { descansa: true, ronda: ultima.numero, texto: "Esta ronda descansas (+½)" };
+  }
+  // Un descanso pedido también se dice arriba: si no, quien lo pidió no ve nada y duda.
+  const mia = sits.get(miFicha)?.get(ultima.numero);
+  if (mia?.tipo === "pedido") {
+    return {
+      descansa: true,
+      ronda: ultima.numero,
+      texto: `Pediste descanso para esta ronda (${mia.puntos > 0 ? "+½" : "no puntúa"})`,
+    };
+  }
 
   const i = ultima.emparejamientos.findIndex((e) => e.blancas === miFicha || e.negras === miFicha);
   const e = ultima.emparejamientos[i];

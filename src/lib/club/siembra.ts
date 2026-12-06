@@ -31,16 +31,53 @@ export function tpnsCompletos(tpns: readonly (number | null)[]): boolean {
   return true;
 }
 
-export function ordenInicial(
-  jugadores: { ficha: string; nombreOficial: string; elo: number | null }[]
+type Fuerza = { ficha: string; nombreOficial: string; elo: number | null };
+
+/** Negativo si `a` va antes que `b` (más fuerte). Los criterios de arriba. */
+function antesQue(a: Fuerza, b: Fuerza): number {
+  return (
+    (b.elo ?? -1) - (a.elo ?? -1) ||
+    a.nombreOficial.localeCompare(b.nombreOficial, "es") ||
+    // Último desempate por ficha: dos homónimos exactos siguen dando un orden fijo.
+    a.ficha.localeCompare(b.ficha)
+  );
+}
+
+export function ordenInicial(jugadores: Fuerza[]): { ficha: string; tpn: number; eloSiembra: number | null }[] {
+  return [...jugadores].sort(antesQue).map((j, i) => ({ ficha: j.ficha, tpn: i + 1, eloSiembra: j.elo }));
+}
+
+/**
+ * Hasta qué ronda emparejada se puede todavía recolocar a un tardío por fuerza: los TPN
+ * se pueden reasignar, pero no después de emparejar la ronda 4 (FIDE C.04.2 2.3).
+ */
+export const RONDAS_PARA_RECOLOCAR = 3;
+
+/**
+ * TPN de todos cuando entra alguien con el torneo empezado (C.04.2 2.4: "un TPN
+ * adecuado"; 2.3: reasignable hasta emparejar la ronda 4).
+ *
+ * - Con `rondasEmparejadas` ≤ 3: se le coloca por fuerza entre los que ya están (mismos
+ *   criterios que `ordenInicial`, con el ELO con el que se sembró a cada uno, para que
+ *   nadie se mueva por un cambio de ELO de después) y se renumera 1..N+1. Los que ya
+ *   estaban conservan su orden relativo.
+ * - Después: va al final, con N+1, y nadie más cambia.
+ *
+ * Devuelve la lista completa, en orden de TPN.
+ */
+export function tpnsConTardio(
+  actuales: { ficha: string; nombreOficial: string; eloSiembra: number | null; tpn: number }[],
+  nuevo: Fuerza,
+  rondasEmparejadas: number
 ): { ficha: string; tpn: number; eloSiembra: number | null }[] {
-  return [...jugadores]
-    .sort(
-      (a, b) =>
-        (b.elo ?? -1) - (a.elo ?? -1) ||
-        a.nombreOficial.localeCompare(b.nombreOficial, "es") ||
-        // Último desempate por ficha: dos homónimos exactos siguen dando un orden fijo.
-        a.ficha.localeCompare(b.ficha)
-    )
-    .map((j, i) => ({ ficha: j.ficha, tpn: i + 1, eloSiembra: j.elo }));
+  const ordenados = [...actuales]
+    .sort((a, b) => a.tpn - b.tpn)
+    .map((a) => ({ ficha: a.ficha, nombreOficial: a.nombreOficial, elo: a.eloSiembra }));
+  let hueco = ordenados.length;
+  if (rondasEmparejadas <= RONDAS_PARA_RECOLOCAR) {
+    const i = ordenados.findIndex((a) => antesQue(nuevo, a) < 0);
+    if (i >= 0) hueco = i;
+  }
+  ordenados.splice(hueco, 0, nuevo);
+  return ordenados.map((j, i) => ({ ficha: j.ficha, tpn: i + 1, eloSiembra: j.elo }));
 }

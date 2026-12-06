@@ -24,6 +24,7 @@ import {
   generarRonda,
   ponerHoraDeRonda,
 } from "../actions";
+import { CambiarEmparejamiento } from "./CambiarEmparejamiento";
 
 export type ParVista = {
   id: string;
@@ -50,7 +51,12 @@ export type ParVista = {
   peticion: "mia" | "suya" | null;
   /** La partida en vivo de este cruce, si se jugó en la app: allí se guarda en el repositorio. */
   liveId: string | null;
+  /** Quién no se presentó (0060). null = se jugó o aún no hay resultado. */
+  incomparecencia: "blancas" | "negras" | "ambas" | null;
 };
+
+/** Incomparecencia escrita como en las actas: "+" el que gana sin jugar, "−" el que no vino. */
+const MARCA_INCOMPARECENCIA = { blancas: "−/+", negras: "+/−", ambas: "−/−" } as const;
 
 export type RondaVista = {
   id: string;
@@ -58,8 +64,19 @@ export type RondaVista = {
   /** Cuándo se juega, en ISO. null = sin hora puesta (migración 0037). */
   fechaHora: string | null;
   descansaNombre: string | null;
+  /** Quien no juega esta ronda y por qué: "Ana (descanso pedido, +½)" (0060). */
+  noJuegan: string[];
   pares: ParVista[];
 };
+
+/** La última ronda, para cambiarla a mano (0060). null si no se puede. */
+export type CambioManualVista = {
+  roundId: string;
+  numero: number;
+  mesas: { blancas: string; negras: string }[];
+  descansa: string | null;
+  nombres: Record<string, string>;
+} | null;
 
 /**
  * ISO → valor de un `<input type="datetime-local">`, SIEMPRE en hora de Madrid: el
@@ -81,6 +98,9 @@ export function GestionTorneo({
   organizadoEn,
   urlPublica,
   puedeBorrar,
+  cambioManual = null,
+  byesMedioPunto = 2,
+  rondasFinalesSinBye = 1,
 }: {
   tournamentId: string;
   estado: "inscripcion" | "en_curso" | "terminado";
@@ -95,6 +115,11 @@ export function GestionTorneo({
   urlPublica: string | null;
   /** Lo creó quien está mirando (o es admin): puede borrarlo si se equivocó. */
   puedeBorrar: boolean;
+  /** La última ronda del suizo, si la junta la puede cambiar a mano (0060). */
+  cambioManual?: CambioManualVista;
+  /** La regla del descanso pedido (0060), para el control de formato. */
+  byesMedioPunto?: number;
+  rondasFinalesSinBye?: number;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -321,10 +346,12 @@ export function GestionTorneo({
         // `router.refresh()` trae el sistema y las rondas nuevos, y el control se monta
         // otra vez con ellos en vez de quedarse con lo que había en su estado.
         <ControlFormato
-          key={`${sistema}-${rondasTotales}`}
+          key={`${sistema}-${rondasTotales}-${byesMedioPunto}-${rondasFinalesSinBye}`}
           tournamentId={tournamentId}
           sistema={sistema}
           rondasTotales={rondasTotales}
+          byesMedioPunto={byesMedioPunto}
+          rondasFinalesSinBye={rondasFinalesSinBye}
           pendiente={pendiente}
           ejecutar={ejecutar}
         />
@@ -519,6 +546,11 @@ export function GestionTorneo({
               Descansa {rondaActual.descansaNombre} (+½)
             </p>
           )}
+          {rondaActual.noJuegan.length > 0 && (
+            <p className="border-b border-borde bg-tarjeta-suave px-3 py-1.5 text-xs text-tinta-suave">
+              No juegan: {rondaActual.noJuegan.join(" · ")}
+            </p>
+          )}
           <ul className="divide-y divide-borde">
             {rondaActual.pares.map((p) => {
               // Botones de junta en esta fila: los de siempre, salvo en la mesa propia
@@ -631,11 +663,11 @@ export function GestionTorneo({
                               anotarResultado(
                                 tournamentId,
                                 p.id,
-                                p.resultado === valor ? null : valor
+                                p.resultado === valor && p.incomparecencia === null ? null : valor
                               )
                             )
                           }
-                          aria-pressed={p.resultado === valor}
+                          aria-pressed={p.resultado === valor && p.incomparecencia === null}
                           aria-label={`${
                             valor === "1"
                               ? "Ganan blancas"
@@ -648,7 +680,7 @@ export function GestionTorneo({
                           // se ve con lector de pantalla: por eso va también en la etiqueta.
                           title={p.propuesto === valor ? "Lo que ha apuntado un jugador" : undefined}
                           className={`w-10 rounded-lg px-1 py-1 text-xs font-semibold transition duration-100 active:scale-[0.97] disabled:opacity-50 ${
-                            p.resultado === valor
+                            p.resultado === valor && p.incomparecencia === null
                               ? "bg-acento-fuerte text-sobre-acento"
                               : `border border-borde bg-tarjeta text-tinta-suave${
                                   p.propuesto === valor ? " ring-2 ring-acento" : ""
@@ -658,6 +690,31 @@ export function GestionTorneo({
                           {valor === "1" ? "1-0" : valor === "0.5" ? "½" : "0-1"}
                         </button>
                       ))}
+                      {/* INCOMPARECENCIA (0060): la apunta la junta, como árbitro. Con
+                          una puesta, los botones de al lado no se marcan: no se jugó. */}
+                      <select
+                        aria-label={`Incomparecencia en la mesa ${p.mesa}`}
+                        value={p.incomparecencia ?? ""}
+                        disabled={pendiente}
+                        onChange={(e) => {
+                          const v = e.target.value as "" | "blancas" | "negras" | "ambas";
+                          ejecutar(() =>
+                            v === ""
+                              ? anotarResultado(tournamentId, p.id, null)
+                              : anotarResultado(tournamentId, p.id, null, v)
+                          );
+                        }}
+                        className={`rounded-lg border px-1 py-1 text-xs ${
+                          p.incomparecencia
+                            ? "border-acento-fuerte bg-acento-fuerte text-sobre-acento"
+                            : "border-borde bg-tarjeta text-tinta-suave"
+                        }`}
+                      >
+                        <option value="">{p.incomparecencia ? "Quitar" : "No vino…"}</option>
+                        <option value="blancas">No vino blancas (−/+)</option>
+                        <option value="negras">No vino negras (+/−)</option>
+                        <option value="ambas">No vino ninguno (−/−)</option>
+                      </select>
                     </span>
                   ) : (
                     <>
@@ -673,7 +730,9 @@ export function GestionTorneo({
                             }`
                       }`}
                     >
-                      {p.resultado === "1"
+                      {p.incomparecencia
+                        ? MARCA_INCOMPARECENCIA[p.incomparecencia]
+                        : p.resultado === "1"
                         ? "1-0"
                         : p.resultado === "0.5"
                           ? "½-½"
@@ -753,6 +812,14 @@ export function GestionTorneo({
             <p className="px-1 text-xs text-tinta-suave">
               Hacen falta al menos dos inscritos.
             </p>
+          )}
+          {cambioManual && (
+            <CambiarEmparejamiento
+              // Con otra ronda (o la misma rehecha), el editor nace otra vez de lo guardado.
+              key={`${cambioManual.roundId}-${cambioManual.mesas.map((m) => m.blancas + m.negras).join()}-${cambioManual.descansa}`}
+              tournamentId={tournamentId}
+              {...cambioManual}
+            />
           )}
 
           <div className="flex flex-wrap gap-2">
@@ -912,17 +979,23 @@ function ControlFormato({
   tournamentId,
   sistema,
   rondasTotales,
+  byesMedioPunto,
+  rondasFinalesSinBye,
   pendiente,
   ejecutar,
 }: {
   tournamentId: string;
   sistema: "liguilla" | "suizo";
   rondasTotales: number | null;
+  byesMedioPunto: number;
+  rondasFinalesSinBye: number;
   pendiente: boolean;
   ejecutar: (accion: () => Promise<{ error?: string; aviso?: string }>) => void;
 }) {
   const [formatoSuizo, setFormatoSuizo] = useState(sistema === "suizo");
   const [rondasElegidas, setRondasElegidas] = useState(String(rondasTotales ?? 5));
+  const [medioPunto, setMedioPunto] = useState(String(byesMedioPunto));
+  const [finales, setFinales] = useState(String(rondasFinalesSinBye));
   return (
     <Tarjeta compacta>
       <form
@@ -933,7 +1006,14 @@ function ControlFormato({
           ejecutar(() =>
             cambiarFormato(
               tournamentId,
-              formatoSuizo ? { sistema: "suizo", rondas: n } : { sistema: "liguilla" }
+              formatoSuizo
+                ? {
+                    sistema: "suizo",
+                    rondas: n,
+                    byesMedioPunto: Number(medioPunto),
+                    rondasFinalesSinBye: Number(finales),
+                  }
+                : { sistema: "liguilla" }
             )
           );
         }}
@@ -966,6 +1046,44 @@ function ControlFormato({
               required
               value={rondasElegidas}
               onChange={(e) => setRondasElegidas(e.target.value)}
+              disabled={pendiente}
+              className="w-20 rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
+            />
+          </div>
+        )}
+        {/* LA REGLA DEL DESCANSO PEDIDO (0060): cuántos de medio punto tiene cada uno y en
+            cuántas rondas finales no puntúan. Lo decide la junta en cada torneo. */}
+        {formatoSuizo && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="formato-byes" className="text-xs font-medium text-tinta">
+              Descansos de ½
+            </label>
+            <input
+              id="formato-byes"
+              type="number"
+              min={0}
+              max={15}
+              required
+              value={medioPunto}
+              onChange={(e) => setMedioPunto(e.target.value)}
+              disabled={pendiente}
+              className="w-20 rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
+            />
+          </div>
+        )}
+        {formatoSuizo && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="formato-finales" className="text-xs font-medium text-tinta">
+              Últimas rondas sin ½
+            </label>
+            <input
+              id="formato-finales"
+              type="number"
+              min={0}
+              max={15}
+              required
+              value={finales}
+              onChange={(e) => setFinales(e.target.value)}
               disabled={pendiente}
               className="w-20 rounded-lg border border-borde bg-tarjeta px-2 py-1.5 text-sm text-tinta"
             />

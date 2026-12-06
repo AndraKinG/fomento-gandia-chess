@@ -13,6 +13,15 @@
  *   partida y luego la ficha, para que el orden sea siempre determinista.
  */
 
+import {
+  esVUR,
+  puntosDeSituacion,
+  situaciones,
+  type DescansoPedido,
+  type Participacion,
+  type Situacion,
+} from "./situacion";
+
 export type Resultado = "1" | "0.5" | "0";
 
 export type EmparejamientoJugado = {
@@ -20,6 +29,11 @@ export type EmparejamientoJugado = {
   negras: string;
   /** null si la partida aún no se ha jugado. */
   resultado: Resultado | null;
+  /**
+   * Quién NO se presentó (migración 0060). Con `'ambas'` el resultado guardado es `'0'`
+   * pero los dos puntúan 0. No es una partida jugada: ni rival, ni color (C.04.2 3.4, 3.5).
+   */
+  incomparecencia?: "blancas" | "negras" | "ambas" | null;
 };
 
 export type RondaJugada = {
@@ -33,6 +47,10 @@ export type OpcionesClasificacion = {
   sistema: "suizo" | "liguilla";
   /** Rondas previstas. null si no se sabe: entonces se usan las rondas que hay. */
   rondasTotales: number | null;
+  /** Descansos pedidos ("no vengo a la ronda X", migración 0060). */
+  pedidos?: DescansoPedido[];
+  /** La regla del club para los descansos pedidos (0060). Sin ella, valen 0. */
+  regla?: { medioPunto: number; finalesSinBye: number };
 };
 
 export type FilaClasificacion = {
@@ -55,6 +73,8 @@ export type FilaClasificacion = {
   /** Número de emparejamiento (0058). null en los torneos viejos. */
   tpn: number | null;
   eloInicial: number;
+  /** Se ha retirado del torneo (0060): sus partidas cuentan, pero no se le empareja más. */
+  retirado: boolean;
 };
 
 /** La lista de desempates en palabras, para el pie de la tabla. */
@@ -81,10 +101,6 @@ const PUNTOS_POR_TABLAS = 0.5;
 /** Margen para comparar desempates (las medias del Art. 6.1.2 pueden no ser exactas). */
 const EPSILON = 1e-9;
 
-function puntosDe(resultado: Resultado): number {
-  return resultado === "1" ? 1 : resultado === "0.5" ? 0.5 : 0;
-}
-
 /** Una partida con resultado, vista desde un jugador. */
 type Partida = { rival: string; puntos: number };
 
@@ -100,22 +116,28 @@ type Criterio = (grupo: FilaClasificacion[]) => FilaClasificacion[][];
  * Los desempates que dependen de los rivales (BH, SB) se calculan al final,
  * cuando ya se conocen los puntos de todos: por eso hay dos pasadas.
  *
- * **El descanso (Art. 16, solo en el suizo).** Es un bye asignado por el
- * emparejamiento (categoría 16.2.1):
- * - Para sus rivales (16.3) cuentan los puntos que de verdad tiene quien descansó.
- * - Para su propio BH y SB (16.4) cuenta como una partida contra un rival ficticio
- *   que tiene sus mismos puntos, con tope de 0,5 × rondas (16.4.2). Sin
- *   `rondasTotales`, se usan las rondas que hay. Esa "partida" vale lo que dio el
- *   descanso (0,5) para el SB.
- * - No es una ronda no jugada voluntaria, así que en BH-C1 se corta el valor más
- *   bajo, sea el del ficticio o no (no aplica la excepción del 16.5).
+ * **Las rondas no jugadas (Art. 16 entero, solo en el suizo; migración 0060).** Salen de
+ * `situaciones` (`./situacion.ts`), la misma fuente que el emparejador. Categorías:
+ * descanso del impar (16.2.1), victoria por incomparecencia (16.2.2), descanso pedido
+ * seguido de alguna ronda jugada (16.2.3), derrota por incomparecencia (16.2.4) y
+ * descanso pedido seguido solo de VUR o en la última ronda (16.2.5). Las rondas antes de
+ * entrar, tras retirarse o sin mesa cuentan como descanso pedido de cero.
+ * - Para sus RIVALES (16.3) cuentan los puntos que tiene, pero cada 16.2.5 como tablas.
+ * - Para su PROPIO BH y SB (16.4) cada ronda no jugada es una partida contra un rival
+ *   ficticio con sus mismos puntos, con tope: los puntos ajustados del rival que le
+ *   tocaba (incomparecencias) o 0,5 × rondas (el resto). Sin `rondasTotales`, las rondas
+ *   que hay. Para el SB vale lo que dio esa ronda.
+ * - BH-C1 (16.5): si hay alguna VUR (descanso pedido, derrota por incomparecencia o
+ *   ronda fuera), se corta la aportación VUR más baja; si no, la más baja de todas.
+ * - Encuentro directo y WON (Art. 6 y 7.2) solo con partidas jugadas.
+ * Un torneo sin nada de esto da exactamente lo mismo que antes de la 0060.
  *
  * **El descanso en la liguilla** (impares) suma sus puntos y nada más: no tiene
  * rival, así que no entra en el SB ni en el encuentro directo, y BH no hay.
  */
 export function clasificar(
   rondas: RondaJugada[],
-  inscritos: { ficha: string; eloInicial: number; tpn?: number | null }[],
+  inscritos: ({ eloInicial: number; tpn?: number | null } & Participacion)[],
   opciones: OpcionesClasificacion
 ): FilaClasificacion[] {
   const suizo = opciones.sistema === "suizo";
@@ -135,55 +157,107 @@ export function clasificar(
         sb: 0,
         tpn: i.tpn ?? null,
         eloInicial: i.eloInicial,
+        retirado: i.retiradoDesde != null,
       },
     ])
   );
+  // Para el encuentro directo: solo partidas JUGADAS (Art. 6.1.1), salvo en la liguilla,
+  // donde las incomparecencias sí cuentan (emparejamientos predeterminados, Art. 15.2).
   const partidas = new Map<string, Partida[]>(inscritos.map((i) => [i.ficha, []]));
 
-  const anota = (ficha: string, resultado: Resultado, rival: string): void => {
-    const fila = filas.get(ficha);
-    if (!fila) return; // alguien que jugó pero no está inscrito: se ignora
-    const puntos = puntosDe(resultado);
-    fila.puntos += puntos;
-    fila.jugadas += 1;
-    if (resultado === "1") fila.victorias += 1;
-    else if (resultado === "0.5") fila.tablas += 1;
-    else fila.derrotas += 1;
-    partidas.get(ficha)?.push({ rival, puntos });
-  };
-
-  for (const ronda of rondas) {
-    for (const e of ronda.emparejamientos) {
-      if (e.resultado === null) continue; // sin jugar: no cuenta para nada
-      anota(e.blancas, e.resultado, e.negras);
-      anota(e.negras, e.resultado === "1" ? "0" : e.resultado === "0" ? "1" : "0.5", e.blancas);
+  // QUÉ LE PASÓ A CADA UNO EN CADA RONDA (`situacion.ts`): partidas, incomparecencias,
+  // descanso del impar, descansos pedidos y rondas fuera. Una sola fuente de puntos.
+  const sits = situaciones(
+    [...rondas].sort((a, b) => a.numero - b.numero),
+    inscritos,
+    opciones.pedidos ?? [],
+    {
+      medioPunto: opciones.regla?.medioPunto ?? 0,
+      finalesSinBye: opciones.regla?.finalesSinBye ?? 0,
+      rondasTotales: opciones.rondasTotales,
     }
-    if (ronda.descansa) {
-      const fila = filas.get(ronda.descansa);
-      if (fila) {
-        fila.puntos += PUNTOS_POR_DESCANSO;
+  );
+  const ordenRondas = (ficha: string): [number, Situacion][] =>
+    [...(sits.get(ficha)?.entries() ?? [])].sort((a, b) => a[0] - b[0]);
+
+  for (const fila of filas.values()) {
+    for (const [, s] of ordenRondas(fila.ficha)) {
+      fila.puntos += puntosDeSituacion(s, PUNTOS_POR_DESCANSO);
+      if (s.tipo === "partida") {
+        fila.jugadas += 1;
+        if (s.puntos === 1) fila.victorias += 1;
+        else if (s.puntos === 0.5) fila.tablas += 1;
+        else fila.derrotas += 1;
+        partidas.get(fila.ficha)?.push({ rival: s.rival, puntos: s.puntos });
+      } else if (s.tipo === "incomparecencia" && !suizo) {
+        partidas.get(fila.ficha)?.push({ rival: s.rival, puntos: s.gana ? 1 : 0 });
+      } else if (s.tipo === "descanso") {
         fila.descansos += 1;
       }
     }
   }
 
+  const rondaFinal = opciones.rondasTotales ?? Math.max(0, ...rondas.map((r) => r.numero));
+
+  /**
+   * PUNTOS AJUSTADOS, los que cuentan para el BH y el SB de SUS RIVALES (Art. 16.3): un
+   * descanso pedido (o una ronda fuera) seguido solo de rondas no jugadas voluntarias, o
+   * en la última ronda del torneo (categoría 16.2.5), cuenta como TABLAS; todo lo demás,
+   * con los puntos que dio. Sin nada de eso, son sus puntos de siempre.
+   */
+  const ajustados = new Map<string, number>();
+  for (const fila of filas.values()) {
+    const lista = ordenRondas(fila.ficha);
+    let ajuste = 0;
+    lista.forEach(([numero, s], idx) => {
+      if (s.tipo !== "pedido" && s.tipo !== "fuera") return;
+      const soloVURDespues = lista.slice(idx + 1).every(([, t]) => esVUR(t));
+      if (soloVURDespues || numero === rondaFinal) {
+        ajuste += PUNTOS_POR_TABLAS - puntosDeSituacion(s, PUNTOS_POR_DESCANSO);
+      }
+    });
+    ajustados.set(fila.ficha, fila.puntos + ajuste);
+  }
+
   // Segunda pasada: BH y SB necesitan los puntos finales de los rivales.
   const topeFicticio = PUNTOS_POR_TABLAS * (opciones.rondasTotales ?? rondas.length);
   for (const fila of filas.values()) {
-    const aportaciones: Aportacion[] = (partidas.get(fila.ficha) ?? []).map((p) => ({
-      puntosRival: filas.get(p.rival)?.puntos ?? 0,
-      puntosSacados: p.puntos,
-    }));
-    if (suizo) {
-      const ficticio = Math.min(fila.puntos, topeFicticio);
-      for (let i = 0; i < fila.descansos; i++) {
-        aportaciones.push({ puntosRival: ficticio, puntosSacados: PUNTOS_POR_DESCANSO });
+    const aportaciones: (Aportacion & { vur: boolean })[] = [];
+    for (const [, s] of ordenRondas(fila.ficha)) {
+      if (s.tipo === "partida") {
+        aportaciones.push({
+          puntosRival: suizo ? (ajustados.get(s.rival) ?? 0) : (filas.get(s.rival)?.puntos ?? 0),
+          puntosSacados: s.puntos,
+          vur: false,
+        });
+      } else if (s.tipo === "incomparecencia") {
+        const sacados = s.gana ? 1 : 0;
+        if (suizo) {
+          // 16.4.1: rival ficticio con sus mismos puntos, con tope en los puntos
+          // ajustados del rival que le tocaba.
+          const ficticio = Math.min(fila.puntos, ajustados.get(s.rival) ?? 0);
+          aportaciones.push({ puntosRival: ficticio, puntosSacados: sacados, vur: !s.gana });
+        } else {
+          // Liguilla (15.2): cuenta como jugada contra el rival que le tocaba.
+          aportaciones.push({ puntosRival: filas.get(s.rival)?.puntos ?? 0, puntosSacados: sacados, vur: false });
+        }
+      } else if (suizo && (s.tipo === "descanso" || s.tipo === "pedido" || s.tipo === "fuera")) {
+        // 16.4.2: rival ficticio con sus mismos puntos, con tope de ½ × rondas.
+        aportaciones.push({
+          puntosRival: Math.min(fila.puntos, topeFicticio),
+          puntosSacados: puntosDeSituacion(s, PUNTOS_POR_DESCANSO),
+          vur: esVUR(s),
+        });
       }
     }
-    fila.sb = aportaciones.reduce((s, a) => s + a.puntosRival * a.puntosSacados, 0);
+    fila.sb = aportaciones.reduce((suma, a) => suma + a.puntosRival * a.puntosSacados, 0);
     if (suizo && aportaciones.length > 0) {
-      fila.bh = aportaciones.reduce((s, a) => s + a.puntosRival, 0);
-      fila.bhC1 = fila.bh - Math.min(...aportaciones.map((a) => a.puntosRival));
+      fila.bh = aportaciones.reduce((suma, a) => suma + a.puntosRival, 0);
+      // 16.5.1: con rondas no jugadas voluntarias, se corta la aportación más baja de
+      // ESAS rondas; si no hay ninguna, la más baja de todas (14.1.1).
+      const deVUR = aportaciones.filter((a) => a.vur).map((a) => a.puntosRival);
+      const corte = deVUR.length > 0 ? Math.min(...deVUR) : Math.min(...aportaciones.map((a) => a.puntosRival));
+      fila.bhC1 = fila.bh - corte;
     }
   }
 

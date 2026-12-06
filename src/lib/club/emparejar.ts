@@ -502,7 +502,9 @@ export function repiteEnfrentamiento(
 ): Emparejamiento | null {
   const jugados = new Set<string>();
   for (const r of rondas) {
-    for (const e of r.emparejamientos) jugados.add(clavePar(e.blancas, e.negras));
+    // Una incomparecencia NO es haberse enfrentado: los dos pueden volver a emparejarse
+    // (FIDE C.04.2 3.5, migración 0060).
+    for (const e of r.emparejamientos) if (!e.incomparecencia) jugados.add(clavePar(e.blancas, e.negras));
   }
   return nuevos.find((e) => jugados.has(clavePar(e.blancas, e.negras))) ?? null;
 }

@@ -102,3 +102,60 @@ describe("derivarEstado", () => {
     expect(de(js, "a").flotantes).toEqual([null, null]);
   });
 });
+
+describe("derivarEstado: rondas no jugadas (0060)", () => {
+  // c no se presenta contra d en la ronda 1: d gana sin jugar.
+  const inc: RondaJugada = {
+    numero: 1,
+    descansa: null,
+    emparejamientos: [
+      { blancas: "a", negras: "b", resultado: "1" },
+      { blancas: "c", negras: "d", resultado: "0", incomparecencia: "blancas" },
+    ],
+  };
+
+  it("una incomparecencia da puntos pero no rival ni color", () => {
+    const js = derivarEstado([inc], ins4, 1);
+    expect(de(js, "d").puntos).toBe(1);
+    expect(de(js, "c").puntos).toBe(0);
+    expect(de(js, "d").rivales).toEqual([]);
+    expect(de(js, "d").colores).toEqual([]);
+    expect(de(js, "c").rivales).toEqual([]);
+  });
+
+  it("ganar por incomparecencia cuenta como haber tenido el descanso (C2) y flota abajo", () => {
+    const js = derivarEstado([inc], ins4, 1);
+    expect(de(js, "d").haTenidoBye).toBe(true);
+    expect(de(js, "d").flotantes).toEqual(["abajo"]);
+    // Perderla no: ni descanso ni flotante.
+    expect(de(js, "c").haTenidoBye).toBe(false);
+    expect(de(js, "c").flotantes).toEqual([null]);
+  });
+
+  it("descanso pedido: ½ con cupo, flota abajo; a 0 no flota; no es el descanso del impar", () => {
+    const rondas = [r(1, [["a", "b", "1"]]), r(2, [["a", "b", "0"]])];
+    const js = derivarEstado(rondas, ins, 1, {
+      pedidos: [
+        { ficha: "c", ronda: 1 },
+        { ficha: "c", ronda: 2 },
+      ],
+      regla: { medioPunto: 1, finalesSinBye: 0, rondasTotales: 3 },
+    });
+    expect(de(js, "c").puntos).toBe(0.5);
+    expect(de(js, "c").flotantes).toEqual(["abajo", null]);
+    expect(de(js, "c").haTenidoBye).toBe(false);
+  });
+
+  it("tardío y retirado: 0 puntos en las rondas que no juegan", () => {
+    const rondas = [r(1, [["a", "b", "1"]]), r(2, [["a", "c", "0.5"]])];
+    const js = derivarEstado(
+      rondas,
+      [{ ficha: "a", tpn: 1 }, { ficha: "b", tpn: 2, retiradoDesde: 2 }, { ficha: "c", tpn: 3, entraEnRonda: 2 }],
+      1
+    );
+    expect(de(js, "a").puntos).toBe(1.5);
+    expect(de(js, "b").puntos).toBe(0);
+    expect(de(js, "c").puntos).toBe(0.5);
+    expect(de(js, "c").colores).toEqual(["negras"]);
+  });
+});

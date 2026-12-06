@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RondaJugada } from "@/lib/club/clasificacion";
 import { recalcular, type PartidaElo } from "@/lib/club/elo";
 import { nombreDeFila } from "@/lib/club/nombre-socio";
+import type { Incomparecencia } from "@/lib/club/situacion";
 import type { Firma, Valor } from "@/lib/torneos/resultado-jugadores";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -26,6 +27,12 @@ export type TorneoInterno = {
   urlPublica: string | null;
   /** Sorteo de color de la ronda 1 (migración 0058). null = aún no sorteado. */
   colorInicial: "blancas" | "negras" | null;
+  /** Descansos pedidos de medio punto por jugador (0060). */
+  byesMedioPunto: number;
+  /** En las últimas N rondas un descanso pedido vale 0 (0060). */
+  rondasFinalesSinBye: number;
+  /** Descansos pedidos ("no vengo a la ronda X"), de todos (0060). */
+  descansosPedidos: { ficha: string; ronda: number }[];
   inscritos: {
     ficha: string;
     nombre: string;
@@ -34,6 +41,10 @@ export type TorneoInterno = {
     tpn: number | null;
     /** ELO con el que se ordenó (0058). null = no tenía. */
     eloSiembra: number | null;
+    /** Primera ronda en la que se le empareja (0060). 1 salvo incorporación tardía. */
+    entraEnRonda: number;
+    /** Primera ronda en la que ya NO se le empareja (0060). null = sigue. */
+    retiradoDesde: number | null;
   }[];
   rondas: (RondaJugada & {
     id: string;
@@ -51,6 +62,8 @@ export type TorneoInterno = {
       firma: Firma | null;
       /** FICHA de quien lo firmó (el rival, el jugador solo o el de la junta). */
       firmadoPor: string | null;
+      /** Quién no se presentó (0060). null = se jugó (o aún no hay resultado). */
+      incomparecencia: Incomparecencia | null;
     }[];
   })[];
 };
@@ -75,17 +88,21 @@ export async function leerTorneo(
   const { data: t, error: errorTorneo } = await supabase
     .from("club_tournaments")
     .select(
-      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial"
+      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial, byes_medio_punto, rondas_finales_sin_bye"
     )
     .eq("id", id)
     .maybeSingle();
   if (errorTorneo) throw new Error(`No se ha podido leer el torneo: ${errorTorneo.message}`);
   if (!t) return null;
 
-  const [{ data: inscritos, error: errorInscritos }, { data: rondas, error: errorRondas }] = await Promise.all([
+  const [
+    { data: inscritos, error: errorInscritos },
+    { data: rondas, error: errorRondas },
+    { data: pedidos, error: errorPedidos },
+  ] = await Promise.all([
     supabase
       .from("club_tournament_players")
-      .select("player_id, elo_inicial, tpn, elo_siembra, players(nombre, apodo)")
+      .select("player_id, elo_inicial, tpn, elo_siembra, entra_en_ronda, retirado_desde, players(nombre, apodo)")
       .eq("tournament_id", id)
       .order("elo_inicial", { ascending: false }),
     supabase
@@ -93,8 +110,9 @@ export async function leerTorneo(
       .select("id, numero, descansa_id, fecha_hora")
       .eq("tournament_id", id)
       .order("numero"),
+    supabase.from("club_tournament_byes").select("player_id, ronda").eq("tournament_id", id).order("ronda"),
   ]);
-  const errorLista = errorInscritos ?? errorRondas;
+  const errorLista = errorInscritos ?? errorRondas ?? errorPedidos;
   if (errorLista) throw new Error(`No se ha podido leer el torneo: ${errorLista.message}`);
 
   const idsRondas = (rondas ?? []).map((r) => r.id);
@@ -103,7 +121,7 @@ export async function leerTorneo(
       ? await supabase
           .from("club_pairings")
           .select(
-            "id, round_id, mesa, blancas_id, negras_id, resultado, game_id, resultado_propuesto, propuesto_por, firma, firmado_por"
+            "id, round_id, mesa, blancas_id, negras_id, resultado, game_id, resultado_propuesto, propuesto_por, firma, firmado_por, incomparecencia"
           )
           .in("round_id", idsRondas)
           .order("mesa")
@@ -123,12 +141,17 @@ export async function leerTorneo(
     urlPublica: (t.url_publica as string | null) ?? null,
     colorInicial:
       t.color_inicial === "blancas" || t.color_inicial === "negras" ? t.color_inicial : null,
+    byesMedioPunto: t.byes_medio_punto ?? 2,
+    rondasFinalesSinBye: t.rondas_finales_sin_bye ?? 1,
+    descansosPedidos: (pedidos ?? []).map((p) => ({ ficha: p.player_id as string, ronda: p.ronda as number })),
     inscritos: (inscritos ?? []).map((i) => ({
       ficha: i.player_id,
       nombre: nombreDeFila(i.players),
       eloInicial: i.elo_inicial,
       tpn: i.tpn ?? null,
       eloSiembra: i.elo_siembra ?? null,
+      entraEnRonda: i.entra_en_ronda ?? 1,
+      retiradoDesde: i.retirado_desde ?? null,
     })),
     rondas: (rondas ?? []).map((r) => {
       const suyos = (pares ?? []).filter((p) => p.round_id === r.id);
@@ -141,6 +164,7 @@ export async function leerTorneo(
           blancas: p.blancas_id,
           negras: p.negras_id,
           resultado: p.resultado as "1" | "0.5" | "0" | null,
+          incomparecencia: (p.incomparecencia as Incomparecencia | null) ?? null,
         })),
         pares: suyos.map((p) => ({
           id: p.id,
@@ -150,6 +174,7 @@ export async function leerTorneo(
           propuestoPor: (p.propuesto_por as string | null) ?? null,
           firma: (p.firma as Firma | null) ?? null,
           firmadoPor: (p.firmado_por as string | null) ?? null,
+          incomparecencia: (p.incomparecencia as Incomparecencia | null) ?? null,
         })),
       };
     }),
@@ -202,6 +227,8 @@ export async function leerRanking(supabase: Cliente): Promise<FilaRanking[]> {
           .select("round_id, blancas_id, negras_id, resultado")
           .in("round_id", idsRondas)
           .not("resultado", "is", null)
+          // Una incomparecencia no es una partida: no mueve el ELO del club (0060).
+          .is("incomparecencia", null)
       : { data: [] };
 
   // Orden de juego: por torneo (fecha de creación) y dentro de él por ronda.

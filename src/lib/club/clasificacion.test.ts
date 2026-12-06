@@ -438,3 +438,87 @@ describe("rondaCompleta", () => {
     expect(rondaCompleta({ numero: 1, descansa: "a", emparejamientos: [] })).toBe(true);
   });
 });
+
+/*
+ * Rondas no jugadas (migración 0060, C.07 Art. 16). Valores calculados a mano:
+ * R1: a-b 1, c-d ½. R2: a-c gana a porque c no vino; b-d 0. R3: c pide descanso
+ * (última ronda: vale 0), a-d ½, b descansa (impar, ½).
+ *   Puntos: a 2,5 · d 2 · b 0,5 · c 0,5. Ajustados para los rivales (16.3): c cuenta su
+ *   descanso pedido de la última ronda como tablas → 1; los demás, sus puntos.
+ *   a: BH = b 0,5 + ficticio min(2,5; c ajustado 1) + d 2 = 3,5; sin VUR → C1 corta 0,5 = 3.
+ *      SB = 0,5·1 + 1·1 + 2·0,5 = 2,5. WON 1 (la incomparecencia no es victoria en el tablero).
+ *   c: BH = d 2 + ficticio min(0,5; a 2,5) + ficticio min(0,5; 1,5) = 3; C1 corta la
+ *      VUR más baja (0,5) = 2,5. SB = 2·0,5 = 1.
+ *   b: BH = a 2,5 + d 2 + ficticio 0,5 = 5; C1 = 4,5. Empata a 0,5 con c y va delante.
+ *   d: BH = c ajustado 1 + b 0,5 + a 2,5 = 4; C1 = 3,5. SB = 0,5 + 0,5 + 1,25 = 2,25.
+ */
+describe("rondas no jugadas (Art. 16): incomparecencias y descansos pedidos", () => {
+  const rondasNoJugadas: RondaJugada[] = [
+    {
+      numero: 1,
+      descansa: null,
+      emparejamientos: [
+        { blancas: "a", negras: "b", resultado: "1" },
+        { blancas: "c", negras: "d", resultado: "0.5" },
+      ],
+    },
+    {
+      numero: 2,
+      descansa: null,
+      emparejamientos: [
+        { blancas: "a", negras: "c", resultado: "1", incomparecencia: "negras" },
+        { blancas: "b", negras: "d", resultado: "0" },
+      ],
+    },
+    {
+      numero: 3,
+      descansa: "b",
+      emparejamientos: [{ blancas: "a", negras: "d", resultado: "0.5" }],
+    },
+  ];
+  const inscritosNJ = ["a", "b", "c", "d"].map((ficha, i) => ({ ficha, eloInicial: 1000, tpn: i + 1 }));
+  const tabla = clasificar(rondasNoJugadas, inscritosNJ, {
+    sistema: "suizo",
+    rondasTotales: 3,
+    pedidos: [{ ficha: "c", ronda: 3 }],
+    regla: { medioPunto: 2, finalesSinBye: 1 },
+  });
+  const de = (f: string) => tabla.find((x) => x.ficha === f)!;
+
+  it("orden y puntos", () => {
+    expect(tabla.map((f) => f.ficha)).toEqual(["a", "d", "b", "c"]);
+    expect([de("a").puntos, de("d").puntos, de("b").puntos, de("c").puntos]).toEqual([2.5, 2, 0.5, 0.5]);
+  });
+
+  it("la incomparecencia no es partida jugada ni victoria en el tablero (WON)", () => {
+    expect(de("a").jugadas).toBe(2);
+    expect(de("a").victorias).toBe(1);
+    expect(de("c").jugadas).toBe(1);
+  });
+
+  it("Buchholz, Buchholz −1 y Sonneborn-Berger con rival ficticio y puntos ajustados", () => {
+    expect([de("a").bh, de("a").bhC1, de("a").sb]).toEqual([3.5, 3, 2.5]);
+    expect([de("c").bh, de("c").bhC1, de("c").sb]).toEqual([3, 2.5, 1]);
+    expect([de("b").bh, de("b").bhC1]).toEqual([5, 4.5]);
+    expect([de("d").bh, de("d").bhC1, de("d").sb]).toEqual([4, 3.5, 2.25]);
+  });
+
+  it("un descanso pedido dentro del cupo y fuera de las rondas finales vale ½", () => {
+    const t = clasificar(rondasNoJugadas, inscritosNJ, {
+      sistema: "suizo",
+      rondasTotales: 5,
+      pedidos: [{ ficha: "c", ronda: 3 }],
+      regla: { medioPunto: 2, finalesSinBye: 1 },
+    });
+    expect(t.find((x) => x.ficha === "c")!.puntos).toBe(1);
+  });
+
+  it("marca a los retirados", () => {
+    const t = clasificar(rondasNoJugadas, [...inscritosNJ.slice(0, 3), { ficha: "d", eloInicial: 1000, tpn: 4, retiradoDesde: 4 }], {
+      sistema: "suizo",
+      rondasTotales: 3,
+    });
+    expect(t.find((x) => x.ficha === "d")!.retirado).toBe(true);
+    expect(t.find((x) => x.ficha === "a")!.retirado).toBe(false);
+  });
+});
