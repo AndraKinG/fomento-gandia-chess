@@ -26,7 +26,7 @@ Complementan las **Reglas duras** del CLAUDE.md común (`~/proyectos/CLAUDE.md`)
 
 1. **Migraciones SQL**: la skill `aplicar-migracion-sql` describe el procedimiento y las
    dos trampas duras (guarda por FORMA; cualificar columnas en policies). Aplicadas
-   hasta ahora: 0001→0059 (la 0060 está escrita y pendiente de aplicar). Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
+   hasta ahora: 0001→0060. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
    `avisar()` (`src/lib/avisos/enviar.ts`), nunca con push directo — el único sitio que
    sigue mandando push directo es el botón de prueba del admin (`/club/admin/push`), a
    propósito, porque no genera fila en la bandeja.
