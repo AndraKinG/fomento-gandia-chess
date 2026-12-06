@@ -768,6 +768,17 @@ export function Mesa({
   const puedoPedirVolver =
     enJuego && miColor !== null && !meToca && p.jugadas.length > 0 && p.vueltaPedidaPor === null;
 
+  // La tarjeta del jugador de abajo, PEGADA AL TABLERO: con la partida terminada la
+  // pinta el visor justo debajo del tablero (antes quedaba debajo de sus botones).
+  const jugadorAbajo = (
+    <Jugador
+      nombre={nombreAbajo}
+      ficha={arriba === "blancas" ? p.negrasId : p.blancasId}
+      ms={msAbajo}
+      corriendo={enJuego && !turnoArriba}
+    />
+  );
+
   return (
     <>
       {p.resultado && !resumenCerrado && !yaVisto && (
@@ -799,8 +810,9 @@ export function Mesa({
             poder repasarla jugada a jugada (y analizarla). Antes se quedaba en la posición
             final y para verla había que copiar el PGN y llevársela a otro sitio. */}
         {p.resultado && p.jugadas.length > 0 ? (
-          <VisorPartida pgn={pgnDe(p)} volteado={miColor === "b"} alFinal />
+          <VisorPartida pgn={pgnDe(p)} volteado={miColor === "b"} alFinal bajoTablero={jugadorAbajo} />
         ) : (
+        <>
         <Tablero
           filas={juego.board()}
           volteado={miColor === "b"}
@@ -820,13 +832,9 @@ export function Mesa({
           onCancelar={() => setElegida(null)}
           deshabilitado={!meToca}
         />
+        {jugadorAbajo}
+        </>
         )}
-        <Jugador
-          nombre={nombreAbajo}
-          ficha={arriba === "blancas" ? p.negrasId : p.blancasId}
-          ms={msAbajo}
-          corriendo={enJuego && !turnoArriba}
-        />
       </div>
 
       <div className="space-y-3">

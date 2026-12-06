@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Chess } from "chess.js";
 import { paraReproducir } from "@/lib/partidas/pgn-legible";
 import { Tablero } from "./Tablero";
@@ -27,6 +27,7 @@ export function VisorPartida({
   volteado: volteadoInicial = false,
   sala,
   alFinal = false,
+  bajoTablero,
 }: {
   pgn: string;
   /** Arranca desde el punto de vista del dueño de la partida. */
@@ -38,6 +39,12 @@ export function VisorPartida({
   alFinal?: boolean;
   /** Si se pasa, se enseña quién más está mirando esta partida. */
   sala?: string;
+  /**
+   * Lo que va PEGADO debajo del tablero, antes de los botones y las jugadas. En una
+   * partida en vivo terminada, la tarjeta del jugador de abajo: tiene que quedar junto
+   * al tablero, igual que la de arriba.
+   */
+  bajoTablero?: ReactNode;
 }) {
   const analisis = useMemo(() => {
     try {
@@ -131,6 +138,7 @@ export function VisorPartida({
       {/* La barra pegada al tablero y de su misma altura (`self-stretch`), como en
           cualquier analizador: el número suelto debajo no dice de un vistazo quién
           está mejor. */}
+      <div className="space-y-2">
       <div className="flex gap-2">
         {analizador.estado === "encendido" && (
           <BarraEvaluacion puntuacion={analizador.blancas} volteado={volteado} />
@@ -145,6 +153,8 @@ export function VisorPartida({
             deshabilitado
           />
         </div>
+      </div>
+      {bajoTablero}
       </div>
 
       <div className="flex items-center justify-between gap-2">
