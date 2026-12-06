@@ -41,11 +41,33 @@ export async function aprobarVinculo(requestId: string) {
   revalidatePath("/club/vinculaciones");
 }
 
+/**
+ * Rechazar una solicitud. AVISA AL SOCIO (2026-12-06): sin aviso, solo se enteraba si
+ * volvía a abrir la app por su cuenta, y si no volvía se quedaba sin ficha y sin saberlo
+ * (le pasó a un socio que eligió por error la ficha de otro). Desde ahí la junta también
+ * lo ve en "Cuentas sin ficha".
+ */
 export async function rechazarVinculo(requestId: string) {
   if (!(await esJunta())) return;
   const admin = createAdminClient();
-  await admin.from("link_requests")
-    .update({ status: "rechazada" }).eq("id", requestId);
+  // Con la condición de seguir pendiente: dos toques, o dos de la junta a la vez, no
+  // mandan dos avisos.
+  const { data: rechazada } = await admin
+    .from("link_requests")
+    .update({ status: "rechazada" })
+    .eq("id", requestId)
+    .eq("status", "pendiente")
+    .select("user_id");
+  const usuario = rechazada?.[0]?.user_id as string | undefined;
+  if (usuario) {
+    await avisar([usuario], {
+      tipo: "vinculacion",
+      titulo: "Esa ficha no era la tuya",
+      cuerpo:
+        "La junta no ha aprobado la ficha que elegiste. Entra y búscate otra vez en la lista; si no sales, pulsa «No estoy en la lista».",
+      url: "/club/vincular",
+    });
+  }
   revalidatePath("/club/vinculaciones");
 }
 
