@@ -114,6 +114,7 @@ export function GestionTorneo({
   organizadoEn,
   urlPublica,
   puedeBorrar,
+  conResultados = false,
   cambioManual = null,
   byesMedioPunto = 2,
   rondasFinalesSinBye = 1,
@@ -132,6 +133,8 @@ export function GestionTorneo({
   urlPublica: string | null;
   /** Lo creó quien está mirando (o es admin): puede borrarlo si se equivocó. */
   puedeBorrar: boolean;
+  /** Ya tiene algún resultado: al borrar se avisa de que se pierden. */
+  conResultados?: boolean;
   /** La última ronda del suizo, si la junta la puede cambiar a mano (0060). */
   cambioManual?: CambioManualVista;
   /** La regla del descanso pedido (0060), para el control de formato. */
@@ -993,16 +996,17 @@ export function GestionTorneo({
         </div>
       )}
 
-      {/* BORRAR EL TORNEO: la junta o quien lo creó (y un admin), y solo si no se ha jugado
-          nada — el ELO del club se recalcula de las partidas, así que borrar un torneo
-          jugado reescribiría el ranking sin forma de deshacerlo. El servidor lo
-          comprueba igual; esto solo evita ofrecer un botón que va a decir no. */}
+      {/* BORRAR EL TORNEO: la junta o quien lo creó (y un admin), también con resultados
+          (2026-12-06). Solo se niega con una partida jugándose en la app; eso lo dice el
+          servidor. */}
       {puedeBorrar && (
         <div className="border-t border-borde pt-3">
           {confirmandoBorrar ? (
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 flex-1 text-sm text-tinta">
-                ¿Borrar el torneo con sus rondas? No se puede deshacer.
+                {conResultados
+                  ? "Este torneo ya tiene resultados: se borran el torneo, sus rondas y todos sus resultados (las partidas guardadas en el repositorio se quedan). No se puede deshacer. ¿Borrarlo?"
+                  : "¿Borrar el torneo con sus rondas? No se puede deshacer."}
               </p>
               <Boton
                 variante="secundario"

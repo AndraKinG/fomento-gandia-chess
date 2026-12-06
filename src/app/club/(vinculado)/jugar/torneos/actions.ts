@@ -1687,15 +1687,15 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
  * antes solo quien lo creó, y un torneo de prueba de otro de la junta no lo podía quitar
  * nadie más).
  *
- * SOLO SI NO SE HA JUGADO NADA, y esta es la parte importante: el ELO del club no se
- * guarda en ninguna tabla, se recalcula recorriendo todas las partidas con resultado
- * de todos los torneos internos (ver `leerRanking`). Borrar un torneo con resultados
- * reescribiría el ranking del club en silencio y sin forma de deshacerlo. Un torneo
- * jugado es historia, no una equivocación: eso se CIERRA, no se borra.
+ * TAMBIÉN CON RESULTADOS (decisión del propietario, 2026-12-06; antes se negaba): se van
+ * el torneo, sus rondas y sus resultados. El ELO del club se recalcula de las partidas
+ * con resultado de todos los torneos (`leerRanking`), así que cambiaría; está apagado en
+ * pantalla desde el 2026-08-13. Las partidas guardadas en el repositorio se quedan, y las
+ * partidas en vivo ya terminadas también (`live_games` apunta al emparejamiento con
+ * `on delete set null`, 0022: quedan como partidas sueltas).
  *
- * Tampoco se borra si alguna de sus mesas se ha abierto en la app: `live_games` apunta
- * al emparejamiento con `on delete set null` (0022), así que esas partidas quedarían
- * sueltas, sin torneo y sin poder volver a él.
+ * Lo que NO se borra: un torneo con una partida EN JUEGO en la app. Se quedaría sin
+ * torneo a media partida y su resultado ya no iría a ningún sitio.
  *
  * Rondas y emparejamientos caen en cascada con el torneo (0015).
  */
@@ -1729,22 +1729,6 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
   const idsRondas = (rondas ?? []).map((r) => r.id);
 
   if (idsRondas.length > 0) {
-    const { data: jugados, error: errorJugados } = await supabase
-      .from("club_pairings")
-      .select("id")
-      .in("round_id", idsRondas)
-      .not("resultado", "is", null)
-      .limit(1);
-    if (errorJugados) return { error: errorJugados.message };
-    if ((jugados ?? []).length > 0) {
-      return {
-        // Sin mencionar el ELO del club: está apagado en pantalla (2026-08-13), así que
-      // nombrarlo en un error sería hablarle al socio de algo que no ve. El motivo de
-      // fondo no cambia y sigue en el comentario de la cabecera.
-      error: "Este torneo ya tiene resultados: ciérralo en vez de borrarlo.",
-      };
-    }
-
     const { data: todos, error: errorTodos } = await supabase
       .from("club_pairings")
       .select("id")
@@ -1756,11 +1740,12 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
         .from("live_games")
         .select("id")
         .in("club_pairing_id", idsPares)
+        .is("resultado", null)
         .limit(1);
       if (errorVivo) return { error: errorVivo.message };
       if ((enVivo ?? []).length > 0) {
         return {
-          error: "Hay partidas de este torneo abiertas en la app: no se puede borrar.",
+          error: "Hay una partida de este torneo jugándose ahora en la app: espera a que acabe para borrarlo.",
         };
       }
     }
