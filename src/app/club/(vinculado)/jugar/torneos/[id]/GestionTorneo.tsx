@@ -105,6 +105,7 @@ export type SocioVista = {
 
 export function GestionTorneo({
   tournamentId,
+  rondaInicial = null,
   estado,
   sistema,
   rondas,
@@ -121,6 +122,8 @@ export function GestionTorneo({
   parejas = null,
 }: {
   tournamentId: string;
+  /** La ronda de la dirección (`?ronda=N`), para abrir en ella. null = la última. */
+  rondaInicial?: number | null;
   estado: "inscripcion" | "en_curso" | "terminado";
   sistema: "liguilla" | "suizo";
   rondas: RondaVista[];
@@ -153,7 +156,7 @@ export function GestionTorneo({
   // Guarda el NÚMERO de ronda, no la posición, y null significa "la última". Así
   // generar una ronda nueva la enseña sola, y borrar la última no deja el selector
   // apuntando a una ronda que ya no existe.
-  const [rondaPinchada, setRondaPinchada] = useState<number | null>(null);
+  const [rondaPinchada, setRondaPinchada] = useState<number | null>(rondaInicial);
   // Las mesas propias de un jugador de la junta en las que ha pedido corregir como
   // junta. Por fila: abrir una no enseña los botones de junta en las demás.
   const [corrigiendo, setCorrigiendo] = useState<string[]>([]);
@@ -537,7 +540,18 @@ export function GestionTorneo({
                   <button
                     key={r.numero}
                     type="button"
-                    onClick={() => setRondaPinchada(r.numero)}
+                    onClick={() => {
+                      setRondaPinchada(r.numero);
+                      // A LA DIRECCIÓN, para que la clasificación (que pinta el servidor)
+                      // salga tras esta ronda. La última, sin `?ronda`: es la de ahora.
+                      const ultimaNumero = rondas[rondas.length - 1]?.numero;
+                      router.replace(
+                        r.numero === ultimaNumero
+                          ? `/club/jugar/torneos/${tournamentId}`
+                          : `/club/jugar/torneos/${tournamentId}?ronda=${r.numero}`,
+                        { scroll: false }
+                      );
+                    }}
                     aria-current={r.numero === rondaActual.numero ? "true" : undefined}
                     className={`h-7 w-7 rounded-lg text-xs font-semibold tabular-nums transition duration-100 active:scale-[0.97] ${
                       r.numero === rondaActual.numero

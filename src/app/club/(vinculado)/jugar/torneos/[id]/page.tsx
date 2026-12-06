@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
@@ -49,8 +50,9 @@ export default async function TorneoInternoPage({
   searchParams: Promise<{ ronda?: string }>;
 }) {
   const [{ id }, { ronda: rondaPedida }] = await Promise.all([params, searchParams]);
-  // La ronda que se quiere ver de un torneo de ChessPairings (`?ronda=2`). Cualquier cosa
-  // que no sea un número entero positivo se ignora y sale la en curso.
+  // La ronda que se quiere ver (`?ronda=2`): en uno de ChessPairings, sus emparejamientos;
+  // en uno de la app, la ronda y la clasificación TRAS ella. Cualquier cosa que no sea un
+  // número entero positivo se ignora y sale la en curso.
   const ronda = /^\d{1,3}$/.test(rondaPedida ?? "") ? Number(rondaPedida) : undefined;
   const supabase = await createServerSupabase();
   const sesion = await sesionActual();
@@ -315,6 +317,49 @@ export default async function TorneoInternoPage({
   });
   const esSuizo = torneo.sistema === "suizo";
   const tablaParejas = porParejas ? clasificarParejas(torneo.rondas, parejasCompletas, torneo.sistema) : [];
+
+  // LA CLASIFICACIÓN TRAS UNA RONDA PASADA (2026-12-06, pedido del propietario): al pinchar
+  // la ronda 2 se ve la tabla como estaba al acabar la ronda 2. Mismo cálculo y mismas
+  // opciones que se usaban entonces (rondas totales, descansos pedidos, regla), solo con
+  // las rondas hasta esa. `tabla` y `tablaParejas` siguen siendo las de ahora (el
+  // ganador, por ejemplo); lo que se pinta es `tablaVista`.
+  const numeroUltimaRonda = torneo.rondas.length > 0 ? torneo.rondas[torneo.rondas.length - 1].numero : 0;
+  const rondaDeLaTabla =
+    torneo.organizadoEn === "app" && ronda !== undefined && ronda >= 1 && ronda < numeroUltimaRonda ? ronda : null;
+  const rondasDeLaTabla =
+    rondaDeLaTabla === null ? torneo.rondas : torneo.rondas.filter((r) => r.numero <= rondaDeLaTabla);
+  const tablaVista =
+    rondaDeLaTabla === null
+      ? tabla
+      : clasificar(rondasDeLaTabla, torneo.inscritos, {
+          sistema: torneo.sistema,
+          rondasTotales: torneo.rondasTotales,
+          pedidos: torneo.descansosPedidos,
+          regla: reglaDelTorneo(torneo),
+        });
+  const tablaParejasVista =
+    rondaDeLaTabla === null || !porParejas
+      ? tablaParejas
+      : clasificarParejas(rondasDeLaTabla, parejasCompletas, torneo.sistema);
+  const tituloClasificacion = (
+    <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
+        Clasificación
+        {rondaDeLaTabla !== null && (
+          <span className="font-normal normal-case"> tras la ronda {rondaDeLaTabla}</span>
+        )}
+      </h2>
+      {rondaDeLaTabla !== null && (
+        <Link
+          href={`/club/jugar/torneos/${torneo.id}`}
+          scroll={false}
+          className="text-xs font-semibold text-acento-texto underline"
+        >
+          Ver la de ahora
+        </Link>
+      )}
+    </div>
+  );
   const hayPartidas = torneo.rondas.some((r) =>
     r.emparejamientos.some((e) => e.resultado !== null)
   );
@@ -421,6 +466,7 @@ export default async function TorneoInternoPage({
         <div className="lg:col-span-2">
         <GestionTorneo
           tournamentId={torneo.id}
+          rondaInicial={torneo.organizadoEn === "app" ? (ronda ?? null) : null}
           estado={torneo.estado}
           sistema={torneo.sistema}
           rondas={rondas}
@@ -488,9 +534,7 @@ export default async function TorneoInternoPage({
             desempate de su sistema. */}
         {porParejas && hayPartidas && (
           <section className="space-y-2">
-            <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
-              Clasificación
-            </h2>
+            {tituloClasificacion}
             <Tarjeta compacta>
               <table className="w-full table-fixed text-sm">
                 <colgroup>
@@ -516,7 +560,7 @@ export default async function TorneoInternoPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {tablaParejas.map((f, i) => {
+                  {tablaParejasVista.map((f, i) => {
                     const p = parejasCompletas.find((x) => x.id === f.pareja);
                     return (
                       <tr key={f.pareja} className="border-t border-borde">
@@ -546,9 +590,7 @@ export default async function TorneoInternoPage({
 
         {!porParejas && hayPartidas && (
           <section className="space-y-2">
-            <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
-              Clasificación
-            </h2>
+            {tituloClasificacion}
             <Tarjeta compacta>
               {/* Con 4 cifras en movil: columnas fijas y el nombre se corta con
                   puntos suspensivos en vez de empujar el ancho de la pagina. */}
@@ -602,7 +644,7 @@ export default async function TorneoInternoPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {tabla.map((f, i) => (
+                  {tablaVista.map((f, i) => (
                     <tr key={f.ficha} className="border-t border-borde">
                       <td className="py-1.5 pr-1 text-tinta-suave">{i + 1}</td>
                       <td className="truncate py-1.5 pr-2 text-tinta">
