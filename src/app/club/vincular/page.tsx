@@ -181,7 +181,7 @@ export default async function VincularPage({
             quedaba sin la explicación Y sin el botón. */}
         {avisado ? (
           <Banner tipo="ok">
-            Avisado. La junta te creará la ficha y podrás entrar; te llegará el aviso.
+            Avisado. La junta te dará acceso con tu ficha y te llegará un aviso; no hace falta que hagas nada más.
           </Banner>
         ) : (
           <Tarjeta compacta className="space-y-2">

@@ -609,7 +609,7 @@ async function colocarAltaManual(
     revalidatePath("/club/vincular");
     return {
       ok:
-        `${hecho} Ya sale en los socios del club y puede vincular su cuenta. ` +
+        `${hecho} Ya sale en los socios del club. Para darle acceso, en Vinculaciones → Cuentas sin ficha elige esta ficha para su cuenta. ` +
         `NO se ha metido en el orden de fuerza del Interclubs; cuando la FACV lo publique, la sincronización lo colocará.`,
     };
   }

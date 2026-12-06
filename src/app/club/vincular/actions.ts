@@ -139,8 +139,9 @@ export async function avisarQueNoEstoy(): Promise<void> {
     titulo: "Un socio no encuentra su ficha",
     // EL EMAIL VA DENTRO porque es el único dato que la junta tiene para saber a quién
     // crearle la ficha: quien aún no se ha vinculado no tiene nombre en la app.
-    cuerpo: `${perfil?.email ?? "Alguien"} se ha registrado y no está en la lista del orden de fuerza. Hay que crearle la ficha a mano.`,
-    url: "/club/socios",
+    cuerpo: `${perfil?.email ?? "Alguien"} se ha registrado y no está en la lista del orden de fuerza. Dale acceso desde Vinculaciones → Cuentas sin ficha.`,
+    // A Vinculaciones (2026-12-06): ahí se elige o se crea su ficha y entra al momento.
+    url: "/club/vinculaciones",
   });
 
   redirect("/club/vincular?avisado=1");

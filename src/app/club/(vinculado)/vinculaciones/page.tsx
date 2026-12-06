@@ -7,6 +7,10 @@ import { Tarjeta } from "@/components/ui/Tarjeta";
 import { EstadoVacio } from "@/components/ui/EstadoVacio";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { BotonAccion } from "@/components/ui/BotonAccion";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { formatearFechaMadrid } from "@/lib/fecha-madrid";
+import { FormularioFichaManual } from "@/components/club/FormularioFichaManual";
+import { VincularCuenta } from "./VincularCuenta";
 
 /**
  * Las solicitudes de vinculación pendientes: quién dice ser quién.
@@ -30,6 +34,26 @@ export default async function VinculacionesPage() {
     .select("id, created_at, profiles(email), players(nombre)")
     .eq("status", "pendiente")
     .order("created_at");
+
+  // CUENTAS SIN FICHA (2026-12-06): registradas, sin ficha y sin solicitud pendiente.
+  // Suele ser quien no está en el orden de fuerza y pulsó "No estoy en la lista". Se leen
+  // con la clave de servicio: la RLS de `profiles` no deja a la junta ver cuentas ajenas.
+  // La página ya ha comprobado arriba que quien mira es de la junta.
+  const admin = createAdminClient();
+  const [{ data: perfiles }, { data: solicitudes }, { data: fichas }] = await Promise.all([
+    admin.from("profiles").select("id, email, player_id, created_at").order("created_at", { ascending: false }),
+    admin.from("link_requests").select("user_id, player_id").eq("status", "pendiente"),
+    admin.from("players").select("id, nombre, activo, de_prueba, invitado").order("nombre"),
+  ]);
+  const conSolicitud = new Set((solicitudes ?? []).map((r) => r.user_id));
+  const cuentasSinFicha = (perfiles ?? []).filter((p) => !p.player_id && !conSolicitud.has(p.id));
+  const ocupadas = new Set([
+    ...(perfiles ?? []).map((p) => p.player_id).filter(Boolean),
+    ...(solicitudes ?? []).map((r) => r.player_id),
+  ]);
+  const fichasLibres = (fichas ?? [])
+    .filter((f) => f.activo !== false && f.de_prueba !== true && f.invitado !== true && !ocupadas.has(f.id))
+    .map((f) => ({ id: f.id as string, nombre: f.nombre as string }));
 
   return (
     <main className="min-h-dvh bg-fondo pb-10">
@@ -72,6 +96,55 @@ export default async function VinculacionesPage() {
         {(pendientes ?? []).length === 0 && (
           <EstadoVacio titulo="No hay solicitudes pendientes" />
         )}
+
+        {/* CUENTAS SIN FICHA: la junta les da acceso directamente, sin que tengan que
+            encontrarse en la lista (que sale del orden de fuerza). */}
+        <section className="space-y-2 pt-2">
+          <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
+            Cuentas sin ficha ({cuentasSinFicha.length})
+          </h2>
+          <p className="px-1 text-sm text-tinta-suave">
+            Se han registrado pero no se encuentran en la lista, normalmente porque aún no
+            están en el orden de fuerza. Elige su ficha y entrarán al momento. Si su ficha no
+            existe, créala abajo y luego elígela aquí.
+          </p>
+          {cuentasSinFicha.length === 0 ? (
+            <Tarjeta compacta>
+              <p className="text-sm text-tinta-suave">Ninguna: todo el mundo tiene ficha.</p>
+            </Tarjeta>
+          ) : (
+            cuentasSinFicha.map((c) => (
+              <Tarjeta key={c.id}>
+                <VincularCuenta
+                  profileId={c.id}
+                  email={c.email}
+                  fecha={formatearFechaMadrid(c.created_at, { day: "numeric", month: "short" })}
+                  fichas={fichasLibres}
+                />
+              </Tarjeta>
+            ))
+          )}
+          <Tarjeta>
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-tinta">
+                Crear la ficha de un socio nuevo
+                <span
+                  aria-hidden
+                  className="shrink-0 text-tinta-suave transition-transform group-open:rotate-180"
+                >
+                  ▾
+                </span>
+              </summary>
+              <p className="mt-2 text-sm text-tinta-suave">
+                Para quien acaba de entrar al club y aún no tiene ficha. Cuando la FACV lo
+                publique, la sincronización funde esta ficha con la oficial.
+              </p>
+              <div className="mt-3">
+                <FormularioFichaManual volverA="/club/vinculaciones" />
+              </div>
+            </details>
+          </Tarjeta>
+        </section>
       </Contenedor>
     </main>
   );

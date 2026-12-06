@@ -69,7 +69,7 @@ export default async function PerfilPage() {
     sesion?.esJunta
       ? (await supabase.from(tabla).select("id", { count: "exact", head: true }).eq(columna, valor)).count
       : 0;
-  const [solicitudesPendientes, vinculacionesPendientes, noticiasPendientes] = await Promise.all([
+  const [solicitudesPendientes, solicitudesDeVinculo, noticiasPendientes, cuentasSinFicha] = await Promise.all([
     contarSiJunta("membership_requests", "estado", "pendiente"),
     // Vinculaciones sin aprobar. MISMA HISTORIA que las solicitudes de ingreso: desde el
     // 2026-09-23 las aprueba también la junta, y esta es su única puerta — la pantalla
@@ -78,7 +78,24 @@ export default async function PerfilPage() {
     contarSiJunta("link_requests", "status", "pendiente"),
     // Borradores de noticias esperando a la junta (la RLS deja contarlos a la junta).
     contarSiJunta("noticias", "estado", "borrador"),
+    // CUENTAS SIN FICHA (2026-12-06): también esperan para entrar, y la junta les da
+    // acceso desde la misma pantalla. Con la clave de servicio: la RLS de `profiles` no
+    // deja a la junta contar cuentas ajenas. Incluye las que además tienen una solicitud
+    // pendiente; se restan abajo para no contarlas dos veces.
+    sesion?.esJunta
+      ? (
+          await createAdminClient()
+            .from("profiles")
+            .select("id", { count: "exact", head: true })
+            .is("player_id", null)
+        ).count
+      : 0,
   ]);
+  // Quien tiene solicitud pendiente tampoco tiene ficha: está en los dos números.
+  const vinculacionesPendientes = Math.max(
+    solicitudesDeVinculo ?? 0,
+    (cuentasSinFicha ?? 0)
+  );
   const p = profile?.players as unknown as {
     nombre: string; apodo: string | null; apodo_solicitado: string | null;
     elo_fide: number | null; elo_feda: number | null;
