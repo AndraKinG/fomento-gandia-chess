@@ -191,6 +191,12 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 - **NO SE AMPLÍA LA LISTA DE `/club/vincular`** a todas las fichas: `players` tiene fichas que no son socios y ofrecerlas permitiría reclamarlas. La puerta para los que no están en el orden la abre la junta.
 - El aviso "Un socio no encuentra su ficha" lleva ahora a `/club/vinculaciones`, y el enlace de Perfil cuenta también las cuentas sin ficha.
 
+## El código del club y el ID FIDE, también para la junta
+
+- **POR QUÉ (2026-12-06, mismo objetivo: que el club se gestione sin el propietario)**: la junta aceptaba solicitudes de ingreso pero no podía ver el código para registrarse (la RLS de `access_codes` es solo del admin, 0009), y el ID FIDE de una ficha solo se ponía al crearla: un socio que se federa después, o un ID mal escrito, no tenía arreglo desde la app.
+- **EL CÓDIGO**: `/club/solicitudes` lo enseña a la junta (leído con la clave de servicio tras comprobar la junta), con "Copiar" y "Enviar instrucciones" (`mensajeRegistro`: enlace a `/registro`, código y qué hacer si no sale en la lista). Generar, cambiar o cerrar el registro sigue siendo SOLO del admin en `/club/admin/acceso`.
+- **EL ID FIDE**: editable por la junta en la ficha de socio (`EditorFideId` → `ponerFideId`, validación en `src/lib/club/fide-id.ts`: 4 a 10 cifras, espacios fuera, vacío = quitarlo). `fide_id` es único: se dice de qué ficha es antes de que la base lo rechace. No toca el ELO FIDE: lo pone al día la actualización semanal; si la FACV publica otro ID, manda el suyo.
+
 ## Crear una ficha a mano: también la junta
 
 - **CREAR UNA FICHA A MANO, TAMBIEN LA JUNTA (2026-08-26)**: `crearFichaManual` pasa de `esAdmin` a `esJunta`, y el formulario se mudo a `src/components/club/FormularioFichaManual.tsx` para que lo usen LAS DOS pantallas — la de admin y **`/club/solicitudes`**, que es la de la junta (que no entra en `/club/admin`). Antes dar de alta a un socio nuevo dependia de que el propietario tuviera un rato, y **sin ficha ese socio no puede vincular su cuenta** porque la lista de `/club/vincular` sale del orden de fuerza. Va en un `details` cerrado y diciendo que normalmente no hace falta: la sync del viernes las trae solas.

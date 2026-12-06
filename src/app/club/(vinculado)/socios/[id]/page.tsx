@@ -11,6 +11,7 @@ import { textoResultado, type Resultado } from "@/lib/partidas/validar";
 import { nombreVisible } from "@/lib/club/nombre-socio";
 import { EditorMote } from "@/components/club/EditorMote";
 import { EditorEloEstimado } from "@/components/club/EditorEloEstimado";
+import { EditorFideId } from "@/components/club/EditorFideId";
 import { ElosFide, elosDeFila } from "@/components/club/ElosFide";
 import { BajaSocio } from "@/components/club/BajaSocio";
 
@@ -247,6 +248,21 @@ export default async function SocioPage({
                   {socio.elo_fide
                     ? "Tiene ELO FIDE, así que manda aquel. Este no se usa."
                     : "Para quien aún no tiene ELO FIDE. Se usa en las convocatorias."}
+                </p>
+              </div>
+              {/* EL ID FIDE (2026-12-06): para quien se federa después de tener ficha, o
+                  un ID mal escrito. Con él, la actualización semanal trae su ELO FIDE. */}
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wide text-tinta-suave">
+                  ID FIDE
+                </p>
+                <EditorFideId
+                  playerId={socio.id}
+                  fideId={socio.fide_id}
+                  nombreOficial={socio.nombre}
+                />
+                <p className="text-xs text-tinta-suave">
+                  Con él, su ELO FIDE se pone al día solo en la actualización semanal.
                 </p>
               </div>
             </div>

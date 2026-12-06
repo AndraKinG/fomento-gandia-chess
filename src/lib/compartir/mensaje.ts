@@ -157,3 +157,19 @@ export function mensajeApp(url: string): string {
     url
   );
 }
+
+/**
+ * Lo que la junta manda a quien acaba de entrar al club para que se registre
+ * (2026-12-06): dónde y con qué código. Así no depende de que el admin esté a mano.
+ */
+export function mensajeRegistro(codigo: string, url: string): string {
+  return mensaje(
+    "♟️ Bienvenido a la app del Club de Ajedrez Fomento de Gandia",
+    [
+      `1. Regístrate con tu correo en el enlace de abajo.`,
+      `2. El código del club es: ${codigo}`,
+      "3. Búscate en la lista. Si no sales, pulsa «No estoy en la lista» y te damos acceso.",
+    ],
+    url
+  );
+}

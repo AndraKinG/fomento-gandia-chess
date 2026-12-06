@@ -1,5 +1,6 @@
 "use server";
 
+import { normalizarFideId } from "@/lib/club/fide-id";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin, esJunta } from "@/lib/auth/es-admin";
@@ -939,5 +940,46 @@ export async function resolverMote(
   revalidatePath("/club/perfil");
   revalidatePath("/club/jugar");
   revalidatePath("/club");
+  return {};
+}
+
+/**
+ * El ID FIDE de un socio, a mano (2026-12-06). Hasta ahora solo se ponía al crear la
+ * ficha: un socio que se federa después, o un ID mal escrito, no tenía arreglo desde la
+ * app. Con él puesto, la actualización semanal del ELO FIDE le trae su ELO.
+ *
+ * El ELO FIDE que ya tenga NO se toca aquí: lo pone al día la próxima actualización. Si
+ * la FACV lo publica con otro ID, manda el de la FACV (la sincronización lo reescribe).
+ *
+ * `fide_id` es único en `players`: se dice de quién es antes de que la base lo rechace.
+ * Junta y admin, como el mote y el ELO estimado.
+ */
+export async function ponerFideId(
+  playerId: string,
+  valor: string
+): Promise<{ error?: string }> {
+  if (!(await esJunta())) return { error: "No autorizado" };
+
+  const fideId = normalizarFideId(valor);
+  if (fideId === undefined) return { error: "El ID FIDE son solo números (de 4 a 10 cifras)." };
+
+  const admin = createAdminClient();
+  if (fideId) {
+    const { data: deOtro } = await admin
+      .from("players")
+      .select("id, nombre")
+      .eq("fide_id", fideId)
+      .neq("id", playerId)
+      .limit(1);
+    if (deOtro && deOtro.length > 0) {
+      return { error: `Ese ID FIDE ya es de otra ficha: ${deOtro[0].nombre}.` };
+    }
+  }
+
+  const { error } = await admin.from("players").update({ fide_id: fideId }).eq("id", playerId);
+  if (error) return { error: "No se pudo guardar el ID FIDE." };
+
+  revalidatePath(`/club/socios/${playerId}`);
+  revalidatePath("/club/perfil");
   return {};
 }

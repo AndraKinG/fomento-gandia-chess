@@ -7,6 +7,11 @@ import { ListaSolicitudes, type SolicitudVista } from "./ListaSolicitudes";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { FormularioFichaManual } from "@/components/club/FormularioFichaManual";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { formatearCodigo } from "@/lib/acceso/codigo";
+import { BotonCopiar } from "@/components/ui/BotonCopiar";
+import { BotonCompartir } from "@/components/club/BotonCompartir";
+import { enlace, mensajeRegistro } from "@/lib/compartir/mensaje";
 
 /**
  * Solicitudes de ingreso al club.
@@ -45,6 +50,19 @@ export default async function SolicitudesPage() {
     notas: f.notas_internas,
   });
 
+  // EL CÓDIGO DEL CLUB, PARA LA JUNTA (2026-12-06): aceptar a alguien sin poder darle el
+  // código dejaba el alta pendiente del admin. Se LEE con la clave de servicio porque la
+  // RLS de `access_codes` es solo del admin (0009); esta página ya ha echado arriba a
+  // quien no es de la junta. Cambiarlo o cerrar el registro sigue siendo del admin.
+  const { data: codigoActivo } = await createAdminClient()
+    .from("access_codes")
+    .select("codigo")
+    .eq("activo", true)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const codigo = codigoActivo ? formatearCodigo(codigoActivo.codigo as string) : null;
+
   const todas = (filas ?? []).map(aVista);
   const pendientes = todas.filter((s) => s.estado === "pendiente");
   const resueltas = todas.filter((s) => s.estado !== "pendiente");
@@ -61,6 +79,34 @@ export default async function SolicitudesPage() {
         volverA="/club" medida="panel"
       />
       <Contenedor medida="panel" className="space-y-4">
+        <Tarjeta destacada>
+          <p className="text-xs uppercase tracking-wide text-tinta-suave">Código del club</p>
+          {codigo ? (
+            <>
+              <div className="mt-1 flex flex-wrap items-center gap-3">
+                <p className="select-all font-mono text-2xl font-bold tracking-wider text-tinta">
+                  {codigo}
+                </p>
+                <BotonCopiar texto={codigo} etiqueta="Copiar" />
+                <BotonCompartir
+                  texto={mensajeRegistro(codigo, enlace("/registro"))}
+                  titulo="Regístrate en la app del club"
+                  etiqueta="Enviar instrucciones"
+                />
+              </div>
+              <p className="mt-2 text-sm text-tinta-suave">
+                Dáselo a quien entre al club para que se registre. «Enviar instrucciones»
+                prepara el mensaje con el enlace, el código y qué hacer si no sale en la lista.
+              </p>
+            </>
+          ) : (
+            <p className="mt-1 text-sm text-tinta-suave">
+              El registro está cerrado ahora mismo: nadie puede crear cuenta. Pídele al
+              admin que lo abra.
+            </p>
+          )}
+        </Tarjeta>
+
         <ListaSolicitudes pendientes={pendientes} resueltas={resueltas} />
 
         {/* DAR DE ALTA LA FICHA, AQUÍ Y NO SOLO EN ADMIN. Aprobar una solicitud y crear

@@ -5,6 +5,7 @@ import {
   mensajeJornada,
   MAX_DESCRIPCION,
   descripcionCorta,
+  mensajeRegistro,
   mensajeTorneoClub,
   mensajeTorneoFuera,
 } from "./mensaje";
@@ -164,5 +165,14 @@ describe("mensajeApp", () => {
     expect(t).toContain("La app del Club de Ajedrez Fomento de Gandia");
     expect(t).toContain("código del club");
     expect(t.endsWith("https://fomento-gandia-chess-swart.vercel.app")).toBe(true);
+  });
+});
+
+describe("mensajeRegistro", () => {
+  it("lleva el código y acaba con el enlace de registro", () => {
+    const url = "https://fomento-gandia-chess-swart.vercel.app/registro";
+    const t = mensajeRegistro("ABCD-EFGH", url);
+    expect(t).toContain("El código del club es: ABCD-EFGH");
+    expect(t.endsWith(`\n\n${url}`)).toBe(true);
   });
 });
