@@ -7,20 +7,23 @@ import { Banner } from "@/components/ui/Banner";
 import { Boton } from "@/components/ui/Boton";
 import { Escudo } from "@/components/ui/Escudo";
 import { RECUPERACION_POR_EMAIL } from "@/lib/acceso/recuperacion";
+import { rutaDeVuelta } from "@/lib/auth/volver";
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ registrado?: string; error?: string; borrada?: string }>;
+  searchParams: Promise<{ registrado?: string; error?: string; borrada?: string; volver?: string }>;
 }) {
-  const { registrado, error, borrada } = await searchParams;
+  const { registrado, error, borrada, volver: volverPedido } = await searchParams;
+  // A dónde ir al entrar: la pantalla que se pedía (un torneo compartido) o el inicio.
+  const volver = rutaDeVuelta(volverPedido);
 
   // SI YA HAY SESIÓN, PARA DENTRO. El "Entrar (socios)" de la portada apunta
   // aquí, y a quien ya está logueado volver a verle el formulario le dice que
   // la app le ha olvidado — no le había olvidado, solo no miraba.
   const supabase = await createServerSupabase();
   const user = await usuarioDeSesion(supabase);
-  if (user) redirect("/club");
+  if (user) redirect(volver ?? "/club");
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center bg-fondo p-6">
       <div className="flex w-full max-w-sm flex-col gap-6">
@@ -47,10 +50,16 @@ export default async function LoginPage({
           action={async (formData) => {
             "use server";
             const r = await login(formData);
-            if (r?.error) redirect("/login?error=" + encodeURIComponent(r.error));
+            if (r?.error)
+              redirect(
+                "/login?error=" +
+                  encodeURIComponent(r.error) +
+                  (volver ? "&volver=" + encodeURIComponent(volver) : "")
+              );
           }}
           className="flex flex-col gap-3"
         >
+          {volver && <input type="hidden" name="volver" value={volver} />}
           <div className="flex flex-col gap-1">
             <label htmlFor="email" className="text-sm text-tinta">
               Email

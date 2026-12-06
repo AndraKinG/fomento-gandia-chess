@@ -3,6 +3,8 @@ import {
   mensaje,
   mensajeApp,
   mensajeJornada,
+  MAX_DESCRIPCION,
+  descripcionCorta,
   mensajeTorneoClub,
   mensajeTorneoFuera,
 } from "./mensaje";
@@ -84,7 +86,35 @@ describe("mensajeTorneoClub", () => {
     });
     expect(t).toContain("Torneo del club · Sistema suizo");
     expect(t).toContain("Ya hay 9 inscritos.");
-    expect(t).toContain("Apúntate desde la app.");
+    expect(t).toContain("Entra en el enlace y apúntate.");
+  });
+
+  it("lleva la descripción del torneo, separada por líneas en blanco", () => {
+    const t = mensajeTorneoClub({
+      nombre: "Rápidas",
+      sistema: "suizo",
+      fecha: null,
+      descripcion: "  10+5 en el local.\r\n\n\n\nPremios para los tres primeros.  ",
+      inscritos: 0,
+      abierto: true,
+      url: URL,
+    });
+    expect(t).toBe(
+      `♟️ Rápidas\nTorneo del club · Sistema suizo\n\n10+5 en el local.\n\nPremios para los tres primeros.\n\nEntra en el enlace y apúntate.\n\n${URL}`
+    );
+  });
+
+  it("sin descripción no deja huecos", () => {
+    const t = mensajeTorneoClub({ nombre: "R", sistema: "suizo", descripcion: "   ", inscritos: 0, abierto: true, url: URL });
+    expect(t).toBe(`♟️ R\nTorneo del club · Sistema suizo\nEntra en el enlace y apúntate.\n\n${URL}`);
+  });
+
+  it("una descripción larga se corta en una palabra con puntos suspensivos", () => {
+    const larga = "palabra ".repeat(80);
+    const corta = descripcionCorta(larga)!;
+    expect(corta.length).toBeLessThanOrEqual(MAX_DESCRIPCION + 1);
+    expect(corta.endsWith("palabra…")).toBe(true);
+    expect(descripcionCorta(null)).toBeNull();
   });
 
   it("uno en marcha manda a mirar la clasificación, no a apuntarse", () => {
@@ -97,7 +127,7 @@ describe("mensajeTorneoClub", () => {
       url: URL,
     });
     expect(t).toContain("Hay 1 inscrito.");
-    expect(t).toContain("Sigue la clasificación en la app.");
+    expect(t).toContain("Sigue la clasificación en el enlace.");
     expect(t).not.toContain("Apúntate");
   });
 });

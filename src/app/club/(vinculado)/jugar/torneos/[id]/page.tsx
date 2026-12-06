@@ -373,6 +373,7 @@ export default async function TorneoInternoPage({
     fecha: torneo.fechaInicio
       ? formatearRangoFechas(torneo.fechaInicio, torneo.fechaInicio)
       : null,
+    descripcion: torneo.notas,
     inscritos: torneo.inscritos.length,
     abierto: torneo.estado === "inscripcion",
     url: enlace(`/club/jugar/torneos/${torneo.id}`),

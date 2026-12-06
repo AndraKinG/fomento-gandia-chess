@@ -37,9 +37,11 @@ export type Linea = string | null | undefined | false;
 
 /** Junta título, líneas y enlace en un mensaje de WhatsApp. */
 export function mensaje(titulo: string, lineas: Linea[], url: string): string {
+  // Las líneas se recortan, pero una que empieza o acaba en salto de línea a propósito
+  // (la descripción de un torneo, separada del resto) lo conserva.
   const cuerpo = lineas
     .filter((l): l is string => typeof l === "string" && l.trim() !== "")
-    .map((l) => l.trim());
+    .map((l) => l.replace(/^[ \t]+|[ \t]+$/g, ""));
   // El enlace separado por una línea en blanco: pegado al texto, WhatsApp se come el
   // último carácter dentro del enlace cuando la línea de antes acaba en signo.
   return [titulo.trim(), ...cuerpo].join("\n") + "\n\n" + url;
@@ -74,23 +76,50 @@ export function mensajeTorneoFuera(t: {
   );
 }
 
-/** Un torneo del club, para llamar a inscribirse. */
+/** Lo más largo que entra de la descripción del torneo en el mensaje. */
+export const MAX_DESCRIPCION = 300;
+
+/**
+ * La descripción que la junta escribió en el torneo, lista para el mensaje: sin huecos
+ * de más y, si es muy larga, cortada en una palabra con "…" (el resto está en el
+ * enlace; un mensaje de WhatsApp de una pantalla entera no lo lee nadie).
+ */
+export function descripcionCorta(texto: string | null | undefined): string | null {
+  const limpio = (texto ?? "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!limpio) return null;
+  if (limpio.length <= MAX_DESCRIPCION) return limpio;
+  const corte = limpio.slice(0, MAX_DESCRIPCION);
+  const espacio = corte.lastIndexOf(" ");
+  return (espacio > MAX_DESCRIPCION / 2 ? corte.slice(0, espacio) : corte).trimEnd() + "…";
+}
+
+/**
+ * Un torneo del club, para llamar a inscribirse.
+ *
+ * LLEVA LA DESCRIPCIÓN DEL TORNEO (2026-12-06, petición del propietario): lo que la
+ * junta puso en "notas" (ritmo, premios, dónde) es lo que convence, y quien recibe el
+ * mensaje no tiene por qué entrar para leerlo. El enlace lleva al torneo, donde está
+ * "Apuntarme"; sin sesión, se entra y se vuelve allí (`volver` del login).
+ */
 export function mensajeTorneoClub(t: {
   nombre: string;
   sistema: "liguilla" | "suizo";
   fecha?: string | null;
+  descripcion?: string | null;
   inscritos: number;
   abierto: boolean;
   url: string;
 }): string {
+  const descripcion = descripcionCorta(t.descripcion);
   return mensaje(
     `♟️ ${t.nombre}`,
     [
       `Torneo del club · ${t.sistema === "liguilla" ? "Liguilla" : "Sistema suizo"}`,
       t.fecha && `📅 ${t.fecha}`,
+      descripcion && `\n${descripcion}\n`,
       t.inscritos > 0 &&
         (t.inscritos === 1 ? "Hay 1 inscrito." : `Ya hay ${t.inscritos} inscritos.`),
-      t.abierto ? "Apúntate desde la app." : "Sigue la clasificación en la app.",
+      t.abierto ? "Entra en el enlace y apúntate." : "Sigue la clasificación en el enlace.",
     ],
     t.url
   );

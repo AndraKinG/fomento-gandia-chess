@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { crearCuentaConCodigo } from "@/lib/acceso/registro";
 import { validarContrasena } from "@/lib/acceso/contrasena";
+import { rutaDeVuelta } from "@/lib/auth/volver";
 
 export async function login(formData: FormData): Promise<{ error?: string }> {
   const supabase = await createServerSupabase();
@@ -15,7 +16,8 @@ export async function login(formData: FormData): Promise<{ error?: string }> {
   if (error) return { error: "Email o contraseña incorrectos" };
   // A /club, no a "/": la raíz es la web pública del club, así que redirigir ahí
   // dejaba al socio recién identificado mirando la página de presentación.
-  redirect("/club");
+  // Y si venía de un enlace (un torneo compartido), de vuelta allí (`rutaDeVuelta`).
+  redirect(rutaDeVuelta(formData.get("volver")) ?? "/club");
 }
 
 /**

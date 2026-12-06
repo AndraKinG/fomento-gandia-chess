@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { nuevoNonce, politicaCompleta } from "@/lib/seguridad/csp";
 import { usuarioDeSesion } from "@/lib/auth/usuario";
+import { rutaDeVuelta } from "@/lib/auth/volver";
 
 /**
  * Prefijo de la zona de socios. Todo lo que empiece por aquí exige sesión;
@@ -88,8 +89,13 @@ export async function proxy(request: NextRequest) {
         headers: { "content-type": "text/plain" },
       });
     }
+    // CON `volver` (2026-12-06): al entrar se vuelve a la pantalla pedida (un torneo
+    // compartido por WhatsApp, por ejemplo) y no al inicio. Lo valida `rutaDeVuelta`.
+    const pedida = request.nextUrl.pathname + request.nextUrl.search;
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    url.search = "";
+    if (pedida !== ZONA_SOCIOS && rutaDeVuelta(pedida)) url.searchParams.set("volver", pedida);
     return NextResponse.redirect(url);
   }
 
