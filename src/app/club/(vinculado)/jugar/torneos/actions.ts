@@ -23,6 +23,7 @@ import {
 } from "@/lib/torneos/resultado-jugadores";
 import { ELO_POR_DEFECTO } from "@/lib/club/elo";
 import { claveDeNombre, validarInvitado } from "@/lib/torneos/invitado";
+import { buscarFicha, indicePorNombre } from "@/lib/import/cruzar-nombres";
 import {
   desenlaceTrasEmpezar,
   mismasFichas,
@@ -221,13 +222,17 @@ export async function cambiarFormato(
   const supabase = await createServerSupabase();
   const { data: torneo, error: errorLeer } = await supabase
     .from("club_tournaments")
-    .select("estado, organizado_en")
+    .select("estado, organizado_en, por_parejas")
     .eq("id", tournamentId)
     .maybeSingle();
   if (errorLeer) return { error: errorLeer.message };
   if (!torneo) return { error: "Ese torneo no existe." };
   if (torneo.organizado_en !== "app") return { error: "Este torneo se lleva en ChessPairings." };
   if (torneo.estado !== "inscripcion") return { error: YA_EMPEZADO };
+  // Por parejas (0062) no hay descansos pedidos: su regla no se toca.
+  if (torneo.por_parejas === true && (datos?.byesMedioPunto !== undefined || datos?.rondasFinalesSinBye !== undefined)) {
+    return { error: "Por parejas no hay descansos pedidos." };
+  }
   const rondas = await tieneRondas(supabase, tournamentId);
   if ("error" in rondas) return { error: rondas.error };
   if (rondas.hay) return { error: YA_EMPEZADO };
@@ -326,6 +331,30 @@ export async function cambiarInscripcion(
 const POR_PAREJAS = "Este torneo es por parejas: se apunta la pareja entera, con «Formar pareja».";
 
 /**
+ * Tras formar o deshacer una pareja: si mientras tanto alguien ha arrancado el torneo
+ * (`generarRonda` lo reclama y relee la lista), el cambio puede haber llegado tarde a la
+ * ronda 1. No se deshace a ciegas (podría estar ya en una mesa): se deja en Admin →
+ * Errores para que la junta mire que la lista y la ronda 1 cuadren.
+ */
+async function parejasTrasEmpezar(
+  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
+  tournamentId: string
+): Promise<Resultado> {
+  const { data } = await supabase.from("club_tournaments").select("estado").eq("id", tournamentId).maybeSingle();
+  if (data?.estado === "inscripcion") return {};
+  await registrarError({
+    origen: "servidor",
+    mensaje:
+      "Torneo por parejas: la junta cambió una pareja mientras arrancaba la ronda 1. Mira que las parejas y la ronda 1 cuadren.",
+    ruta: `/club/jugar/torneos/${tournamentId}`,
+  });
+  return {
+    aviso:
+      "El torneo ha empezado mientras cambiabas la pareja. Recarga y mira que las parejas y la ronda 1 cuadren; si no, borra la ronda 1 y vuelve a generarla.",
+  };
+}
+
+/**
  * La junta forma una PAREJA (0062) e inscribe a sus dos jugadores, cada uno en su tablero
  * (fijo todo el torneo). Solo en inscripción y antes de la ronda 1, como la lista de
  * siempre. Si inscribir falla, la pareja se deshace: no queda una pareja vacía.
@@ -394,7 +423,7 @@ export async function crearPareja(
   }
 
   await refrescar(tournamentId);
-  return {};
+  return parejasTrasEmpezar(supabase, tournamentId);
 }
 
 /** Deshace una pareja (0062): sus dos inscripciones se van con ella (cascada de la 0062). */
@@ -421,7 +450,7 @@ export async function borrarPareja(tournamentId: string, parejaId: string): Prom
     .eq("tournament_id", tournamentId);
   if (error) return { error: "No se ha podido deshacer la pareja." };
   await refrescar(tournamentId);
-  return {};
+  return parejasTrasEmpezar(supabase, tournamentId);
 }
 
 /**
@@ -473,20 +502,30 @@ export async function crearInvitado(
     .from("players")
     .select("id, nombre, invitado");
   if (errorFichas) return { error: "No se han podido leer las fichas. Prueba otra vez." };
-  const clave = claveDeNombre(datos.nombre);
-  const mismas = (fichas ?? []).filter((f) => claveDeNombre(f.nombre as string) === clave);
-  if (mismas.some((f) => f.invitado !== true)) {
+  // ¿Es un socio? Con la pasada tolerante del club (la de las actas): "Juan Pérez" casa con
+  // "PÉREZ GARCÍA, JUAN" si es el único que casa. Mejor parar que duplicarlo.
+  const socios = (fichas ?? []).filter((f) => f.invitado !== true);
+  const socio = buscarFicha(
+    datos.nombre,
+    indicePorNombre(socios.map((f) => ({ id: f.id as string, nombre: f.nombre as string })))
+  );
+  if (socio) {
+    const suNombre = socios.find((f) => f.id === socio)?.nombre as string;
     return {
-      error: `${datos.nombre} ya tiene ficha de socio: búscalo en la lista de inscripción en vez de crearlo como invitado.`,
+      error: `${datos.nombre} parece ser ${suNombre}, que ya tiene ficha de socio: búscalo en la lista de inscripción en vez de crearlo como invitado.`,
     };
   }
+  const clave = claveDeNombre(datos.nombre);
+  const mismas = (fichas ?? []).filter((f) => f.invitado === true && claveDeNombre(f.nombre as string) === clave);
 
   let ficha = (mismas[0]?.id as string | undefined) ?? null;
   if (ficha) {
-    if (datos.elo !== null) {
-      const { error } = await admin.from("players").update({ elo_otro: datos.elo }).eq("id", ficha);
-      if (error) return { error: "No se ha podido actualizar el ELO del invitado." };
-    }
+    // Se reutiliza; si se dio de baja, vuelve (si no, no saldría en ninguna lista).
+    const { error } = await admin
+      .from("players")
+      .update({ activo: true, ...(datos.elo !== null ? { elo_otro: datos.elo } : {}) })
+      .eq("id", ficha);
+    if (error) return { error: "No se ha podido actualizar el invitado." };
   } else {
     const { data: creada, error } = await admin
       .from("players")

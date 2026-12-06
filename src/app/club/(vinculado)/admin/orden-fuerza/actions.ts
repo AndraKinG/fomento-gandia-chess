@@ -10,6 +10,7 @@ import {
   avisoCruceAproximado,
   buscarFicha,
   buscarFichaDelOrden,
+  claveNombre,
   indicePorNombre,
 } from "@/lib/import/cruzar-nombres";
 import { colocarFichaManual, eloOficialDe } from "@/lib/elo/colocar-ficha";
@@ -507,10 +508,17 @@ export async function crearFichaManual(formData: FormData): Promise<{
   // este módulo intenta evitar. Se compara por conjunto de palabras, no por cadena,
   // porque en la base conviven los dos formatos de nombre.
   const { data: todas } = await admin.from("players").select("id, nombre, activo, invitado");
-  const existente = buscarFicha(
-    nombre,
-    indicePorNombre((todas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string })))
+  // Los socios, con la pasada tolerante de siempre. Los INVITADOS (0061), solo con el
+  // nombre EXACTO (mismas palabras) y si es uno solo: con la tolerante, dar de alta a
+  // "José García" se quedaría la ficha del invitado "José García López", que puede ser
+  // otra persona, y le juntaría su historial.
+  const socios = (todas ?? []).filter((p) => p.invitado !== true);
+  const invitadosIguales = (todas ?? []).filter(
+    (p) => p.invitado === true && claveNombre(p.nombre as string) === claveNombre(nombre)
   );
+  const existente =
+    buscarFicha(nombre, indicePorNombre(socios.map((p) => ({ id: p.id as string, nombre: p.nombre as string })))) ??
+    (invitadosIguales.length === 1 ? (invitadosIguales[0].id as string) : null);
   if (existente) {
     // SI VUELVE ALGUIEN QUE SE DIO DE BAJA, SE RESCATA SU FICHA en vez de crear otra
     // (lo pidió el propietario el 2026-08-26: "que se pueda rescatar y actualizar sus

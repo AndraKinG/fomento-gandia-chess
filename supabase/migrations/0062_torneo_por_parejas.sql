@@ -18,6 +18,7 @@
 -- CÓMO DESHACERLO (DESTRUCTIVO: se pierden las parejas; los torneos por parejas quedarían
 -- como torneos individuales con las partidas ya jugadas):
 --   alter table public.club_tournament_players drop constraint if exists club_tournament_players_pareja_fk;
+--   alter table public.club_tournament_players drop constraint if exists club_tournament_players_pareja_con_tablero;
 --   drop index if exists public.club_tournament_players_un_tablero_por_pareja;
 --   alter table public.club_tournament_players drop column if exists team_id;
 --   alter table public.club_tournament_players drop column if exists tablero;
@@ -74,6 +75,16 @@ begin
       foreign key (team_id, tournament_id)
       references public.club_tournament_teams(id, tournament_id) on delete cascade;
   end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.club_tournament_players'::regclass
+       and conname = 'club_tournament_players_pareja_con_tablero'
+  ) then
+    -- Pareja y tablero van juntos: o los dos o ninguno.
+    alter table public.club_tournament_players
+      add constraint club_tournament_players_pareja_con_tablero
+      check ((team_id is null) = (tablero is null));
+  end if;
 end $$;
 
 -- Un jugador por tablero en cada pareja.
@@ -98,7 +109,7 @@ select 'politicas de club_tournament_teams (esperado 2)', count(*)::text
   from pg_policies
  where schemaname = 'public' and tablename = 'club_tournament_teams'
 union all
-select 'clave de pareja en inscritos (esperado 1)', count(*)::text
+select 'clave y regla de pareja en inscritos (esperado 2)', count(*)::text
   from pg_constraint
  where conrelid = 'public.club_tournament_players'::regclass
-   and conname = 'club_tournament_players_pareja_fk';
+   and conname in ('club_tournament_players_pareja_fk', 'club_tournament_players_pareja_con_tablero');

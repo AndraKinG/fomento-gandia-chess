@@ -34,19 +34,24 @@ export function GestionParejas({
   const [t1, setT1] = useState("");
   const [t2, setT2] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const [pendiente, startTransition] = useTransition();
   const router = useRouter();
   const idNombre = useId();
   const idT1 = useId();
   const idT2 = useId();
 
-  function ejecutar(accion: () => Promise<{ error?: string }>, alAcabar?: () => void) {
+  function ejecutar(accion: () => Promise<{ error?: string; aviso?: string }>, alAcabar?: () => void) {
     setError(null);
+    setAviso(null);
     startTransition(async () => {
       try {
         const r = await accion();
         if (r.error) setError(r.error);
-        else alAcabar?.();
+        else {
+          if (r.aviso) setAviso(r.aviso);
+          alAcabar?.();
+        }
         router.refresh();
       } catch {
         setError("No se ha podido hacer. Prueba otra vez o recarga la pantalla.");
@@ -64,6 +69,7 @@ export function GestionParejas({
   return (
     <div className="space-y-3">
       {error && <Banner tipo="error">{error}</Banner>}
+      {aviso && <Banner tipo="aviso">{aviso}</Banner>}
       <p className="text-xs text-tinta-suave">
         Cada uno juega siempre en su tablero. La lista se cierra al generar la primera ronda.
       </p>

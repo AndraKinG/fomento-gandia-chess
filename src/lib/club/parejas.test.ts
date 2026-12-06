@@ -82,7 +82,7 @@ describe("encuentrosDeRonda", () => {
       ["P1", "P2"]
     );
     expect(descansa).toBeNull();
-    expect(encuentros).toEqual([{ blancas: "P1", negras: "P2", puntos: { blancas: 1.5, negras: 0.5 }, nadieVino: false }]);
+    expect(encuentros).toEqual([{ blancas: "P1", negras: "P2", puntos: { blancas: 1.5, negras: 0.5 }, nadieVino: false, noVino: null }]);
   });
 
   it("un encuentro con una partida sin resultado no tiene puntos todavía", () => {
@@ -97,7 +97,16 @@ describe("encuentrosDeRonda", () => {
       ["P1", "P2", "P3"]
     );
     expect(descansa).toBe("P3");
-    expect(encuentros[0]).toEqual({ blancas: "P1", negras: "P2", puntos: { blancas: 0, negras: 0 }, nadieVino: true });
+    expect(encuentros[0]).toEqual({ blancas: "P1", negras: "P2", puntos: { blancas: 0, negras: 0 }, nadieVino: true, noVino: "ambas" });
+  });
+
+  it("si falta uno solo, el encuentro se jugó; si falta la pareja entera, es incomparecencia de esa pareja", () => {
+    // Falta b1 (tablero 1 de P2) pero b2 juega: encuentro jugado.
+    const uno = encuentrosDeRonda({ emparejamientos: [partida("a1", "b1", "1", "negras"), partida("b2", "a2", "0.5")] }, MAPA, ["P1", "P2"]);
+    expect(uno.encuentros[0].noVino).toBeNull();
+    // No viene nadie de P2: incomparecencia de la pareja de negras.
+    const dos = encuentrosDeRonda({ emparejamientos: [partida("a1", "b1", "1", "negras"), partida("b2", "a2", "0", "blancas")] }, MAPA, ["P1", "P2"]);
+    expect(dos.encuentros[0]).toMatchObject({ puntos: { blancas: 2, negras: 0 }, nadieVino: false, noVino: "negras" });
   });
 });
 
@@ -112,6 +121,25 @@ describe("rondaDeParejas", () => {
       { blancas: "P1", negras: "P2", resultado: "0.5", incomparecencia: null },
       // P3 (blancas) 0 en el tablero 1 y 0 en el 2 (d2 ganó con blancas): pierde.
       { blancas: "P3", negras: "P4", resultado: "0", incomparecencia: null },
+    ]);
+  });
+
+  it("un encuentro sin nadie de una pareja, o de ninguna, llega al emparejador como incomparecencia (no como tablas)", () => {
+    const r = rondaDeParejas(
+      {
+        numero: 1,
+        descansa: null,
+        emparejamientos: [
+          partida("a1", "b1", "0", "ambas"), partida("b2", "a2", "0", "ambas"), // nadie de P1 ni P2
+          partida("c1", "d1", "0", "blancas"), partida("d2", "c2", "1", "negras"), // nadie de P3
+        ],
+      },
+      MAPA,
+      IDS
+    );
+    expect(r.emparejamientos).toEqual([
+      { blancas: "P1", negras: "P2", resultado: "0", incomparecencia: "ambas" },
+      { blancas: "P3", negras: "P4", resultado: "0", incomparecencia: "blancas" },
     ]);
   });
 });

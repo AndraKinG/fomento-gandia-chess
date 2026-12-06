@@ -371,6 +371,7 @@ export function GestionTorneo({
           rondasTotales={rondasTotales}
           byesMedioPunto={byesMedioPunto}
           rondasFinalesSinBye={rondasFinalesSinBye}
+          porParejas={parejas !== null}
           pendiente={pendiente}
           ejecutar={ejecutar}
         />
@@ -1051,6 +1052,7 @@ function ControlFormato({
   rondasTotales,
   byesMedioPunto,
   rondasFinalesSinBye,
+  porParejas,
   pendiente,
   ejecutar,
 }: {
@@ -1059,6 +1061,8 @@ function ControlFormato({
   rondasTotales: number | null;
   byesMedioPunto: number;
   rondasFinalesSinBye: number;
+  /** Por parejas (0062) no hay descansos pedidos: su regla no se enseña. */
+  porParejas: boolean;
   pendiente: boolean;
   ejecutar: (accion: () => Promise<{ error?: string; aviso?: string }>) => void;
 }) {
@@ -1077,12 +1081,14 @@ function ControlFormato({
             cambiarFormato(
               tournamentId,
               formatoSuizo
-                ? {
-                    sistema: "suizo",
-                    rondas: n,
-                    byesMedioPunto: Number(medioPunto),
-                    rondasFinalesSinBye: Number(finales),
-                  }
+                ? porParejas
+                  ? { sistema: "suizo", rondas: n }
+                  : {
+                      sistema: "suizo",
+                      rondas: n,
+                      byesMedioPunto: Number(medioPunto),
+                      rondasFinalesSinBye: Number(finales),
+                    }
                 : { sistema: "liguilla" }
             )
           );
@@ -1123,7 +1129,7 @@ function ControlFormato({
         )}
         {/* LA REGLA DEL DESCANSO PEDIDO (0060): cuántos de medio punto tiene cada uno y en
             cuántas rondas finales no puntúan. Lo decide la junta en cada torneo. */}
-        {formatoSuizo && (
+        {formatoSuizo && !porParejas && (
           <div className="flex flex-col gap-1">
             <label htmlFor="formato-byes" className="text-xs font-medium text-tinta">
               Descansos de ½
@@ -1141,7 +1147,7 @@ function ControlFormato({
             />
           </div>
         )}
-        {formatoSuizo && (
+        {formatoSuizo && !porParejas && (
           <div className="flex flex-col gap-1">
             <label htmlFor="formato-finales" className="text-xs font-medium text-tinta">
               Últimas rondas sin ½

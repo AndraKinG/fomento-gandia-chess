@@ -99,6 +99,13 @@ export type Encuentro = {
   puntos: { blancas: number; negras: number } | null;
   /** Las dos partidas no se jugaron por incomparecencia de nadie de ninguna pareja. */
   nadieVino: boolean;
+  /**
+   * Qué pareja no vino ENTERA (ninguno de sus dos jugadores se presentó), como las
+   * incomparecencias del individual (0060): "ambas" = ninguna de las dos. null = el
+   * encuentro se jugó (aunque faltara uno) o aún no tiene resultado. Para el emparejador,
+   * un encuentro así NO es un encuentro: ni rival, ni color.
+   */
+  noVino: "blancas" | "negras" | "ambas" | null;
 };
 
 /** Puntos de cada lado en una partida, con las incomparecencias (0060). */
@@ -130,7 +137,7 @@ export function encuentrosDeRonda(
   parejaDe: ParejaDe,
   parejas: readonly string[]
 ): { encuentros: Encuentro[]; descansa: string | null } {
-  const porCruce = new Map<string, { a: string; b: string; puntos: Map<string, number>; completo: boolean; ambas: number; partidas: number; blancasT1: string | null }>();
+  const porCruce = new Map<string, { a: string; b: string; puntos: Map<string, number>; faltas: Map<string, number>; completo: boolean; partidas: number; blancasT1: string | null }>();
   for (const e of ronda.emparejamientos) {
     const pb = parejaDe.get(e.blancas)?.pareja;
     const pn = parejaDe.get(e.negras)?.pareja;
@@ -139,7 +146,7 @@ export function encuentrosDeRonda(
     const clave = `${a}|${b}`;
     const cruce =
       porCruce.get(clave) ??
-      { a, b, puntos: new Map([[a, 0], [b, 0]]), completo: true, ambas: 0, partidas: 0, blancasT1: null };
+      { a, b, puntos: new Map([[a, 0], [b, 0]]), faltas: new Map([[a, 0], [b, 0]]), completo: true, partidas: 0, blancasT1: null };
     porCruce.set(clave, cruce);
     cruce.partidas++;
     const p = puntosDePartida(e);
@@ -148,7 +155,11 @@ export function encuentrosDeRonda(
       cruce.puntos.set(pb, (cruce.puntos.get(pb) ?? 0) + p.blancas);
       cruce.puntos.set(pn, (cruce.puntos.get(pn) ?? 0) + p.negras);
     }
-    if (e.incomparecencia === "ambas") cruce.ambas++;
+    // Quién no se presentó a esta partida, por pareja.
+    if (e.resultado !== null && (e.incomparecencia === "ambas" || e.incomparecencia === "blancas"))
+      cruce.faltas.set(pb, (cruce.faltas.get(pb) ?? 0) + 1);
+    if (e.resultado !== null && (e.incomparecencia === "ambas" || e.incomparecencia === "negras"))
+      cruce.faltas.set(pn, (cruce.faltas.get(pn) ?? 0) + 1);
     // La pareja de blancas es la que lleva blancas en el tablero 1.
     if (parejaDe.get(e.blancas)?.tablero === 1) cruce.blancasT1 = pb;
   }
@@ -156,11 +167,15 @@ export function encuentrosDeRonda(
   const encuentros: Encuentro[] = [...porCruce.values()].map((c) => {
     const blancas = c.blancasT1 ?? c.a;
     const negras = blancas === c.a ? c.b : c.a;
+    const faltoB = c.completo && (c.faltas.get(blancas) ?? 0) === c.partidas;
+    const faltoN = c.completo && (c.faltas.get(negras) ?? 0) === c.partidas;
+    const noVino = faltoB && faltoN ? "ambas" : faltoB ? "blancas" : faltoN ? "negras" : null;
     return {
       blancas,
       negras,
       puntos: c.completo ? { blancas: c.puntos.get(blancas) ?? 0, negras: c.puntos.get(negras) ?? 0 } : null,
-      nadieVino: c.completo && c.ambas === c.partidas,
+      nadieVino: noVino === "ambas",
+      noVino,
     };
   });
   const sentadas = new Set(encuentros.flatMap((e) => [e.blancas, e.negras]));
@@ -171,6 +186,10 @@ export function encuentrosDeRonda(
 /** El resultado de un encuentro como "partida" de la pareja de blancas, para el motor. */
 function resultadoDeEncuentro(e: Encuentro): Resultado | null {
   if (e.puntos === null) return null;
+  // Si una pareja no vino entera, pierde ella; si no vino ninguna, pierden las dos (el
+  // emparejador lo lee de la incomparecencia, no de este resultado).
+  if (e.noVino === "blancas" || e.noVino === "ambas") return "0";
+  if (e.noVino === "negras") return "1";
   if (e.puntos.blancas > e.puntos.negras) return "1";
   if (e.puntos.blancas < e.puntos.negras) return "0";
   return "0.5";
@@ -194,7 +213,8 @@ export function rondaDeParejas<R extends RondaJugada>(
       blancas: e.blancas,
       negras: e.negras,
       resultado: resultadoDeEncuentro(e),
-      incomparecencia: null,
+      // Como en el individual (0060): una incomparecencia no es partida para el emparejador.
+      incomparecencia: e.noVino,
     })),
   };
 }
