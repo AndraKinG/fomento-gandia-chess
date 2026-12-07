@@ -145,6 +145,9 @@ export async function retar(datos: {
     })
     .select("id")
     .single();
+  // 23505: dos toques a la vez pasaron los dos la comprobación de arriba, y el índice
+  // `challenges_un_reto_pendiente` (0063) ha parado el segundo. El primero sí ha ido.
+  if (error?.code === "23505") return { error: "Ya le has retado. Espera a que conteste." };
   if (error || !data) return { error: "No se ha podido mandar el reto." };
 
   await difundirAviso(datos.aQuien, { que: "nuevo" });
