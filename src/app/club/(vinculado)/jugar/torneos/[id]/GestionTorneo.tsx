@@ -331,7 +331,12 @@ export function GestionTorneo({
           eran varias líneas de nombres repetidos entre la clasificación y las rondas. La
           junta sigue teniendo la suya para descansos, retiradas e incorporaciones
           (`AusenciasJunta`). */}
-      {organizadoEn === "app" && estado === "inscripcion" && (
+      {/* EN INSCRIPCIÓN, LA LISTA DE NOMBRES LA HACE LA CLASIFICACIÓN (2026-12-07,
+          petición del propietario): en un torneo individual sale ya con todos a 0
+          (`page.tsx`). Aquí queda lo que la clasificación no hace: el "Cambiar" de la
+          junta y el aviso de que aún no hay nadie. Por parejas, la lista sigue: una
+          pareja a medio formar no sale en la clasificación. */}
+      {organizadoEn === "app" && estado === "inscripcion" && (parejas || puedeCambiarInscritos || inscritos.length === 0) && (
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
@@ -389,14 +394,6 @@ export function GestionTorneo({
             <p className="text-sm text-tinta-suave">
               Todavía no hay nadie inscrito.
               {puedeCambiarInscritos ? " Pulsa Cambiar para apuntar gente." : ""}
-            </p>
-          </Tarjeta>
-        )}
-
-        {!parejas && !editandoInscritos && inscritos.length > 0 && (
-          <Tarjeta compacta>
-            <p className="text-sm text-tinta">
-              {inscritos.map((s) => s.nombre).join(" · ")}
             </p>
           </Tarjeta>
         )}

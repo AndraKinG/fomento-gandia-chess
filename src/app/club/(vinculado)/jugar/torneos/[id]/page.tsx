@@ -351,7 +351,26 @@ export default async function TorneoInternoPage({
     rondaDeLaTabla === null || !porParejas
       ? tablaParejas
       : clasificarParejas(rondasDeLaTabla, parejasCompletas, torneo.sistema);
+  const hayPartidas = torneo.rondas.some((r) =>
+    r.emparejamientos.some((e) => e.resultado !== null)
+  );
   const ordenClasificacion = torneo.estado === "terminado" ? "order-first lg:order-none" : "";
+
+  // LA CLASIFICACIÓN DESDE EL PRIMER INSCRITO (2026-12-07, petición del propietario): en
+  // un torneo individual de la app sale ya en inscripción, todos a 0, y hace de lista de
+  // quién juega (la lista de nombres de "Inscritos" se quitó). Sin ningún resultado, el
+  // orden de los desempates es un sorteo por id: se enseña por orden inicial (TPN) si
+  // ya lo hay, y si no por nombre.
+  const sinResultados = !hayPartidas;
+  const clasificacionIndividualVisible =
+    !porParejas && (hayPartidas || (torneo.organizadoEn === "app" && tablaVista.length > 0));
+  const filasClasificacion = sinResultados
+    ? [...tablaVista].sort(
+        (a, b) =>
+          (a.tpn ?? Number.MAX_SAFE_INTEGER) - (b.tpn ?? Number.MAX_SAFE_INTEGER) ||
+          (nombrePorFicha.get(a.ficha) ?? "").localeCompare(nombrePorFicha.get(b.ficha) ?? "", "es")
+      )
+    : tablaVista;
   const tituloClasificacion = (
     <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
@@ -370,9 +389,6 @@ export default async function TorneoInternoPage({
         </Link>
       )}
     </div>
-  );
-  const hayPartidas = torneo.rondas.some((r) =>
-    r.emparejamientos.some((e) => e.resultado !== null)
   );
 
   // Compartirlo sirve para DOS cosas según el momento: mientras admite gente, para que
@@ -663,7 +679,7 @@ export default async function TorneoInternoPage({
           </section>
         )}
 
-        {!porParejas && hayPartidas && (
+        {clasificacionIndividualVisible && (
           <section className={`space-y-2 ${ordenClasificacion}`}>
             {tituloClasificacion}
             <Tarjeta compacta>
@@ -719,7 +735,7 @@ export default async function TorneoInternoPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {tablaVista.map((f, i) => (
+                  {filasClasificacion.map((f, i) => (
                     <tr key={f.ficha} className="border-t border-borde">
                       <td className="py-1.5 pr-1 text-tinta-suave">{i + 1}</td>
                       <td className="truncate py-1.5 pr-2 text-tinta">
@@ -747,7 +763,13 @@ export default async function TorneoInternoPage({
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-xs text-tinta-suave">{DESEMPATES[torneo.sistema]}</p>
+              <p className="mt-2 text-xs text-tinta-suave">
+                {sinResultados
+                  ? torneo.estado === "inscripcion"
+                    ? `${filasClasificacion.length === 1 ? "1 apuntado" : `${filasClasificacion.length} apuntados`}. Todos empiezan con 0; la tabla se ordena sola con los primeros resultados.`
+                    : "Todavía no hay resultados: la tabla se ordena sola con los primeros."
+                  : DESEMPATES[torneo.sistema]}
+              </p>
             </Tarjeta>
           </section>
         )}
