@@ -20,7 +20,8 @@
  * asistencia de jornada (que no existe en la base).
  */
 
-import type { Asistencias, Aviso, Cambio, Estado } from "@/lib/torneos/coches";
+import type { Asiento, Asistencias, Aviso, Cambio, Coche, Estado } from "@/lib/torneos/coches";
+import { resumenTransporte } from "@/lib/torneos/coches";
 
 export type JornadaParaCoches = {
   esLocal: boolean;
@@ -148,4 +149,30 @@ export function destinatariosCocheNuevo(
         (c.dePrueba === true) === datos.equipoDePrueba
     )
     .map((c) => c.userId);
+}
+
+/**
+ * ¿Faltan coches para esta jornada? (2026-12-07, pedido del propietario). En los torneos
+ * de fuera ya salía "Hace falta otro coche"; en las jornadas, un coche lleno dejaba a los
+ * demás sin "Me apunto" y nadie se enteraba de que se habían quedado fuera.
+ *
+ * - CUENTAN SOLO LOS CONVOCADOS: el capitán que no juega puede no viajar. Si conduce, sus
+ *   plazas sí cuentan.
+ * - SIN NINGÚN COCHE NO SE DICE NADA: en la jornada no se pregunta "¿cómo vas?", y un
+ *   convocado sin coche puede ir por su cuenta. El aviso salta cuando ya se está
+ *   organizando (hay algún coche) y los que quedan no caben en las plazas libres.
+ *
+ * `null` = no hay que avisar. Si no, quiénes no tienen sitio y cuántas plazas quedan.
+ */
+export function faltanCochesEnJornada(
+  j: JornadaParaCoches,
+  transporte: { coches: Coche[]; asientos: Asiento[] }
+): { sinCoche: string[]; plazasLibres: number } | null {
+  if (j.esLocal || j.estado === "jugado" || j.convocados === null) return null;
+  if (transporte.coches.length === 0) return null;
+  const r = resumenTransporte({
+    ...transporte,
+    asistencias: asistenciasDeJornada(j.convocados),
+  });
+  return r.faltanPlazas ? { sinCoche: r.sinPlaza, plazasLibres: r.plazasLibres } : null;
 }

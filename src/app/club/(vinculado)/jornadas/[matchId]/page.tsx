@@ -16,7 +16,7 @@ import { ResultadosEditor, type BoardParaEditar } from "./ResultadosEditor";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { nombreDeFila, nombreVisible } from "@/lib/club/nombre-socio";
 import { BloqueCoches, type CocheVista } from "@/components/club/BloqueCoches";
-import { participantesDeJornada, puedeUsarCochesDeJornada } from "@/lib/coches/jornada";
+import { faltanCochesEnJornada, participantesDeJornada, puedeUsarCochesDeJornada } from "@/lib/coches/jornada";
 import { plazasLibres } from "@/lib/torneos/coches";
 import { enlaceMapa } from "@/lib/jornadas/sede";
 import { EditorSede } from "./EditorSede";
@@ -337,6 +337,16 @@ export default async function JornadaPage({
   }));
   const mostrarCoches = hayCoches && (puedoUsarCoches || vistaCoches.length > 0);
   const participantes = participantesDeJornada(reglasJornada).length;
+  // FALTAN COCHES (2026-12-07): los convocados que no caben en ningún coche, con nombre,
+  // para que lo vean ellos y el capitán. Solo con algún coche ya ofrecido.
+  const faltan = hayCoches
+    ? faltanCochesEnJornada(reglasJornada, {
+        coches: listaCoches.map((c) => ({ id: c.id, conductorId: c.conductor_id, plazas: c.plazas })),
+        asientos: listaAsientos,
+      })
+    : null;
+  const nombreConvocado = new Map(boards.map((b) => [b.player_id, nombreDeFila(b.players)]));
+  const sinCocheNombres = (faltan?.sinCoche ?? []).map((f) => nombreConvocado.get(f) ?? "Un convocado");
 
   const boardsParaEditor: BoardParaEditar[] = boards.map((b) => ({
     lineupBoardId: b.id,
@@ -468,6 +478,20 @@ export default async function JornadaPage({
           </section>
         )}
 
+        {mostrarCoches && faltan && (
+          <Banner tipo="aviso">
+            {`${listaDeNombres(sinCocheNombres)} ${
+              sinCocheNombres.length === 1 ? "aún no tiene coche" : "aún no tienen coche"
+            } y ${
+              faltan.plazasLibres === 0
+                ? "no queda ninguna plaza libre"
+                : faltan.plazasLibres === 1
+                  ? "solo queda 1 plaza libre"
+                  : `solo quedan ${faltan.plazasLibres} plazas libres`
+            }. Si alguien puede llevar a más, que ofrezca su coche.`}
+          </Banner>
+        )}
+
         {mostrarCoches && (
           <BloqueCoches
             evento={{ tipo: "jornada", id: match.id }}
@@ -494,4 +518,10 @@ export default async function JornadaPage({
       </Contenedor>
     </main>
   );
+}
+
+/** "Eva", "Eva y Fran", "Dani, Eva y Fran". */
+function listaDeNombres(nombres: string[]): string {
+  if (nombres.length <= 1) return nombres.join("");
+  return `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
 }

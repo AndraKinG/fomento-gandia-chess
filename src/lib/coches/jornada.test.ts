@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   asistenciasDeJornada,
   destinatariosCocheNuevo,
+  faltanCochesEnJornada,
   limpiezaTrasPublicar,
   participantesDeJornada,
   puedeUsarCochesDeJornada,
@@ -216,5 +217,55 @@ describe("destinatariosCocheNuevo", () => {
         equipoDePrueba: true,
       })
     ).toEqual(["u-berta"]);
+  });
+});
+
+describe("faltanCochesEnJornada", () => {
+  const coche = (id: string, conductorId: string, plazas: number) => ({ id, conductorId, plazas });
+
+  it("convocados que ni conducen ni van en un coche, y no caben en las plazas libres", () => {
+    // 6 convocados; un coche de Ana con 3 plazas y las 3 cogidas: quedan 2 fuera.
+    const j = fuera({ convocados: ["ana", "berta", "carlos", "dani", "eva", "fran"] });
+    const r = faltanCochesEnJornada(j, {
+      coches: [coche("c1", "ana", 3)],
+      asientos: [
+        { cocheId: "c1", playerId: "berta" },
+        { cocheId: "c1", playerId: "carlos" },
+        { cocheId: "c1", playerId: "dani" },
+      ],
+    });
+    expect(r).toEqual({ sinCoche: ["eva", "fran"], plazasLibres: 0 });
+  });
+
+  it("si caben en las plazas libres, no falta nada", () => {
+    const r = faltanCochesEnJornada(fuera(), { coches: [coche("c1", "ana", 4)], asientos: [] });
+    expect(r).toBeNull();
+  });
+
+  it("sin ningún coche no dice nada: quizá van cada uno por su cuenta", () => {
+    expect(faltanCochesEnJornada(fuera(), { coches: [], asientos: [] })).toBeNull();
+  });
+
+  it("el capitán que no juega no cuenta como sin coche: puede que no viaje", () => {
+    const r = faltanCochesEnJornada(fuera({ convocados: ["ana", "berta"], capitanes: ["capi"] }), {
+      coches: [coche("c1", "ana", 0)],
+      asientos: [],
+    });
+    expect(r).toEqual({ sinCoche: ["berta"], plazasLibres: 0 });
+  });
+
+  it("el capitán que conduce sí aporta sus plazas", () => {
+    const r = faltanCochesEnJornada(fuera({ convocados: ["ana", "berta"], capitanes: ["capi"] }), {
+      coches: [coche("c1", "capi", 2)],
+      asientos: [{ cocheId: "c1", playerId: "ana" }],
+    });
+    expect(r).toBeNull();
+  });
+
+  it("en casa, jugada o sin convocatoria publicada no hay aviso", () => {
+    const estado = { coches: [coche("c1", "ana", 0)], asientos: [] };
+    expect(faltanCochesEnJornada(fuera({ esLocal: true }), estado)).toBeNull();
+    expect(faltanCochesEnJornada(fuera({ estado: "jugado" }), estado)).toBeNull();
+    expect(faltanCochesEnJornada(fuera({ convocados: null }), estado)).toBeNull();
   });
 });
