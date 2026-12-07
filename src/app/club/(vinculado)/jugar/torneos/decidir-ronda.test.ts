@@ -57,6 +57,8 @@ function torneo(
     rondasFinalesSinBye: 1,
     descansosPedidos: [],
     porParejas: false,
+    baseMin: 10,
+    incrementoS: 5,
     parejas: [],
     ...resto,
     inscritos: fichas.map((ficha, i) => ({

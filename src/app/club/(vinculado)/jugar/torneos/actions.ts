@@ -40,6 +40,7 @@ import { leerTorneo, type TorneoInterno } from "./datos";
 import { refrescar } from "./refrescar";
 import { decidirRonda, decidirRondaParejas } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
+import { modalidadDeCadencia } from "@/lib/club/modalidad";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
 import { motivoParaNoBorrarRonda } from "@/lib/club/borrar-ronda";
 import { estadosDeLosQueSeViene } from "@/lib/torneos/cambio-estado";
@@ -868,7 +869,9 @@ export async function generarRonda(tournamentId: string): Promise<Resultado> {
     };
   }
   if (!tpnsCompletos(torneo.inscritos.map((i) => i.tpn))) {
-    siembra = ordenInicial(await leerFuerzaParaSiembra(supabase, fichas));
+    siembra = ordenInicial(
+      await leerFuerzaParaSiembra(supabase, fichas, modalidadDeCadencia(torneo.baseMin, torneo.incrementoS))
+    );
     if (siembra.length !== fichas.length) {
       return { error: "No se ha podido leer la ficha de todos los inscritos. Prueba otra vez." };
     }

@@ -26,6 +26,7 @@ import { tpnsConTardio } from "@/lib/club/siembra";
 import { avisosDeCambio, errorDeCambio } from "@/lib/club/cambio-manual";
 import { leerTorneo, type TorneoInterno } from "./datos";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
+import { modalidadDeCadencia } from "@/lib/club/modalidad";
 import { refrescar } from "./refrescar";
 
 type Resultado = { error?: string; aviso?: string };
@@ -399,7 +400,11 @@ export async function incorporarTarde(
   if (!jugador) return { error: "Esa ficha no existe." };
   if (jugador.activo === false) return { error: "Ese socio está de baja." };
 
-  const fuerzas = await leerFuerzaParaSiembra(db, [...torneo.inscritos.map((i) => i.ficha), ficha]);
+  const fuerzas = await leerFuerzaParaSiembra(
+    db,
+    [...torneo.inscritos.map((i) => i.ficha), ficha],
+    modalidadDeCadencia(torneo.baseMin, torneo.incrementoS)
+  );
   const porFicha = new Map(fuerzas.map((f) => [f.ficha, f]));
   const nuevo = porFicha.get(ficha);
   if (!nuevo || fuerzas.length !== torneo.inscritos.length + 1) {

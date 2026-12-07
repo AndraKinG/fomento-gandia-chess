@@ -35,6 +35,9 @@ export type TorneoInterno = {
   descansosPedidos: { ficha: string; ronda: number }[];
   /** Torneo por parejas (0062): se empareja y se clasifica por parejas. */
   porParejas: boolean;
+  /** Cadencia (0023): de ella sale la modalidad y el ELO con el que se siembra. */
+  baseMin: number;
+  incrementoS: number;
   /** Las parejas del torneo (0062), en orden de creación. Vacío si no es por parejas. */
   parejas: { id: string; nombre: string }[];
   inscritos: {
@@ -95,7 +98,7 @@ export async function leerTorneo(
   const { data: t, error: errorTorneo } = await supabase
     .from("club_tournaments")
     .select(
-      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial, byes_medio_punto, rondas_finales_sin_bye, por_parejas"
+      "id, nombre, sistema, estado, rondas_totales, fecha_inicio, notas, creado_por, organizado_en, url_publica, color_inicial, byes_medio_punto, rondas_finales_sin_bye, por_parejas, base_min, incremento_s"
     )
     .eq("id", id)
     .maybeSingle();
@@ -154,6 +157,8 @@ export async function leerTorneo(
     rondasFinalesSinBye: t.rondas_finales_sin_bye ?? 1,
     descansosPedidos: (pedidos ?? []).map((p) => ({ ficha: p.player_id as string, ronda: p.ronda as number })),
     porParejas: t.por_parejas === true,
+    baseMin: (t.base_min as number | null) ?? 10,
+    incrementoS: (t.incremento_s as number | null) ?? 5,
     parejas: (parejas ?? []).map((p) => ({ id: p.id as string, nombre: p.nombre as string })),
     inscritos: (inscritos ?? []).map((i) => ({
       ficha: i.player_id,

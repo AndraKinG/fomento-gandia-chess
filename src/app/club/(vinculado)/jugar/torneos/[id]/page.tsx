@@ -35,6 +35,9 @@ import {
   type ParejaCompleta,
 } from "@/lib/club/parejas";
 import { BotonApuntarme } from "./BotonApuntarme";
+import { modalidadDeCadencia, NOMBRE_MODALIDAD, type Modalidad } from "@/lib/club/modalidad";
+import { ordenInicial } from "@/lib/club/siembra";
+import { leerFuerzaParaSiembra } from "../siembra-bd";
 import { motivoParaNoApuntarse, mostrarApuntarme } from "@/lib/torneos/autoinscripcion";
 import { EditorUrlPublica } from "@/components/club/EditorUrlPublica";
 
@@ -359,15 +362,28 @@ export default async function TorneoInternoPage({
   // LA CLASIFICACIÓN DESDE EL PRIMER INSCRITO (2026-12-07, petición del propietario): en
   // un torneo individual de la app sale ya en inscripción, todos a 0, y hace de lista de
   // quién juega (la lista de nombres de "Inscritos" se quitó). Sin ningún resultado, el
-  // orden de los desempates es un sorteo por id: se enseña por orden inicial (TPN) si
-  // ya lo hay, y si no por nombre.
+  // orden de los desempates es un sorteo por id: se enseña por ORDEN INICIAL, el mismo con
+  // el que se empareja la ronda 1 (por ELO de la modalidad del torneo, `ordenInicial`). Si
+  // aún no se ha sembrado (inscripción), se calcula aquí con los ELOs de hoy: es el orden
+  // que saldrá si nadie cambia de ELO antes de empezar.
   const sinResultados = !hayPartidas;
   const clasificacionIndividualVisible =
     !porParejas && (hayPartidas || (torneo.organizadoEn === "app" && tablaVista.length > 0));
+  const modalidad = modalidadDeCadencia(torneo.baseMin, torneo.incrementoS);
+  const ordenPrevisto =
+    clasificacionIndividualVisible && sinResultados && tablaVista.some((f) => f.tpn === null)
+      ? new Map(
+          ordenInicial(
+            await leerFuerzaParaSiembra(supabase, tablaVista.map((f) => f.ficha), modalidad)
+          ).map((s) => [s.ficha, s.tpn])
+        )
+      : null;
+  const puestoInicial = (f: { ficha: string; tpn: number | null }) =>
+    (ordenPrevisto ? ordenPrevisto.get(f.ficha) : f.tpn) ?? Number.MAX_SAFE_INTEGER;
   const filasClasificacion = sinResultados
     ? [...tablaVista].sort(
         (a, b) =>
-          (a.tpn ?? Number.MAX_SAFE_INTEGER) - (b.tpn ?? Number.MAX_SAFE_INTEGER) ||
+          puestoInicial(a) - puestoInicial(b) ||
           (nombrePorFicha.get(a.ficha) ?? "").localeCompare(nombrePorFicha.get(b.ficha) ?? "", "es")
       )
     : tablaVista;
@@ -766,8 +782,8 @@ export default async function TorneoInternoPage({
               <p className="mt-2 text-xs text-tinta-suave">
                 {sinResultados
                   ? torneo.estado === "inscripcion"
-                    ? `${filasClasificacion.length === 1 ? "1 apuntado" : `${filasClasificacion.length} apuntados`}. Todos empiezan con 0; la tabla se ordena sola con los primeros resultados.`
-                    : "Todavía no hay resultados: la tabla se ordena sola con los primeros."
+                    ? `${filasClasificacion.length === 1 ? "1 apuntado" : `${filasClasificacion.length} apuntados`}, todos con 0. ${textoOrdenInicial(modalidad)} Así se emparejará la ronda 1.`
+                    : `Todavía no hay resultados. ${textoOrdenInicial(modalidad)}`
                   : DESEMPATES[torneo.sistema]}
               </p>
             </Tarjeta>
@@ -878,4 +894,14 @@ async function calcularTuMesa(
     frase:
       estado.tipo === "responder" ? loQueDice(rivalNombre, estado.propuesto, estado.color) : null,
   };
+}
+
+/**
+ * Por qué van en ese orden antes del primer resultado. Dice QUÉ ELO, como todo ELO que se
+ * pinta en la app (regla de los tres ELOs).
+ */
+function textoOrdenInicial(modalidad: Modalidad): string {
+  return modalidad === "clasicas"
+    ? "Van por ELO FIDE de clásicas (sin él, el estimado de la junta)."
+    : `Van por ELO FIDE de ${NOMBRE_MODALIDAD[modalidad]} (quien no lo tiene, por el de otra modalidad o el estimado de la junta).`;
 }
