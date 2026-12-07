@@ -331,7 +331,8 @@ export async function mover(partidaId: string, jugada: Jugada): Promise<Respuest
   // bandera, la derrota se guarda igual. Por eso el estado se escribe si viene.
   if (!r.ok) {
     if (r.estado) {
-      await guardarYAvisar(mia.db, partidaId, aFila(r.estado));
+      const guardada = await guardarYAvisar(mia.db, partidaId, aFila(r.estado), { soloSinResultado: true });
+      if (!guardada) return { error: "Esa partida ya ha terminado." };
       // ESTE TAMBIÉN ES UN FINAL, y faltaba (revisión del 2026-11-10): en una partida de
       // torneo, perder por tiempo al mover tarde dejaba el emparejamiento SIN RESULTADO,
       // y el cierre de abandonadas no lo rescata porque la partida ya está cerrada.
@@ -341,7 +342,10 @@ export async function mover(partidaId: string, jugada: Jugada): Promise<Respuest
     return { error: r.error };
   }
 
-  await guardarYAvisar(mia.db, partidaId, aFila(r.estado));
+  // `soloSinResultado`: si entre medias el rival abandonó, aceptó tablas o ganó por
+  // tiempo, esta jugada llega tarde y no reescribe nada (auditoría del 2026-12-07).
+  const guardada = await guardarYAvisar(mia.db, partidaId, aFila(r.estado), { soloSinResultado: true });
+  if (!guardada) return { error: "Esa partida ya ha terminado." };
   if (r.estado.resultado) {
     await cerrarEnElTorneo(
       mia.db,
@@ -369,13 +373,19 @@ export async function abandonar(partidaId: string): Promise<Respuesta> {
     "abandono",
     `${await nombreDe(mia.db, sesion.playerId)} abandona la partida.`
   );
-  await guardarYAvisar(mia.db, partidaId, {
-    ...relojParado(mia.fila),
-    resultado: fin.resultado,
-    motivo: fin.motivo,
-    terminada_en: new Date().toISOString(),
-    tablas_ofrecidas_por: null,
-  });
+  const abandonada = await guardarYAvisar(
+    mia.db,
+    partidaId,
+    {
+      ...relojParado(mia.fila),
+      resultado: fin.resultado,
+      motivo: fin.motivo,
+      terminada_en: new Date().toISOString(),
+      tablas_ofrecidas_por: null,
+    },
+    { soloSinResultado: true }
+  );
+  if (!abandonada) return { error: "Esa partida ya ha terminado." };
   await cerrarEnElTorneo(mia.db, mia.fila, fin.resultado);
   refrescar(partidaId);
   return {};
@@ -403,9 +413,13 @@ export async function ofrecerTablas(partidaId: string): Promise<Respuesta> {
     return { error: "Tu rival ya te ha ofrecido tablas: acéptalas o dile que no." };
   }
 
-  await guardarYAvisar(mia.db, partidaId, {
-    tablas_ofrecidas_por: yaLasOfreci ? null : sesion.playerId,
-  });
+  const ofrecida = await guardarYAvisar(
+    mia.db,
+    partidaId,
+    { tablas_ofrecidas_por: yaLasOfreci ? null : sesion.playerId },
+    { soloSinResultado: true }
+  );
+  if (!ofrecida) return { error: "Esa partida ya ha terminado." };
   if (!yaLasOfreci) {
     await apuntarEnElChat(
       mia.db,
@@ -442,13 +456,19 @@ export async function aceptarTablas(partidaId: string): Promise<Respuesta> {
     "tablas-aceptadas",
     `${await nombreDe(mia.db, sesion.playerId)} acepta las tablas.`
   );
-  await guardarYAvisar(mia.db, partidaId, {
-    ...relojParado(mia.fila),
-    resultado: "1/2-1/2",
-    motivo: "tablas-acordadas",
-    terminada_en: new Date().toISOString(),
-    tablas_ofrecidas_por: null,
-  });
+  const enTablas = await guardarYAvisar(
+    mia.db,
+    partidaId,
+    {
+      ...relojParado(mia.fila),
+      resultado: "1/2-1/2",
+      motivo: "tablas-acordadas",
+      terminada_en: new Date().toISOString(),
+      tablas_ofrecidas_por: null,
+    },
+    { soloSinResultado: true }
+  );
+  if (!enTablas) return { error: "Esa partida ya ha terminado." };
   await cerrarEnElTorneo(mia.db, mia.fila, "1/2-1/2");
   refrescar(partidaId);
   return {};
@@ -475,7 +495,8 @@ export async function pedirVolverJugada(partidaId: string): Promise<Respuesta> {
     return { error: "Solo puedes pedir volver TU última jugada." };
   }
 
-  await guardarYAvisar(mia.db, partidaId, { vuelta_pedida_por: sesion.playerId });
+  const pedida = await guardarYAvisar(mia.db, partidaId, { vuelta_pedida_por: sesion.playerId }, { soloSinResultado: true });
+  if (!pedida) return { error: "Esa partida ya ha terminado." };
   await apuntarEnElChat(
     mia.db,
     partidaId,
@@ -525,14 +546,15 @@ export async function responderVolverJugada(
       "tiempo",
       `Se acabó el tiempo de ${await nombreDe(mia.db, sinTiempo)} antes de responder a la petición.`
     );
-    await guardarYAvisar(mia.db, partidaId, aFila(porTiempo));
-    await cerrarEnElTorneo(mia.db, mia.fila, porTiempo.resultado);
+    const cerradaPorTiempo = await guardarYAvisar(mia.db, partidaId, aFila(porTiempo), { soloSinResultado: true });
+    if (cerradaPorTiempo) await cerrarEnElTorneo(mia.db, mia.fila, porTiempo.resultado);
     refrescar(partidaId);
     return { error: "Se acabó el tiempo: la partida ha terminado." };
   }
 
   if (!acepta) {
-    await guardarYAvisar(mia.db, partidaId, { vuelta_pedida_por: null });
+    const rechazada = await guardarYAvisar(mia.db, partidaId, { vuelta_pedida_por: null }, { soloSinResultado: true });
+    if (!rechazada) return { error: "Esa partida ya ha terminado." };
     await apuntarEnElChat(
       mia.db,
       partidaId,
@@ -555,7 +577,8 @@ export async function responderVolverJugada(
   );
   // `aFila` lo escribe TODO —también los dos relojes, que es lo que faltaba— y de paso
   // limpia la petición y cualquier oferta de tablas viva.
-  await guardarYAvisar(mia.db, partidaId, aFila(vuelta));
+  const devuelta = await guardarYAvisar(mia.db, partidaId, aFila(vuelta), { soloSinResultado: true });
+  if (!devuelta) return { error: "Esa partida ya ha terminado." };
   return {};
 }
 
@@ -579,7 +602,8 @@ export async function rechazarTablas(partidaId: string): Promise<Respuesta> {
   if (!ofrecidasPor) return { error: "Nadie ha ofrecido tablas." };
   if (ofrecidasPor === sesion.playerId) return { error: "Las has ofrecido tú." };
 
-  await guardarYAvisar(mia.db, partidaId, { tablas_ofrecidas_por: null });
+  const sinTablas = await guardarYAvisar(mia.db, partidaId, { tablas_ofrecidas_por: null }, { soloSinResultado: true });
+  if (!sinTablas) return { error: "Esa partida ya ha terminado." };
   await apuntarEnElChat(
     mia.db,
     partidaId,
@@ -606,7 +630,8 @@ export async function reclamarPorTiempo(partidaId: string): Promise<Respuesta> {
   const cerrada = reclamarTiempo(aEstado(mia.fila), Date.now());
   if (!cerrada) return { error: "Al rival todavía le queda tiempo." };
 
-  await guardarYAvisar(mia.db, partidaId, aFila(cerrada));
+  const reclamada = await guardarYAvisar(mia.db, partidaId, aFila(cerrada), { soloSinResultado: true });
+  if (!reclamada) return { error: "Esa partida ya ha terminado." };
   if (cerrada.resultado) await cerrarEnElTorneo(mia.db, mia.fila, cerrada.resultado);
   refrescar(partidaId);
   return {};

@@ -328,9 +328,20 @@ export async function guardarYAvisar(
   db: ReturnType<typeof createAdminClient>,
   partidaId: string,
   cambio: Record<string, unknown>,
-  opciones: { soloSiSigueIgual?: { ultimaJugadaEn: string }; soloSinPartida?: boolean } = {}
+  opciones: {
+    soloSiSigueIgual?: { ultimaJugadaEn: string };
+    soloSinPartida?: boolean;
+    soloSinResultado?: boolean;
+  } = {}
 ): Promise<Record<string, unknown> | null> {
   let cambiar = db.from("live_games").update(cambio).eq("id", partidaId);
+  // `soloSinResultado`: lo usan TODAS las acciones de los jugadores (auditoría del
+  // 2026-12-07). Escriben a partir de la fila que leyeron; sin esto, una jugada que
+  // llegaba justo después de un abandono (o de unas tablas, o de perder por tiempo)
+  // reescribía la partida con `resultado: null` y la "resucitaba" con el emparejamiento
+  // del torneo ya apuntado. Si devuelve null, la partida ya había terminado: quien llama
+  // no remata nada (ni torneo ni chat).
+  if (opciones.soloSinResultado) cambiar = cambiar.is("resultado", null);
   // `soloSinPartida`: solo si nadie la ha guardado aún en el repositorio (ver
   // `guardarEnRepositorioCore`).
   if (opciones.soloSinPartida) cambiar = cambiar.is("game_id", null);
