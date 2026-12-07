@@ -26,7 +26,7 @@ Complementan las **Reglas duras** del CLAUDE.md común (`~/proyectos/CLAUDE.md`)
 
 1. **Migraciones SQL**: la skill `aplicar-migracion-sql` describe el procedimiento y las
    dos trampas duras (guarda por FORMA; cualificar columnas en policies). Aplicadas
-   hasta ahora: 0001→0062. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
+   hasta ahora: 0001→0063. Regla nueva (2026-08-10): los avisos se mandan SIEMPRE con
    `avisar()` (`src/lib/avisos/enviar.ts`), nunca con push directo — el único sitio que
    sigue mandando push directo es el botón de prueba del admin (`/club/admin/push`), a
    propósito, porque no genera fila en la bandeja.
@@ -139,4 +139,4 @@ En [ESTADO.md](ESTADO.md).
 - [2026-10-08](docs/auditorias/2026-10-08.md): región de Vercel (−52 a −75 % en todas las pantallas), SSRF, cabeceras, cierre de sesión global.
 - [2026-11-10](docs/auditorias/2026-11-10.md): Next 16.4.6 (tres avisos, dos críticos), correo de un socio fuera de ESTADO.md; partidas en vivo abandonadas (se cierran o se anulan solas) y volver jugada; pendientes: 3D en móvil, robots.txt, ELO FIDE parado desde el 6 de noviembre.
 - [2026-12-01](docs/auditorias/2026-12-01.md): portada en móvil de 65 a 98; Noticias revisada (foto comprobada por contenido, sitemap); `npm audit` a 0; pendientes: política de privacidad, borrar cuenta, nombres de menores en las crónicas, adopción.
-- [2026-12-07](docs/auditorias/2026-12-07.md): torneos del club (borrar ronda doble, partida en vivo que resucita, clasificación tras ronda, torneos del año que viene), aprobar vinculaciones sin comprobar, capitanes con sesión verificada, avisos sin repetir; pendientes: aplicar la 0063, prueba de carga (aplazada; propuesta con k6).
+- [2026-12-07](docs/auditorias/2026-12-07.md): torneos del club (borrar ronda doble, partida en vivo que resucita, clasificación tras ronda, torneos del año que viene), aprobar vinculaciones sin comprobar, capitanes con sesión verificada, avisos sin repetir; pendientes: prueba de carga (aplazada; propuesta con k6).
