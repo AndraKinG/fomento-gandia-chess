@@ -11,7 +11,6 @@ import { Boton } from "@/components/ui/Boton";
 import { Banner } from "@/components/ui/Banner";
 import { jugarEmparejamiento } from "@/app/club/(vinculado)/jugar/actions";
 import { Mirando } from "@/components/presencia/Mirando";
-import { EditorUrlPublica } from "@/components/club/EditorUrlPublica";
 import { diaYHora } from "@/lib/torneos/hora-de-ronda";
 import { horaMadridParaInput } from "@/lib/fecha-madrid";
 import { avisoDeSuizo } from "@/lib/club/emparejar";
@@ -113,7 +112,6 @@ export function GestionTorneo({
   socios,
   esJunta,
   organizadoEn,
-  urlPublica,
   puedeBorrar,
   conResultados = false,
   cambioManual = null,
@@ -133,8 +131,6 @@ export function GestionTorneo({
   esJunta: boolean;
   /** 'chesspairings' = presencial, organizado fuera: rondas y resultados solo lectura. */
   organizadoEn: "app" | "chesspairings";
-  /** Su página pública en ChessPairings. */
-  urlPublica: string | null;
   /** Lo creó quien está mirando (o es admin): puede borrarlo si se equivocó. */
   puedeBorrar: boolean;
   /** Ya tiene algún resultado: al borrar se avisa de que se pierden. */
@@ -291,47 +287,10 @@ export function GestionTorneo({
     <div className="max-lg:contents lg:space-y-4">
       <Mirando sala={`torneo-${tournamentId}`} />
 
-      {/* TORNEO ORGANIZADO FUERA: se dice lo primero y con el enlace delante, porque
-          explica por qué esta pantalla no tiene los botones de siempre. Sin esta tarjeta,
-          la junta entraría buscando "generar ronda" y pensaría que algo se ha roto. */}
-      {/* NO PROMETE INSCRIPCIONES: antes acababa en "aquí se apuntan los socios y les
-          llegan los avisos", y desde que la inscripción de la app se esconde en estos
-          torneos esa frase chocaba con las notas del propio torneo, que decían lo
-          contrario. Quien organiza fuera decide dónde se apunta la gente. */}
-      {organizadoEn === "chesspairings" && (
-        <Tarjeta destacada>
-          <p className="text-sm font-semibold text-tinta">Torneo presencial</p>
-          <p className="mt-1 text-sm text-tinta-suave">
-            Los emparejamientos, los resultados y la clasificación se llevan en
-            ChessPairings, que empareja con el motor oficial de la FIDE, y se ven aquí
-            abajo con los motes del club.
-          </p>
-          {urlPublica ? (
-            <p className="mt-2 text-sm">
-              <a
-                href={urlPublica}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-acento-texto underline"
-              >
-                Su página oficial ↗
-              </a>
-            </p>
-          ) : (
-            <p className="mt-2 text-xs text-tinta-suave">
-              Todavía no tiene enlace público: lo crea quien organice, con su cuenta de
-              ChessPairings, y aquí se pega su dirección.
-            </p>
-          )}
-          {/* EL ENLACE SÍ LO TOCA LA JUNTA aunque el resto sea solo lectura: es nuestro,
-              como las inscripciones. Y hace falta poder ponerlo después, porque lo normal
-              es abrir el torneo aquí para que la gente se apunte y montarlo allí más
-              tarde. */}
-          {esJunta && (
-            <EditorUrlPublica tournamentId={tournamentId} urlActual={urlPublica} />
-          )}
-        </Tarjeta>
-      )}
+      {/* EL AVISO "TORNEO PRESENCIAL" de los de ChessPairings (con su enlace y, para la
+          junta, cambiarlo) ya no va aquí: desde el 2026-12-07 va dentro de la
+          información del torneo (`page.tsx`), plegada en el móvil. Aquí quedaba delante
+          de las rondas y empujaba la ronda fuera de la pantalla. */}
       {/* CAMBIAR EL FORMATO, solo antes de empezar: con una ronda generada el calendario
           ya existe y el servidor lo niega. */}
       {puedeOrganizar && estado === "inscripcion" && (
@@ -365,7 +324,36 @@ export function GestionTorneo({
 
            Las inscripciones de la app siguen enteras para los torneos organizados AQUÍ;
            esto solo las esconde donde no mandan. */}
-      {organizadoEn === "app" && (
+      {/* CON EL TORNEO EMPEZADO, LA LISTA PLEGADA (2026-12-07, petición del propietario):
+          con 20 inscritos eran varias líneas de nombres entre la clasificación y las
+          rondas, y la clasificación ya los lista a todos. Se abre con un toque. Antes de
+          empezar sigue abierta, que es cuando importa quién se ha apuntado. */}
+      {organizadoEn === "app" && estado !== "inscripcion" && (
+        <details className="group rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-tinta">
+            {parejas ? `Parejas (${parejas.length})` : `Inscritos (${inscritos.length})`}
+            <span aria-hidden className="shrink-0 text-tinta-suave transition-transform group-open:rotate-180">
+              ▾
+            </span>
+          </summary>
+          {parejas ? (
+            <ul className="mt-2 space-y-1">
+              {parejas.map((p) => (
+                <li key={p.id} className="text-sm text-tinta">
+                  <span className="font-semibold">{p.nombre}</span>
+                  <span className="text-tinta-suave">
+                    {" "}
+                    · 1: {p.tablero1} · 2: {p.tablero2}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-tinta">{inscritos.map((s) => s.nombre).join(" · ")}</p>
+          )}
+        </details>
+      )}
+      {organizadoEn === "app" && estado === "inscripcion" && (
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">

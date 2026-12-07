@@ -36,6 +36,7 @@ import {
 } from "@/lib/club/parejas";
 import { BotonApuntarme } from "./BotonApuntarme";
 import { motivoParaNoApuntarse, mostrarApuntarme } from "@/lib/torneos/autoinscripcion";
+import { EditorUrlPublica } from "@/components/club/EditorUrlPublica";
 
 /**
  * 60 SEGUNDOS para las acciones de esta página (en esta versión de Next, el tiempo de las
@@ -399,6 +400,39 @@ export default async function TorneoInternoPage({
     url: enlace(`/club/jugar/torneos/${torneo.id}`),
   });
 
+  // TORNEO PRESENCIAL (los de ChessPairings): por qué esta pantalla no tiene los botones
+  // de siempre, el enlace a su página y, para la junta, cambiarlo (el enlace sí es
+  // nuestro, como las inscripciones; lo normal es abrir el torneo aquí y montarlo allí
+  // más tarde). Va dentro de la información del torneo (2026-12-07).
+  const infoPresencial =
+    torneo.organizadoEn === "chesspairings" ? (
+      <div className={torneo.notas ? "mt-3 border-t border-borde pt-3" : "mt-2 lg:mt-0"}>
+        <p className="text-sm font-semibold text-tinta">Torneo presencial</p>
+        <p className="mt-1 text-sm text-tinta-suave">
+          Los emparejamientos, los resultados y la clasificación se llevan en ChessPairings,
+          que empareja con el motor oficial de la FIDE, y se ven aquí con los motes del club.
+        </p>
+        {torneo.urlPublica ? (
+          <p className="mt-2 text-sm">
+            <a
+              href={torneo.urlPublica}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-acento-texto underline"
+            >
+              Su página oficial ↗
+            </a>
+          </p>
+        ) : (
+          <p className="mt-2 text-xs text-tinta-suave">
+            Todavía no tiene enlace público: lo crea quien organice, con su cuenta de
+            ChessPairings, y aquí se pega su dirección.
+          </p>
+        )}
+        {esJunta && <EditorUrlPublica tournamentId={torneo.id} urlActual={torneo.urlPublica} />}
+      </div>
+    ) : null;
+
   return (
     <main className="min-h-dvh bg-fondo pb-10">
       <Cabecera
@@ -456,8 +490,11 @@ export default async function TorneoInternoPage({
         )}
         {/* LA INFORMACIÓN, PLEGADA EN EL MÓVIL (2026-12-06, petición del propietario): en
             el Social eran diez líneas que empujaban la ronda y la clasificación fuera de
-            la pantalla. Se abre con un toque; desde `lg` hay sitio y va abierta. */}
-        {torneo.notas && (
+            la pantalla. Se abre con un toque; desde `lg` hay sitio y va abierta.
+            DENTRO VA TAMBIÉN EL AVISO "TORNEO PRESENCIAL" de los de ChessPairings
+            (2026-12-07, petición del propietario): antes iba suelto delante de las rondas
+            y en el móvil se comía la pantalla. */}
+        {(torneo.notas || infoPresencial) && (
           <>
             <details className="group rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm lg:hidden">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-tinta">
@@ -469,10 +506,12 @@ export default async function TorneoInternoPage({
                   ▾
                 </span>
               </summary>
-              <p className="mt-2 whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>
+              {torneo.notas && <p className="mt-2 whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>}
+              {infoPresencial}
             </details>
             <Tarjeta compacta className="hidden lg:block">
-              <p className="whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>
+              {torneo.notas && <p className="whitespace-pre-line text-sm text-tinta">{torneo.notas}</p>}
+              {infoPresencial}
             </Tarjeta>
           </>
         )}
@@ -521,7 +560,6 @@ export default async function TorneoInternoPage({
           // aparte y no un `esJunta` a false: apuntarse con su ficha y su mote, y que
           // le lleguen los avisos, es justo lo que ChessPairings no tiene.
           organizadoEn={torneo.organizadoEn}
-          urlPublica={torneo.urlPublica}
           // Borrar: la junta o quien lo creó (y un admin), también con resultados
           // (2026-12-06). El servidor lo vuelve a comprobar, con la partida en juego
           // incluida; esto solo decide si el botón se ofrece.
