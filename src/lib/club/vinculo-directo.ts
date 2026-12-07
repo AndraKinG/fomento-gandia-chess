@@ -52,3 +52,24 @@ export function motivoParaNoVincular(d: {
   }
   return null;
 }
+
+/**
+ * Por qué no se puede APROBAR una solicitud de `/club/vinculaciones`, o null si se puede
+ * (auditoría del 2026-12-07).
+ *
+ * La RLS (`link_requests: crear la propia`, 0001) deja a cualquier cuenta crear su propia
+ * solicitud llamando a la base directamente, sin pasar por las comprobaciones de
+ * `/club/vincular`. Aprobar tiene que repetirlas, o un socio YA vinculado podía pedir la
+ * ficha de otro y quedarse con ella si la junta aprobaba fiándose del correo; o un
+ * invitado de un torneo acababa con cuenta.
+ *
+ * Las mismas reglas que el vínculo directo, salvo "otra cuenta la ha pedido": aquí la
+ * solicitud que se aprueba ES una de esas, y las demás se rechazan al aprobarla.
+ */
+export function motivoParaNoAprobarSolicitud(d: {
+  cuenta: CuentaParaVincular;
+  ficha: FichaParaVincular;
+  otraCuenta: boolean;
+}): string | null {
+  return motivoParaNoVincular({ ...d, otraSolicitud: false });
+}

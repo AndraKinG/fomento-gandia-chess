@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import { FormularioFichaManual } from "@/components/club/FormularioFichaManual";
 import { VincularCuenta } from "./VincularCuenta";
+import { motivoParaNoAprobarSolicitud } from "@/lib/club/vinculo-directo";
 
 /**
  * Las solicitudes de vinculación pendientes: quién dice ser quién.
@@ -31,7 +32,7 @@ export default async function VinculacionesPage() {
   const supabase = await createServerSupabase();
   const { data: pendientes } = await supabase
     .from("link_requests")
-    .select("id, created_at, profiles(email), players(nombre)")
+    .select("id, user_id, player_id, created_at, profiles(email), players(nombre)")
     .eq("status", "pendiente")
     .order("created_at");
 
@@ -55,6 +56,18 @@ export default async function VinculacionesPage() {
     .filter((f) => f.activo !== false && f.de_prueba !== true && f.invitado !== true && !ocupadas.has(f.id))
     .map((f) => ({ id: f.id as string, nombre: f.nombre as string }));
 
+  // Por qué NO se puede aprobar una solicitud (auditoría del 2026-12-07): la cuenta ya
+  // tiene ficha, la ficha es de un invitado, de pruebas, de baja o de otra cuenta. Se
+  // dice en la tarjeta en vez de enseñar un "Aprobar" que no haría nada.
+  const perfilPorId = new Map((perfiles ?? []).map((p) => [p.id as string, p]));
+  const fichaPorId = new Map((fichas ?? []).map((f) => [f.id as string, f]));
+  const motivoDe = (r: { user_id: string; player_id: string }) =>
+    motivoParaNoAprobarSolicitud({
+      cuenta: perfilPorId.get(r.user_id) ?? null,
+      ficha: fichaPorId.get(r.player_id) ?? null,
+      otraCuenta: (perfiles ?? []).some((p) => p.player_id === r.player_id && p.id !== r.user_id),
+    });
+
   return (
     <main className="min-h-dvh bg-fondo pb-10">
       <Cabecera titulo="Vinculaciones pendientes" volverA="/club" medida="panel" />
@@ -62,24 +75,32 @@ export default async function VinculacionesPage() {
         {(pendientes ?? []).map((r) => {
           const email = (r.profiles as unknown as { email: string }).email;
           const nombre = (r.players as unknown as { nombre: string }).nombre;
+          const motivo = motivoDe(r as { user_id: string; player_id: string });
           return (
             <Tarjeta key={r.id}>
               <p className="text-sm text-tinta">
                 <b className="font-semibold">{email}</b> dice ser{" "}
                 <b className="font-semibold">{nombre}</b>
               </p>
+              {motivo && (
+                <p className="mt-2 text-sm text-tinta-suave">
+                  No se puede aprobar: {motivo}
+                </p>
+              )}
               <div className="mt-3 flex gap-2">
                 {/* Un formulario por botón, así que cada `BotonAccion` ve solo su
                     propio envío: al aprobar no se deshabilita el de rechazar. */}
-                <form action={aprobarVinculo.bind(null, r.id)}>
-                  <BotonAccion
-                    variante="solido"
-                    trabajando="Aprobando…"
-                    className="px-3 py-1.5 text-sm font-medium"
-                  >
-                    Aprobar
-                  </BotonAccion>
-                </form>
+                {!motivo && (
+                  <form action={aprobarVinculo.bind(null, r.id)}>
+                    <BotonAccion
+                      variante="solido"
+                      trabajando="Aprobando…"
+                      className="px-3 py-1.5 text-sm font-medium"
+                    >
+                      Aprobar
+                    </BotonAccion>
+                  </form>
+                )}
                 <form action={rechazarVinculo.bind(null, r.id)}>
                   <BotonAccion
                     variante="secundario"

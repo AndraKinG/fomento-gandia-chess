@@ -18,18 +18,35 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { esJunta } from "@/lib/auth/es-admin";
 import { sesionVerificada } from "@/lib/auth/sesion";
 import { avisar } from "@/lib/avisos/enviar";
-import { motivoParaNoVincular } from "@/lib/club/vinculo-directo";
+import { motivoParaNoAprobarSolicitud, motivoParaNoVincular } from "@/lib/club/vinculo-directo";
 
 export async function aprobarVinculo(requestId: string) {
   if (!(await esJunta())) return;
   const admin = createAdminClient();
   const { data: req } = await admin
     .from("link_requests").select("user_id, player_id")
-    .eq("id", requestId).eq("status", "pendiente").single();
+    .eq("id", requestId).eq("status", "pendiente").maybeSingle();
   if (!req) return;
+
+  // LAS MISMAS REGLAS QUE AL PEDIRLA (auditoría del 2026-12-07): la solicitud se puede
+  // crear llamando a la base sin pasar por `/club/vincular`, así que aquí se repiten. La
+  // pantalla ya esconde "Aprobar" en esos casos y dice por qué; esto es la puerta.
+  const [{ data: cuenta }, { data: ficha }, { data: deOtra }] = await Promise.all([
+    admin.from("profiles").select("id, player_id").eq("id", req.user_id).maybeSingle(),
+    admin.from("players").select("id, activo, de_prueba, invitado").eq("id", req.player_id).maybeSingle(),
+    admin.from("profiles").select("id").eq("player_id", req.player_id).neq("id", req.user_id).limit(1),
+  ]);
+  if (motivoParaNoAprobarSolicitud({ cuenta, ficha, otraCuenta: (deOtra ?? []).length > 0 })) {
+    revalidatePath("/club/vinculaciones");
+    return;
+  }
+
+  // `player_id is null`: nunca se cambia la ficha de una cuenta que ya tiene una (ni por
+  // un doble toque, ni si dos de la junta aprueban a la vez).
   const { error: updateErr, data: updated } = await admin
     .from("profiles")
     .update({ player_id: req.player_id }).eq("id", req.user_id)
+    .is("player_id", null)
     .select("id");
   if (updateErr || !updated || updated.length === 0) {
     // No se pudo actualizar el perfil: dejar la solicitud en pendiente.
@@ -38,6 +55,25 @@ export async function aprobarVinculo(requestId: string) {
   }
   await admin.from("link_requests")
     .update({ status: "aprobada" }).eq("id", requestId);
+  // Si otra cuenta había pedido ESA ficha, ya no puede ser suya: se le rechaza (con aviso,
+  // para que no se quede esperando sin saberlo).
+  const { data: otras } = await admin
+    .from("link_requests")
+    .update({ status: "rechazada" })
+    .eq("player_id", req.player_id)
+    .eq("status", "pendiente")
+    .neq("user_id", req.user_id)
+    .select("user_id");
+  const rechazados = (otras ?? []).map((o) => o.user_id as string);
+  if (rechazados.length > 0) {
+    await avisar(rechazados, {
+      tipo: "vinculacion",
+      titulo: "Esa ficha no era la tuya",
+      cuerpo:
+        "La junta ha dado esa ficha a otra cuenta. Entra y búscate otra vez en la lista; si no sales, pulsa «No estoy en la lista».",
+      url: "/club/vincular",
+    });
+  }
   revalidatePath("/club/vinculaciones");
 }
 
