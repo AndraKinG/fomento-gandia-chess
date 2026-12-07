@@ -579,15 +579,25 @@ export function GestionTorneo({
                   : propuestaALaDerecha
                     ? null
                     : p.textoPropuesta;
+              // EN EL MÓVIL, DOS LÍNEAS SOLO SI HACE FALTA: con los botones de la junta
+              // o un enlace de la partida propia al lado, los nombres se quedaban en tres
+              // letras. Con solo el resultado cabe en la misma línea, como en un cuadro de
+              // emparejamientos de papel (antes el "0-1" bajaba solo, debajo de los nombres).
+              const conEnlacePropio =
+                p.esMia &&
+                (p.resultado !== null || (p.propuesto === null && estado !== "terminado"));
+              const enDosLineas = botonesJunta || conEnlacePropio;
               return (
               <Fragment key={p.id}>
               {p.encuentro && (
                 <li className="bg-tarjeta-suave px-3 py-1 text-xs font-semibold text-tinta">{p.encuentro}</li>
               )}
               <li
-                // Dos líneas en móvil y una desde `sm`: con los tres botones de
-                // resultado al lado, dos nombres largos se quedaban en tres letras.
-                className="flex flex-col gap-1 px-3 py-2 sm:flex-row sm:items-center sm:gap-3"
+                className={`flex px-3 py-2 ${
+                  enDosLineas
+                    ? "flex-col gap-1 sm:flex-row sm:items-center sm:gap-3"
+                    : "flex-row items-center gap-3"
+                }`}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="w-4 shrink-0 text-xs tabular-nums text-tinta-suave">
@@ -614,7 +624,7 @@ export function GestionTorneo({
                   )}
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+                <span className={`flex shrink-0 items-center gap-2 ${enDosLineas ? "pl-6 sm:pl-0" : ""}`}>
                   {/* El enlace a las jugadas va en la fila de SU cruce, no suelto
                       debajo de la ronda: así se sabe de qué partida habla. */}
                   {/* JUGARLA EN LA APP, mientras no tenga resultado y solo si es
