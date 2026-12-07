@@ -41,6 +41,7 @@ import { refrescar } from "./refrescar";
 import { decidirRonda, decidirRondaParejas } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
+import { motivoParaNoBorrarRonda } from "@/lib/club/borrar-ronda";
 
 type Resultado = {
   error?: string;
@@ -1567,20 +1568,28 @@ export async function responderPropuesta(
   return {};
 }
 
-/** Borra la última ronda, para deshacer un emparejamiento que no valía. */
-export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado> {
+/**
+ * Borra la última ronda, para deshacer un emparejamiento que no valía.
+ *
+ * `numero` es la ronda que la pantalla enseñó al confirmar: solo se borra si sigue siendo
+ * la última (`motivoParaNoBorrarRonda`). Sin eso, dos confirmaciones a la vez borraban
+ * dos rondas (auditoría del 2026-12-07).
+ */
+export async function borrarUltimaRonda(tournamentId: string, numero: number): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
 
   const supabase = await createServerSupabase();
-  const { data: ultima } = await supabase
+  const { data: ultima, error: errorUltima } = await supabase
     .from("club_rounds")
-    .select("id")
+    .select("id, numero")
     .eq("tournament_id", tournamentId)
     .order("numero", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (!ultima) return { error: "No hay ninguna ronda que borrar." };
+  if (errorUltima) return { error: errorUltima.message };
+  const motivo = motivoParaNoBorrarRonda((ultima?.numero as number | undefined) ?? null, numero);
+  if (motivo || !ultima) return { error: motivo ?? "No hay ninguna ronda que borrar." };
 
   // NO CON PARTIDAS JUGÁNDOSE EN LA APP (fallo del 2026-12-06): `live_games` apunta al
   // emparejamiento con `on delete set null` (0022), así que la partida seguiría, pero al
@@ -1612,7 +1621,11 @@ export async function borrarUltimaRonda(tournamentId: string): Promise<Resultado
   }
 
   // Los emparejamientos caen en cascada con la ronda.
-  const { error } = await supabase.from("club_rounds").delete().eq("id", ultima.id);
+  const { error } = await supabase
+    .from("club_rounds")
+    .delete()
+    .eq("id", ultima.id)
+    .eq("numero", numero);
   if (error) return { error: error.message };
 
   // Si no queda ninguna ronda, el torneo vuelve a admitir inscripciones.

@@ -911,7 +911,7 @@ export function GestionTorneo({
                     disabled={pendiente}
                     onClick={() => {
                       setConfirmandoRonda(false);
-                      ejecutar(() => borrarUltimaRonda(tournamentId));
+                      ejecutar(() => borrarUltimaRonda(tournamentId, numeroUltima));
                     }}
                   >
                     {pendiente ? "Borrando…" : "Sí, borrarla"}
