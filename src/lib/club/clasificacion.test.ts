@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clasificar,
+  inscritosTrasRonda,
   DESEMPATES,
   rondaCompleta,
   type FilaClasificacion,
@@ -526,5 +527,42 @@ describe("rondas no jugadas (Art. 16): incomparecencias y descansos pedidos", ()
     });
     expect(t.find((x) => x.ficha === "d")!.retirado).toBe(true);
     expect(t.find((x) => x.ficha === "a")!.retirado).toBe(false);
+  });
+});
+
+/**
+ * LA CLASIFICACIÓN TRAS UNA RONDA PASADA (auditoría del 2026-12-07): se calculaba con los
+ * inscritos de AHORA. Quien se retiró en la ronda 3 salía como retirado en la tabla de la
+ * ronda 1, y quien entró en la ronda 3 salía con 0 puntos en ella, cuando aún no jugaba.
+ */
+describe("inscritosTrasRonda", () => {
+  const ins = [
+    { ficha: "a", eloInicial: 1500 },
+    { ficha: "d", eloInicial: 1500, retiradoDesde: 3 },
+    { ficha: "e", eloInicial: 1500, entraEnRonda: 3 },
+    { ficha: "f", eloInicial: 1500, retiradoDesde: 2 },
+  ];
+
+  it("tras la ronda 1: sin el que entró después y sin la chapa de quien se retiró después", () => {
+    const r = inscritosTrasRonda(ins, 1);
+    expect(r.map((i) => i.ficha)).toEqual(["a", "d", "f"]);
+    expect(r.find((i) => i.ficha === "d")?.retiradoDesde ?? null).toBeNull();
+    expect(r.find((i) => i.ficha === "f")?.retiradoDesde ?? null).toBeNull();
+  });
+
+  it("tras la ronda 2: el retirado desde la 2 ya sale retirado", () => {
+    const r = inscritosTrasRonda(ins, 2);
+    expect(r.find((i) => i.ficha === "f")?.retiradoDesde).toBe(2);
+    expect(r.find((i) => i.ficha === "d")?.retiradoDesde ?? null).toBeNull();
+  });
+
+  it("tras la ronda 3: todos como ahora", () => {
+    expect(inscritosTrasRonda(ins, 3)).toEqual(ins);
+  });
+
+  it("clasificar con ellos no pinta al tardío ni la chapa de retirado", () => {
+    const tabla = clasificar([], inscritosTrasRonda(ins, 1), { sistema: "suizo", rondasTotales: 5 });
+    expect(tabla.map((f) => f.ficha).sort()).toEqual(["a", "d", "f"]);
+    expect(tabla.every((f) => !f.retirado)).toBe(true);
   });
 });

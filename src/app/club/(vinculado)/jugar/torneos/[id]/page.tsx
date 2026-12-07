@@ -6,7 +6,7 @@ import { sesionActual } from "@/lib/auth/sesion";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Banner } from "@/components/ui/Banner";
-import { clasificar, DESEMPATES } from "@/lib/club/clasificacion";
+import { clasificar, DESEMPATES, inscritosTrasRonda } from "@/lib/club/clasificacion";
 import { reglaDelTorneo, situaciones, valoresDeDescansos, type Situacion } from "@/lib/club/situacion";
 import { leerTorneo, type TorneoInterno } from "../datos";
 import { GestionTorneo, type CambioManualVista, type RondaVista, type SocioVista } from "./GestionTorneo";
@@ -335,7 +335,7 @@ export default async function TorneoInternoPage({
   const tablaVista =
     rondaDeLaTabla === null
       ? tabla
-      : clasificar(rondasDeLaTabla, torneo.inscritos, {
+      : clasificar(rondasDeLaTabla, inscritosTrasRonda(torneo.inscritos, rondaDeLaTabla), {
           sistema: torneo.sistema,
           rondasTotales: torneo.rondasTotales,
           pedidos: torneo.descansosPedidos,

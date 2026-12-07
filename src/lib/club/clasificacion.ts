@@ -389,6 +389,19 @@ function encuentroDirecto(
 }
 
 /** ¿Están todas las partidas de la ronda con resultado? */
+/**
+ * LOS INSCRITOS COMO ESTABAN AL ACABAR LA RONDA `n`, para la clasificación tras una ronda
+ * pasada (auditoría del 2026-12-07). Fuera quien entró más tarde (`entraEnRonda > n`: en
+ * esa tabla salía con 0 puntos sin haber jugado aún) y sin retirada quien se retiró
+ * después (`retiradoDesde > n`: salía con la chapa de retirado antes de tiempo). Los
+ * puntos y desempates no cambian: `situaciones` solo mira las rondas que se le pasan.
+ */
+export function inscritosTrasRonda<T extends Participacion>(inscritos: T[], n: number): T[] {
+  return inscritos
+    .filter((i) => (i.entraEnRonda ?? 1) <= n)
+    .map((i) => (i.retiradoDesde != null && i.retiradoDesde > n ? { ...i, retiradoDesde: null } : i));
+}
+
 export function rondaCompleta(ronda: RondaJugada): boolean {
   return ronda.emparejamientos.every((e) => e.resultado !== null);
 }
