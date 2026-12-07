@@ -35,7 +35,7 @@ export default async function InternoPage({
     .order("created_at", { ascending: false });
 
   // POR AÑOS (2026-12-06): se ve el año elegido; en el actual, también los torneos de
-  // antes que siguen vivos. Reglas en `src/lib/torneos/por-anio.ts`.
+  // otros años que siguen vivos (los de antes y los del año que viene). Reglas en `src/lib/torneos/por-anio.ts`.
   const anioActual = Number(hoyISO().slice(0, 4));
   const anios = aniosConTorneos(todos ?? [], anioActual);
   const anio = elegirAnio(anioPedido, anios, anioActual);

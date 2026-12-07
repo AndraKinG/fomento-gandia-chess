@@ -30,4 +30,17 @@ describe("torneos del club por años", () => {
     expect(torneosDelAnio(todos, 2026, 2026)).toEqual([viejoEnJuego, nuevo]);
     expect(torneosDelAnio(todos, 2025, 2026)).toEqual([viejoTerminado, viejoEnJuego]);
   });
+
+  // Auditoría del 2026-12-07: en diciembre se crea el torneo de enero y se abre la
+  // inscripción. Con fecha del año que viene no salía en la vista por defecto (el año
+  // actual): el torneo al que hay que apuntarse estaba escondido tras el desplegable.
+  it("en el año actual salen también los vivos del año que viene; terminados no", () => {
+    const deEnero = t("2027-01-10", "x", "inscripcion");
+    const futuroTerminado = t("2027-01-03", "x", "terminado");
+    const esteAnio = t("2026-11-01", "x", "terminado");
+    const todos = [esteAnio, deEnero, futuroTerminado];
+    expect(torneosDelAnio(todos, 2026, 2026)).toEqual([esteAnio, deEnero]);
+    // En su propio año también sale, con los suyos.
+    expect(torneosDelAnio(todos, 2027, 2026)).toEqual([deEnero, futuroTerminado]);
+  });
 });
