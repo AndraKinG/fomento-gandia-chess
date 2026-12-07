@@ -350,6 +350,7 @@ export default async function TorneoInternoPage({
     rondaDeLaTabla === null || !porParejas
       ? tablaParejas
       : clasificarParejas(rondasDeLaTabla, parejasCompletas, torneo.sistema);
+  const ordenClasificacion = torneo.estado === "terminado" ? "order-first lg:order-none" : "";
   const tituloClasificacion = (
     <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-tinta-suave">
@@ -492,6 +493,10 @@ export default async function TorneoInternoPage({
         {/* EN UNO DE CHESSPAIRINGS, LA MISMA DISTRIBUCIÓN (2026-12-06, petición del
             propietario): su ronda va en la columna ancha, debajo de la información, y su
             clasificación en la de al lado, como en los de la app. */}
+        {/* CON EL TORNEO CERRADO, EN EL MÓVIL LA CLASIFICACIÓN VA PRIMERO (2026-12-07,
+            petición del propietario): quien abre un torneo terminado busca cómo quedó, y
+            antes tenía que pasar por la ronda y los botones de la junta (Reabrir, Borrar).
+            Solo cambia el orden en una columna; desde `lg` va a su lado, como siempre. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
         <GestionTorneo
@@ -552,12 +557,16 @@ export default async function TorneoInternoPage({
         {/* LA CLASIFICACIÓN DE CHESSPAIRINGS, pintada aquí con nuestros motes, en el hueco
             donde en un torneo de la app está la clasificación propia: es la misma pregunta,
             respondida por quien la calcula. */}
-        {datosChessPairings && <ClasificacionChessPairings datos={datosChessPairings} />}
+        {datosChessPairings && (
+          <div className={ordenClasificacion}>
+            <ClasificacionChessPairings datos={datosChessPairings} />
+          </div>
+        )}
 
         {/* CLASIFICACIÓN POR PAREJAS (0062): puntos de encuentro, puntos de partidas y el
             desempate de su sistema. */}
         {porParejas && hayPartidas && (
-          <section className="space-y-2">
+          <section className={`space-y-2 ${ordenClasificacion}`}>
             {tituloClasificacion}
             <Tarjeta compacta>
               <table className="w-full table-fixed text-sm">
@@ -613,7 +622,7 @@ export default async function TorneoInternoPage({
         )}
 
         {!porParejas && hayPartidas && (
-          <section className="space-y-2">
+          <section className={`space-y-2 ${ordenClasificacion}`}>
             {tituloClasificacion}
             <Tarjeta compacta>
               {/* Con 4 cifras en movil: columnas fijas y el nombre se corta con
