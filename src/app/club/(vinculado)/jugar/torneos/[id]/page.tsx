@@ -61,15 +61,18 @@ export default async function TorneoInternoPage({
   const supabase = await createServerSupabase();
   const sesion = await sesionActual();
 
-  const torneo = await leerTorneo(supabase, id);
+  // A LA VEZ (auditoría del 2026-12-07): los jugadores no dependen del torneo, así que
+  // no esperan a que se lea. `leerTorneo` sigue siendo la que manda: si falla, redirige.
+  const [torneo, { data: jugadores }] = await Promise.all([
+    leerTorneo(supabase, id),
+    // Todos los jugadores activos, para la lista de inscripción.
+    supabase
+      .from("players")
+      .select("id, nombre, apodo, de_prueba, invitado")
+      .eq("activo", true)
+      .order("nombre"),
+  ]);
   if (!torneo) redirect("/club/jugar/torneos");
-
-  // Todos los jugadores activos, para la lista de inscripción.
-  const { data: jugadores } = await supabase
-    .from("players")
-    .select("id, nombre, apodo, de_prueba, invitado")
-    .eq("activo", true)
-    .order("nombre");
   // Las fichas de prueba (0040 y las del ensayo del Interclubs) solo se ofrecen a quien
   // ve las pruebas (admins y fichas de prueba), igual que en la lista de retos. Si ya
   // estaba inscrita, se queda: la lista dice quién está dentro.
@@ -157,13 +160,13 @@ export default async function TorneoInternoPage({
         : []
     )
   );
-  const { data: peticiones } = misPares.length
-    ? await supabase
+  const peticionesPedidas = misPares.length
+    ? supabase
         .from("challenges")
         .select("club_pairing_id, reta_id")
         .in("club_pairing_id", misPares)
         .eq("estado", "pendiente")
-    : { data: [] as { club_pairing_id: string; reta_id: string }[] };
+    : Promise.resolve({ data: [] as { club_pairing_id: string; reta_id: string }[] });
   // LAS PARTIDAS EN VIVO de mis cruces ya jugados, para enlazarlas desde la fila.
   const misJugados = torneo.rondas.flatMap((r) =>
     r.emparejamientos.flatMap((e, i) =>
@@ -172,15 +175,17 @@ export default async function TorneoInternoPage({
         : []
     )
   );
-  const { data: vivas } = misJugados.length
-    ? await supabase
+  const vivasPedidas = misJugados.length
+    ? supabase
         .from("live_games")
         .select("id, club_pairing_id")
         .in("club_pairing_id", misJugados)
         // Solo las TERMINADAS: si la junta puso el resultado a mano con la mesa a medias,
         // allí no hay nada que guardar y vale más "Subir jugadas".
         .not("resultado", "is", null)
-    : { data: [] as { id: string; club_pairing_id: string }[] };
+    : Promise.resolve({ data: [] as { id: string; club_pairing_id: string }[] });
+  // Las dos lecturas a la vez (auditoría del 2026-12-07): no dependen una de otra.
+  const [{ data: peticiones }, { data: vivas }] = await Promise.all([peticionesPedidas, vivasPedidas]);
   const vivaPorPar = new Map((vivas ?? []).map((v) => [v.club_pairing_id as string, v.id as string]));
   const peticionPorPar = new Map(
     (peticiones ?? []).map((c) => [
