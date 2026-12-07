@@ -282,7 +282,13 @@ export function GestionTorneo({
   const editandoInscritos = abriendoInscritos && puedeCambiarInscritos;
 
   return (
-    <div className="space-y-4">
+    // EN EL MÓVIL, LAS HERRAMIENTAS DE LA JUNTA DEBAJO DE LA CLASIFICACIÓN (2026-12-07,
+    // petición del propietario). Por debajo de `lg` este contenedor se "disuelve"
+    // (`contents`): sus bloques pasan a ser filas de la rejilla de la página, y los de la
+    // junta (generar/borrar ronda, cerrar, reabrir, borrar el torneo) llevan
+    // `max-lg:order-1`, así que caen detrás de la clasificación. Queda: ronda →
+    // clasificación → herramientas. Desde `lg`, todo como siempre.
+    <div className="max-lg:contents lg:space-y-4">
       <Mirando sala={`torneo-${tournamentId}`} />
 
       {/* TORNEO ORGANIZADO FUERA: se dice lo primero y con el enlace delante, porque
@@ -817,7 +823,7 @@ export function GestionTorneo({
 
       {/* ---- Acciones del organizador ---- */}
       {puedeOrganizar && estado !== "terminado" && (
-        <div className="space-y-2 pt-2">
+        <div className="space-y-2 pt-2 max-lg:order-1">
           {quedanRondas ? (
             <Boton
               variante="degradado"
@@ -961,7 +967,7 @@ export function GestionTorneo({
           poder borrar la ronda es un camino de un solo clic, y desde dentro parece que
           la app no te deja. */}
       {puedeOrganizar && estado === "terminado" && (
-        <div className="space-y-2 pt-2">
+        <div className="space-y-2 pt-2 max-lg:order-1">
           <p className="px-1 text-sm text-tinta-suave">
             El torneo está cerrado: por eso no se pueden generar ni borrar rondas.
             Reábrelo para volver a tocarlas.
@@ -985,7 +991,7 @@ export function GestionTorneo({
           la crónica para la junta (que sí sabe leer el podio de ChessPairings).
           Cerrar no toca rondas ni resultados, que siguen siendo de allí. */}
       {organizadoEn === "chesspairings" && esJunta && (
-        <div className="border-t border-borde pt-3">
+        <div className="border-t border-borde pt-3 max-lg:order-1">
           {estado === "terminado" ? (
             <>
               <p className="text-sm text-tinta-suave">
@@ -1024,7 +1030,7 @@ export function GestionTorneo({
           (2026-12-06). Solo se niega con una partida jugándose en la app; eso lo dice el
           servidor. */}
       {puedeBorrar && (
-        <div className="border-t border-borde pt-3">
+        <div className="border-t border-borde pt-3 max-lg:order-1">
           {confirmandoBorrar ? (
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 flex-1 text-sm text-tinta">

@@ -493,12 +493,16 @@ export default async function TorneoInternoPage({
         {/* EN UNO DE CHESSPAIRINGS, LA MISMA DISTRIBUCIÓN (2026-12-06, petición del
             propietario): su ronda va en la columna ancha, debajo de la información, y su
             clasificación en la de al lado, como en los de la app. */}
-        {/* CON EL TORNEO CERRADO, EN EL MÓVIL LA CLASIFICACIÓN VA PRIMERO (2026-12-07,
-            petición del propietario): quien abre un torneo terminado busca cómo quedó, y
-            antes tenía que pasar por la ronda y los botones de la junta (Reabrir, Borrar).
-            Solo cambia el orden en una columna; desde `lg` va a su lado, como siempre. */}
+        {/* EL ORDEN EN EL MÓVIL (2026-12-07, petición del propietario): en curso, ronda →
+            clasificación → herramientas de la junta; cerrado, la clasificación lo primero,
+            porque quien abre un torneo terminado busca cómo quedó. Antes los botones de
+            la junta (generar/borrar ronda, cerrar, reabrir, borrar) quedaban entre la
+            ronda y la clasificación. Desde `lg` la clasificación va a su lado, como siempre. */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        {/* `max-lg:contents`: en el móvil esta columna se disuelve en la rejilla para que
+            las herramientas de la junta (`max-lg:order-1` en `GestionTorneo`) caigan
+            detrás de la clasificación. */}
+        <div className="max-lg:contents lg:col-span-2">
         <GestionTorneo
           tournamentId={torneo.id}
           rondaInicial={torneo.organizadoEn === "app" ? (ronda ?? null) : null}
@@ -536,7 +540,7 @@ export default async function TorneoInternoPage({
           rondaFuera={datosChessPairings ? <RondaChessPairings datos={datosChessPairings} /> : null}
         />
         {esJunta && torneo.organizadoEn === "app" && torneo.sistema === "suizo" && !porParejas && torneo.estado !== "terminado" && (
-          <div className="mt-4">
+          <div className="max-lg:order-1 lg:mt-4">
             <AusenciasJunta
               tournamentId={torneo.id}
               empezado={torneo.estado === "en_curso"}
