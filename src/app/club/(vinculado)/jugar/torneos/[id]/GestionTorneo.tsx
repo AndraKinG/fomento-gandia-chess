@@ -324,35 +324,13 @@ export function GestionTorneo({
 
            Las inscripciones de la app siguen enteras para los torneos organizados AQUÍ;
            esto solo las esconde donde no mandan. */}
-      {/* CON EL TORNEO EMPEZADO, LA LISTA PLEGADA (2026-12-07, petición del propietario):
-          con 20 inscritos eran varias líneas de nombres entre la clasificación y las
-          rondas, y la clasificación ya los lista a todos. Se abre con un toque. Antes de
-          empezar sigue abierta, que es cuando importa quién se ha apuntado. */}
-      {organizadoEn === "app" && estado !== "inscripcion" && (
-        <details className="group rounded-2xl border border-borde bg-tarjeta p-4 shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-tinta">
-            {parejas ? `Parejas (${parejas.length})` : `Inscritos (${inscritos.length})`}
-            <span aria-hidden className="shrink-0 text-tinta-suave transition-transform group-open:rotate-180">
-              ▾
-            </span>
-          </summary>
-          {parejas ? (
-            <ul className="mt-2 space-y-1">
-              {parejas.map((p) => (
-                <li key={p.id} className="text-sm text-tinta">
-                  <span className="font-semibold">{p.nombre}</span>
-                  <span className="text-tinta-suave">
-                    {" "}
-                    · 1: {p.tablero1} · 2: {p.tablero2}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-sm text-tinta">{inscritos.map((s) => s.nombre).join(" · ")}</p>
-          )}
-        </details>
-      )}
+      {/* LA LISTA DE INSCRITOS, SOLO ANTES DE EMPEZAR (2026-12-07, decisión del
+          propietario). Con el torneo empezado sobra: antes del primer resultado la ronda 1
+          enseña a todos (emparejados y quien descansa), y desde el primero la
+          clasificación los lista a todos, retirados y tardíos incluidos. Con 20 inscritos
+          eran varias líneas de nombres repetidos entre la clasificación y las rondas. La
+          junta sigue teniendo la suya para descansos, retiradas e incorporaciones
+          (`AusenciasJunta`). */}
       {organizadoEn === "app" && estado === "inscripcion" && (
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
