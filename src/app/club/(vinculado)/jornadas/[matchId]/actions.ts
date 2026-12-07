@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { esAdmin } from "@/lib/auth/es-admin";
 import { esCapitanDeMatch } from "@/lib/auth/es-capitan";
 import { calcularMarcador, type Marcador } from "@/lib/marcador";
 import { sesionVerificada } from "@/lib/auth/sesion";
@@ -58,7 +57,13 @@ export async function guardarResultado(
   if (!RESULTADOS_VALIDOS.includes(resultado)) {
     return { error: "Resultado inválido" };
   }
-  if (!(await esCapitanDeMatch(matchId)) && !(await esAdmin())) {
+  // SESIÓN VERIFICADA ANTES QUE NADA (auditoría del 2026-12-07): `esCapitanDeMatch`
+  // pregunta a la base con el token, que comprueba firma y caducidad pero NO si la sesión
+  // se cerró; y con el `&&`, `esAdmin()` (que sí verifica) no llegaba a ejecutarse. Un
+  // token de un capitán que cerró sesión servía hasta 1 h para anotar resultados.
+  const sesion = await sesionVerificada();
+  if (!sesion) return { error: "No autorizado" };
+  if (!sesion.esAdmin && !(await esCapitanDeMatch(matchId))) {
     return { error: "No autorizado" };
   }
 

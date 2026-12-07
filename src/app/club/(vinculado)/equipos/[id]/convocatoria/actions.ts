@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { esAdmin } from "@/lib/auth/es-admin";
 import { esCapitanDeMatch } from "@/lib/auth/es-capitan";
+import { sesionVerificada } from "@/lib/auth/sesion";
 import {
   cargarContextoValidacion,
   mensajeErrorContexto,
@@ -50,7 +50,13 @@ type ClienteSupabase = Awaited<ReturnType<typeof createServerSupabase>>;
 
 /** Capitán del equipo de la jornada o admin: gate común a las 3 actions. */
 async function puedeGestionar(matchId: string): Promise<boolean> {
-  return (await esCapitanDeMatch(matchId)) || (await esAdmin());
+  // SESIÓN VERIFICADA ANTES QUE NADA (auditoría del 2026-12-07): `esCapitanDeMatch`
+  // pregunta a la base con el token, que comprueba firma y caducidad pero NO si la sesión
+  // se cerró; con el `||`, `esAdmin()` (que sí verifica) no llegaba a ejecutarse para un
+  // capitán. Un token de una sesión cerrada servía hasta 1 h para publicar convocatorias.
+  const sesion = await sesionVerificada();
+  if (!sesion) return false;
+  return sesion.esAdmin || (await esCapitanDeMatch(matchId));
 }
 
 function revalidarJornada(teamId: string, matchId: string): void {
