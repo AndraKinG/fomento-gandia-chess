@@ -40,6 +40,7 @@ import { leerTorneo, type TorneoInterno } from "./datos";
 import { refrescar } from "./refrescar";
 import { decidirRonda, decidirRondaParejas } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
+import { MENSAJE_PARTIDA_ABIERTA, seAbrioUnaPartida, soltarTerminadas, volverAAtar } from "@/lib/vivo/partidas-de-mesas";
 import { modalidadDeCadencia } from "@/lib/club/modalidad";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
 import { motivoParaNoBorrarRonda } from "@/lib/club/borrar-ronda";
@@ -1633,7 +1634,7 @@ export async function borrarUltimaRonda(tournamentId: string, numero: number): P
   if (motivo || !ultima) return { error: motivo ?? "No hay ninguna ronda que borrar." };
 
   // NO CON PARTIDAS JUGÁNDOSE EN LA APP (fallo del 2026-12-06): `live_games` apunta al
-  // emparejamiento con `on delete set null` (0022), así que la partida seguiría, pero al
+  // emparejamiento con `on delete set null` (0022, `restrict` desde la 0064), así que la partida seguiría, pero al
   // acabar su resultado no iría a ningún sitio, y si la ronda nueva los volvía a
   // emparejar tendrían que jugar otra vez. Las abandonadas las cierra o anula el cron
   // pasada una hora. Un fallo al leer no es "no hay": se para.
@@ -1661,13 +1662,23 @@ export async function borrarUltimaRonda(tournamentId: string, numero: number): P
     }
   }
 
+  // Las partidas ya terminadas se sueltan de sus mesas (quedan como partidas sueltas); si
+  // alguien abre una entre la comprobación de arriba y el borrado, la base lo para (0064,
+  // `src/lib/vivo/partidas-de-mesas.ts`) y no se borra nada.
+  const admin = createAdminClient();
+  const soltar = await soltarTerminadas(admin, idsPares);
+  if ("error" in soltar) return { error: soltar.error };
+
   // Los emparejamientos caen en cascada con la ronda.
   const { error } = await supabase
     .from("club_rounds")
     .delete()
     .eq("id", ultima.id)
     .eq("numero", numero);
-  if (error) return { error: error.message };
+  if (error) {
+    await volverAAtar(admin, soltar.soltadas);
+    return { error: seAbrioUnaPartida(error) ? MENSAJE_PARTIDA_ABIERTA.ronda : error.message };
+  }
 
   // Si no queda ninguna ronda, el torneo vuelve a admitir inscripciones.
   //
@@ -1745,8 +1756,8 @@ export async function borrarUltimaRonda(tournamentId: string, numero: number): P
  * el torneo, sus rondas y sus resultados. El ELO del club se recalcula de las partidas
  * con resultado de todos los torneos (`leerRanking`), así que cambiaría; está apagado en
  * pantalla desde el 2026-08-13. Las partidas guardadas en el repositorio se quedan, y las
- * partidas en vivo ya terminadas también (`live_games` apunta al emparejamiento con
- * `on delete set null`, 0022: quedan como partidas sueltas).
+ * partidas en vivo ya terminadas también (se sueltan de su mesa antes de borrar y quedan
+ * como partidas sueltas; desde la 0064 la base no deja borrar una mesa con partida).
  *
  * Lo que NO se borra: un torneo con una partida EN JUEGO en la app. Se quedaría sin
  * torneo a media partida y su resultado ya no iría a ningún sitio.
@@ -1782,13 +1793,14 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
   if (errorRondas) return { error: errorRondas.message };
   const idsRondas = (rondas ?? []).map((r) => r.id);
 
+  let idsPares: string[] = [];
   if (idsRondas.length > 0) {
     const { data: todos, error: errorTodos } = await supabase
       .from("club_pairings")
       .select("id")
       .in("round_id", idsRondas);
     if (errorTodos) return { error: errorTodos.message };
-    const idsPares = (todos ?? []).map((p) => p.id);
+    idsPares = (todos ?? []).map((p) => p.id as string);
     if (idsPares.length > 0) {
       const { data: enVivo, error: errorVivo } = await supabase
         .from("live_games")
@@ -1808,8 +1820,16 @@ export async function borrarTorneoInterno(tournamentId: string): Promise<Resulta
   // Quien lo creó y ya no es de la junta no pasa la RLS de borrar (es de la junta): para
   // él, la clave de servicio, ya comprobado todo arriba.
   const borrador = sesion.esJunta ? supabase : createAdminClient();
+  // Las terminadas se sueltan (quedan como partidas sueltas); una que se abra entre la
+  // comprobación y el borrado lo para en la base (0064) y no se borra nada.
+  const admin = createAdminClient();
+  const soltar = await soltarTerminadas(admin, idsPares);
+  if ("error" in soltar) return { error: soltar.error };
   const { error } = await borrador.from("club_tournaments").delete().eq("id", tournamentId);
-  if (error) return { error: error.message };
+  if (error) {
+    await volverAAtar(admin, soltar.soltadas);
+    return { error: seAbrioUnaPartida(error) ? MENSAJE_PARTIDA_ABIERTA.torneo : error.message };
+  }
 
   await refrescar(tournamentId);
   return {};

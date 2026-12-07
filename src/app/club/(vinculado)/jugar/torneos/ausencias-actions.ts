@@ -26,6 +26,7 @@ import { tpnsConTardio } from "@/lib/club/siembra";
 import { avisosDeCambio, errorDeCambio } from "@/lib/club/cambio-manual";
 import { leerTorneo, type TorneoInterno } from "./datos";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
+import { MENSAJE_PARTIDA_ABIERTA, seAbrioUnaPartida } from "@/lib/vivo/partidas-de-mesas";
 import { modalidadDeCadencia } from "@/lib/club/modalidad";
 import { refrescar } from "./refrescar";
 
@@ -606,6 +607,12 @@ export async function cambiarEmparejamiento(
     .is("resultado", null)
     .is("resultado_propuesto", null)
     .select("id");
+  // Una mesa abierta en la app entre la comprobación de arriba y este borrado: la base lo
+  // para (0064) y no se borra ninguna.
+  if (seAbrioUnaPartida(errorBorrar)) {
+    await refrescar(tournamentId);
+    return { error: MENSAJE_PARTIDA_ABIERTA.mesas };
+  }
   const reponer = async () => {
     const quitadas = new Set((borradas ?? []).map((b) => b.id as string));
     const filas = (viejas ?? []).filter((v) => quitadas.has(v.id as string));
