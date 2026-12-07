@@ -302,30 +302,67 @@ export async function cambiarInscripcion(
   if ("error" in rondas) return { error: rondas.error };
   if (rondas.hay) return { error: YA_EMPEZADO };
 
+  // LLEGAR TARDE A LA RONDA 1 (auditoría del 2026-12-07). Entre la comprobación de
+  // arriba y la escritura, otra persona de la junta puede haber arrancado el torneo y
+  // releído ya la lista: el alta quedaba inscrita sin TPN ni mesa (y en la ronda 2 se
+  // recalculaba el orden inicial de todos), o la baja se iba con su mesa ya puesta. Se
+  // mira después, igual que en `apuntarme`, y se deshace lo que llegó tarde.
+  const columnas = "tournament_id, player_id, elo_inicial, tpn, elo_siembra, created_at";
   if (!inscribir) {
-    const { error } = await supabase
+    const { data: quitadas, error } = await supabase
+      .from("club_tournament_players")
+      .delete()
+      .eq("tournament_id", tournamentId)
+      .eq("player_id", playerId)
+      .select(columnas);
+    if (error) return { error: error.message };
+    await refrescar(tournamentId);
+    const fila = (quitadas ?? [])[0];
+    if (!fila) return {};
+    const desenlace = await desenlaceSiHaEmpezado(createAdminClient(), tournamentId, playerId);
+    if (desenlace === "dentro") {
+      const { error: errorVolver } = await supabase.from("club_tournament_players").insert(fila);
+      await refrescar(tournamentId);
+      if (errorVolver) return sinAclarar(tournamentId);
+      return { error: "El torneo acaba de empezar y ya estaba emparejado en la ronda 1: sigue inscrito. Si no va a jugar, usa «Retirar»." };
+    }
+    if (desenlace === "incierto") return sinAclarar(tournamentId);
+    if (desenlace === "parado") return { aviso: PARADO };
+    return {};
+  }
+
+  // El ELO de partida: el oficial más alto que tenga, o el de por defecto.
+  // TODOS ARRANCAN EN 1000 (decisión del propietario, 2026-08-11): el ranking
+  // interno es mérito dentro del club, no un espejo del ELO de fuera. Antes se
+  // consultaba aquí el oficial de cada uno; ver el comentario de ELO_POR_DEFECTO.
+  const elo = ELO_POR_DEFECTO;
+
+  // `ignoreDuplicates`: si ya estaba (doble toque, o se apuntó él mismo) no se toca su
+  // fila, y entonces no hay nada que deshacer.
+  const { data: insertadas, error } = await supabase
+    .from("club_tournament_players")
+    .upsert(
+      { tournament_id: tournamentId, player_id: playerId, elo_inicial: elo },
+      { onConflict: "tournament_id,player_id", ignoreDuplicates: true }
+    )
+    .select("player_id");
+  if (error) return { error: error.message };
+  await refrescar(tournamentId);
+  if ((insertadas ?? []).length === 0) return {};
+
+  const desenlace = await desenlaceSiHaEmpezado(createAdminClient(), tournamentId, playerId);
+  if (desenlace === "fuera") {
+    const { error: errorQuitar } = await supabase
       .from("club_tournament_players")
       .delete()
       .eq("tournament_id", tournamentId)
       .eq("player_id", playerId);
-    if (error) return { error: error.message };
-  } else {
-    // El ELO de partida: el oficial más alto que tenga, o el de por defecto.
-    // TODOS ARRANCAN EN 1000 (decisión del propietario, 2026-08-11): el ranking
-    // interno es mérito dentro del club, no un espejo del ELO de fuera. Antes se
-    // consultaba aquí el oficial de cada uno; ver el comentario de ELO_POR_DEFECTO.
-    const elo = ELO_POR_DEFECTO;
-
-    const { error } = await supabase
-      .from("club_tournament_players")
-      .upsert(
-        { tournament_id: tournamentId, player_id: playerId, elo_inicial: elo },
-        { onConflict: "tournament_id,player_id" }
-      );
-    if (error) return { error: error.message };
+    await refrescar(tournamentId);
+    if (errorQuitar) return sinAclarar(tournamentId);
+    return { error: "El torneo acaba de empezar sin él: no se ha inscrito. Para meterlo ahora, usa «Incorporar»." };
   }
-
-  await refrescar(tournamentId);
+  if (desenlace === "incierto") return sinAclarar(tournamentId);
+  if (desenlace === "parado") return { aviso: PARADO };
   return {};
 }
 
