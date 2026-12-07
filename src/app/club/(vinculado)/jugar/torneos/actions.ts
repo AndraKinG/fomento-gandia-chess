@@ -42,6 +42,7 @@ import { decidirRonda, decidirRondaParejas } from "./decidir-ronda";
 import { leerFuerzaParaSiembra } from "./siembra-bd";
 import { esEnlaceChessPairings, idDesdeEnlace, resolverEnlacePublico } from "@/lib/import/chesspairings";
 import { motivoParaNoBorrarRonda } from "@/lib/club/borrar-ronda";
+import { estadosDeLosQueSeViene } from "@/lib/torneos/cambio-estado";
 
 type Resultado = {
   error?: string;
@@ -1879,6 +1880,8 @@ export async function cambiarEstadoTorneo(
 ): Promise<Resultado> {
   const sesion = await sesionVerificada();
   if (!sesion?.esJunta) return { error: "No autorizado" };
+  const origen = estadosDeLosQueSeViene(estado);
+  if (!origen) return { error: "Ese cambio de estado no existe." };
 
   // NO SE CIERRA CON PROPUESTAS SIN CONFIRMAR (decisión del propietario). En la última
   // ronda no hay "Generar ronda" que frene, y la clasificación final y la crónica se
@@ -1916,12 +1919,25 @@ export async function cambiarEstadoTorneo(
     }
   }
 
+  // Con la condición del estado de origen (`estadosDeLosQueSeViene`): si ya ha cambiado
+  // (doble toque, otra persona de la junta), no se repite ni sale otra crónica.
   const supabase = await createServerSupabase();
-  const { error } = await supabase
+  const { data: cambiados, error } = await supabase
     .from("club_tournaments")
     .update({ estado })
-    .eq("id", tournamentId);
+    .eq("id", tournamentId)
+    .in("estado", origen)
+    .select("id");
   if (error) return { error: error.message };
+  if ((cambiados ?? []).length === 0) {
+    await refrescar(tournamentId);
+    return {
+      error:
+        estado === "terminado"
+          ? "El torneo ya no está en curso (quizá ya lo ha cerrado alguien). Recarga la página."
+          : "El torneo ya no está cerrado (quizá ya lo ha reabierto alguien). Recarga la página.",
+    };
+  }
 
   // Borrador de noticia para la junta; tras la respuesta y sin que un fallo afecte al cambio.
   if (estado === "terminado") {
