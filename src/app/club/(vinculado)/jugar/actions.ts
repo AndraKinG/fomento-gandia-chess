@@ -14,6 +14,7 @@ import { parado, relojInicial } from "@/lib/vivo/reloj";
 import { blancasEnAmistosa } from "@/lib/vivo/colores";
 import { avisar } from "@/lib/avisos/enviar";
 import { difundirAviso } from "@/lib/vivo/difundir";
+import { avisoRepetido, VENTANA_PARTIDA_PEDIDA_MS } from "@/lib/avisos/repetidos";
 import {
   aEstado,
   aFila,
@@ -735,7 +736,24 @@ async function pedirOEntrar(db: Admin, pairingId: string, yo: string, intento: n
       db.from("profiles").select("id").eq("player_id", rival).maybeSingle(),
       nombreDe(db, yo),
     ]);
-    if (perfil?.id) {
+    // Si ya le llegó este aviso hace menos de 10 minutos (pedir, cancelar y volver a
+    // pedir), no otro push: la petición le sale en pantalla igual (auditoría del 2026-12-07).
+    const { data: ultimo } = perfil?.id
+      ? await db
+          .from("notifications")
+          .select("creado_en")
+          .eq("profile_id", perfil.id)
+          .eq("tipo", "partida_pedida")
+          .order("creado_en", { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+    const repetido = avisoRepetido(
+      (ultimo?.creado_en as string | undefined) ?? null,
+      Date.now(),
+      VENTANA_PARTIDA_PEDIDA_MS
+    );
+    if (perfil?.id && !repetido) {
       await avisar([perfil.id], {
         tipo: "partida_pedida",
         titulo: "Quieren jugar vuestra partida",

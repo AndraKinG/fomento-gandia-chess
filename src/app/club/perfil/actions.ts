@@ -13,6 +13,7 @@ import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
 import { avisoCuentaBorrada, confirmacionValida, esUltimoAdmin } from "@/lib/cuenta/borrar";
 import { destinatariosJunta } from "@/lib/avisos/junta";
+import { avisoRepetido, VENTANA_MOTE_MS } from "@/lib/avisos/repetidos";
 
 /** Los únicos cuatro valores válidos. Cualquier otra cosa que llegue del
  *  cliente se descarta antes de tocar la base (ver comentario más abajo). */
@@ -316,6 +317,22 @@ export async function solicitarMote(mote: string): Promise<{ error?: string; ok?
     if (ocupado) return { error: textoOcupado(ocupado) };
   }
 
+  // Lo que había pedido antes y el último aviso a la junta por su mote: para no avisar
+  // otra vez de lo mismo, ni más de una vez al día (`avisoRepetido`, auditoría del
+  // 2026-12-07). La petición se guarda siempre; lo que se frena es el aviso.
+  const urlFicha = `/club/socios/${sesion.playerId}`;
+  const [{ data: antes }, { data: ultimoAviso }] = await Promise.all([
+    admin.from("players").select("apodo_solicitado").eq("id", sesion.playerId).maybeSingle(),
+    admin
+      .from("notifications")
+      .select("creado_en")
+      .eq("tipo", "mote_pedido")
+      .eq("url", urlFicha)
+      .order("creado_en", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
   const { error } = await admin
     .from("players")
     .update({ apodo_solicitado: valor })
@@ -324,7 +341,10 @@ export async function solicitarMote(mote: string): Promise<{ error?: string; ok?
 
   // A la junta, para que lo vea sin tener que pasar por la pantalla a mirar. Si el socio
   // retira su solicitud (valor null) no se avisa de nada: no hay nada que aprobar.
-  if (valor) {
+  const yaAvisado =
+    valor === ((antes?.apodo_solicitado as string | null | undefined) ?? null) ||
+    avisoRepetido((ultimoAviso?.creado_en as string | undefined) ?? null, Date.now(), VENTANA_MOTE_MS);
+  if (valor && !yaAvisado) {
     // SOLO JUNTA Y ADMIN (arreglado el 2026-12-01): antes leía `member_roles` entero, y
     // ahí también están los de rol "jugador", así que a ellos también les llegaba.
     const { data: junta } = await admin
@@ -348,7 +368,7 @@ export async function solicitarMote(mote: string): Promise<{ error?: string; ok?
       // A LA FICHA DEL SOCIO Y NO AL PANEL DE ADMIN: `/club/admin/*` es solo del
       // admin, así que este aviso —que va a la junta— aterrizaba en un redirect a
       // /club. El aviso de "resuélvelo tú" llevaba justo donde no se puede resolver.
-      url: `/club/socios/${sesion.playerId}`,
+      url: urlFicha,
     });
   }
 
