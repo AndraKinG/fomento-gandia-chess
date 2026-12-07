@@ -212,6 +212,18 @@ export async function aceptarReto(retoId: string): Promise<Respuesta> {
   const cadencia = { baseMs: reto.base_min * 60_000, incrementoMs: reto.incremento_s * 1000 };
   const reloj = relojInicial(cadencia);
 
+  // RECLAMAR EL RETO ANTES DE ABRIR LA PARTIDA (auditoría del 2026-12-07), como ya hace
+  // `aceptarPeticionDeTorneo`. Antes se leía "pendiente", se creaba la partida y luego se
+  // marcaba aceptado sin condición: un doble toque abría DOS partidas, y si quien retó
+  // cancelaba a la vez, se abría una partida de un reto cancelado.
+  const { data: reclamado } = await db
+    .from("challenges")
+    .update({ estado: "aceptado" })
+    .eq("id", retoId)
+    .eq("estado", "pendiente")
+    .select("id");
+  if (!reclamado || reclamado.length === 0) return { error: "Ese reto ya está resuelto." };
+
   const { data: partida, error } = await db
     .from("live_games")
     .insert({
@@ -225,12 +237,13 @@ export async function aceptarReto(retoId: string): Promise<Respuesta> {
     })
     .select("id")
     .single();
-  if (error || !partida) return { error: "No se ha podido crear la partida." };
+  if (error || !partida) {
+    // Se devuelve a pendiente para que se pueda volver a aceptar.
+    await db.from("challenges").update({ estado: "pendiente" }).eq("id", retoId).eq("estado", "aceptado");
+    return { error: "No se ha podido crear la partida." };
+  }
 
-  await db
-    .from("challenges")
-    .update({ estado: "aceptado", live_game_id: partida.id })
-    .eq("id", retoId);
+  await db.from("challenges").update({ live_game_id: partida.id }).eq("id", retoId);
 
   // AL INSTANTE Y NO EN EL SIGUIENTE REPASO: el que acepta entra en el tablero
   // desde aquí mismo, así que cada segundo que tarde el otro es un segundo con la
