@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { cookieMenuPlegado } from "@/lib/ui/menu-lateral";
 import { usePendientes } from "@/components/avisos/Pendientes";
 import { Escudo } from "@/components/ui/Escudo";
 import {
@@ -12,6 +14,7 @@ import {
   IconoJugar,
   IconoPartidas,
   IconoPerfil,
+  IconoPlegar,
   IconoTorneos,
 } from "@/components/ui/Iconos";
 
@@ -203,25 +206,70 @@ function IconoConBadge({
  * leer las etiquetas completas y libera el ancho para el contenido.
  *
  * Se oculta por debajo de `lg` (1024 px), donde toma el relevo la barra inferior.
+ *
+ * SE PUEDE PLEGAR A SOLO ICONOS (2026-12-09) con el botón de arriba, para ganar ancho.
+ * Plegada, cada entrada guarda su nombre para los lectores de pantalla (`sr-only`) y
+ * lo enseña al pasar el ratón (`title`). Se recuerda en una cookie que lee el layout,
+ * así que sale ya plegada al cargar (ver `src/lib/ui/menu-lateral.ts`).
  */
-export function NavLateral({ esAdmin, email }: { esAdmin: boolean; email: string }) {
+export function NavLateral({
+  esAdmin,
+  email,
+  plegadaInicial,
+}: {
+  esAdmin: boolean;
+  email: string;
+  plegadaInicial: boolean;
+}) {
   const secciones = useSecciones(esAdmin);
   // Retos pendientes y avisos sin leer, en vivo (ver Pendientes.tsx). Cada uno
   // sale sobre SU icono: retos sobre Jugar, avisos sin leer sobre Avisos.
   const pendientes = usePendientes();
+  const [plegada, setPlegada] = useState(plegadaInicial);
+
+  function alternar() {
+    const nueva = !plegada;
+    setPlegada(nueva);
+    document.cookie = cookieMenuPlegado(nueva);
+  }
 
   return (
-    <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-borde lg:bg-tarjeta">
+    <aside
+      className={`hidden lg:flex lg:shrink-0 lg:flex-col lg:border-r lg:border-borde lg:bg-tarjeta lg:transition-[width] lg:duration-200 ${
+        plegada ? "lg:w-[4.5rem]" : "lg:w-60"
+      }`}
+    >
       <div className="sticky top-0 flex h-dvh flex-col">
-        <Link href={INICIO} className="flex items-center gap-2.5 px-5 py-5">
-          <Escudo lado={34} className="shrink-0" />
-          <span className="text-sm font-bold leading-tight text-tinta">
-            Fomento
-            <span className="block font-normal text-tinta-suave">de Gandia</span>
-          </span>
-        </Link>
+        {/* El botón de plegar va ARRIBA, junto al escudo, y no al pie: abajo a la
+            izquierda está el botón del asistente cuando el socio lo pone en ese lado
+            (`clasesBoton`), y lo tapaba. */}
+        <div className={`flex items-center py-4 ${plegada ? "flex-col gap-2 px-2" : "gap-2 pl-5 pr-2"}`}>
+          <Link
+            href={INICIO}
+            aria-label={plegada ? "Fomento de Gandia: inicio" : undefined}
+            className="flex min-w-0 flex-1 items-center gap-2.5"
+          >
+            <Escudo lado={34} className="shrink-0" />
+            {!plegada && (
+              <span className="text-sm font-bold leading-tight text-tinta">
+                Fomento
+                <span className="block font-normal text-tinta-suave">de Gandia</span>
+              </span>
+            )}
+          </Link>
+          <button
+            type="button"
+            onClick={alternar}
+            aria-expanded={!plegada}
+            aria-label={plegada ? "Desplegar el menú" : "Plegar el menú"}
+            title={plegada ? "Desplegar el menú" : "Plegar el menú"}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-tinta-suave transition hover:bg-tarjeta-suave hover:text-tinta"
+          >
+            <IconoPlegar className={`h-5 w-5 transition-transform ${plegada ? "rotate-180" : ""}`} />
+          </button>
+        </div>
 
-        <nav aria-label="Navegación principal" className="flex-1 space-y-0.5 px-3">
+        <nav aria-label="Navegación principal" className={`flex-1 space-y-0.5 ${plegada ? "px-2" : "px-3"}`}>
           {secciones.map(({ href, label, Icono, activo }) => {
             const info = contadorDe(href, pendientes);
             return (
@@ -230,22 +278,27 @@ export function NavLateral({ esAdmin, email }: { esAdmin: boolean; email: string
                 href={href}
                 aria-current={activo ? "page" : undefined}
                 aria-label={info && info.cuantos > 0 ? `${label}. ${info.etiqueta}` : undefined}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition duration-100 ${
+                title={plegada ? label : undefined}
+                className={`flex items-center gap-3 rounded-xl py-2.5 text-sm transition duration-100 ${
+                  plegada ? "justify-center px-0" : "px-3"
+                } ${
                   activo
                     ? "bg-acento-fuerte font-semibold text-sobre-acento"
                     : "text-tinta hover:bg-tarjeta-suave"
                 }`}
               >
                 <IconoConBadge Icono={Icono} className="h-5 w-5 shrink-0" info={info} />
-                {label}
+                <span className={plegada ? "sr-only" : undefined}>{label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <p className="truncate border-t border-borde px-5 py-3.5 text-xs text-tinta-suave" title={email}>
-          {email}
-        </p>
+        {!plegada && (
+          <p className="truncate border-t border-borde px-5 py-3.5 text-xs text-tinta-suave" title={email}>
+            {email}
+          </p>
+        )}
       </div>
     </aside>
   );

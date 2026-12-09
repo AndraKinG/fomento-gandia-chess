@@ -104,6 +104,16 @@ export function IconoAvisos({ className }: Props) {
   );
 }
 
+/** Plegar el menú lateral: flecha doble a la izquierda (girada, desplegar). */
+export function IconoPlegar({ className }: Props) {
+  return (
+    <svg {...COMUN} className={className}>
+      <path d="m11 17-5-5 5-5" />
+      <path d="m18 17-5-5 5-5" />
+    </svg>
+  );
+}
+
 /** Admin: engranaje. */
 export function IconoAdmin({ className }: Props) {
   return (

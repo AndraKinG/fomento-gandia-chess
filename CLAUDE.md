@@ -55,7 +55,7 @@ Una línea por decisión con la conclusión operativa. El **porqué** de cada un
 lo que aquí resumo, manda `decisiones.md`.
 
 - **Identidad visual**: blanco y azul "gandiblues", tokens en español; `--tinta-suave: #556577` por accesibilidad AA, no aclarar. [→](docs/decisiones.md#identidad-visual)
-- **Ancho y navegación**: `Contenedor` con tres medidas (`formulario`/`lectura`/`panel`) y `Cabecera` con la MISMA medida; nav lateral desde `lg`, inferior por debajo. [→](docs/decisiones.md#ancho-y-navegación)
+- **Ancho y navegación**: `Contenedor` con tres medidas (`formulario`/`lectura`/`panel`) y `Cabecera` con la MISMA medida; nav lateral desde `lg` (plegable a iconos, cookie `menu_plegado`), inferior por debajo. [→](docs/decisiones.md#ancho-y-navegación)
 - **Velocidad percibida**: `loading.tsx` en cada sección de `/club`, `BotonAccion` (`useFormStatus`) en `<form action>`, consultas en `Promise.all` y `sesionActual()` memoizada. [→](docs/decisiones.md#velocidad-percibida)
 - **FEDA retirada entera**: importador, botones y `xlsx` fuera; `players.elo_feda` se queda como dato. Restaurar solo si vuelve a publicar (skill `restaurar-feda`). [→](docs/decisiones.md#feda-retirada-entera)
 - **Cruce de nombres con pasada tolerante**: `buscarFicha` acepta prefijos de 4+ letras cuando UNA sola ficha cumple; palabras extra en `players.alias` (0035), invisibles. [→](docs/decisiones.md#cruce-de-nombres-con-pasada-tolerante)

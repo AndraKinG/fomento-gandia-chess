@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { COOKIE_MENU_PLEGADO, estaPlegado } from "@/lib/ui/menu-lateral";
 import { PushSubscriber } from "@/components/PushSubscriber";
 import { NavLateral, NavInferior } from "@/components/Navegacion";
 import { sesionActual } from "@/lib/auth/sesion";
@@ -36,6 +38,8 @@ export default async function ClubLayout({
 }) {
   const sesion = await sesionActual();
   if (!sesion) redirect("/login");
+  // Si el socio plegó el menú lateral en este ordenador (ver `menu-lateral.ts`).
+  const menuPlegado = estaPlegado((await cookies()).get(COOKIE_MENU_PLEGADO)?.value);
 
   // Una cuenta recién creada aún no tiene a dónde navegar: solo puede vincularse.
   // En ese caso no se pinta ninguna de las dos barras.
@@ -121,7 +125,7 @@ export default async function ClubLayout({
       {/* El latido de uso: contadores agregados del panel de admin. No pinta nada
           y no falla hacia fuera. Qué guarda y qué no, en la migración 0032. */}
       <Latido />
-      {conNavegacion && <NavLateral esAdmin={sesion.esAdmin} email={sesion.email} />}
+      {conNavegacion && <NavLateral esAdmin={sesion.esAdmin} email={sesion.email} plegadaInicial={menuPlegado} />}
       {/* `min-w-0` es imprescindible: sin él una tabla ancha estira el flex y
           empuja el layout, en vez de desplazarse dentro de su contenedor.
           `pb-20` deja hueco para la barra inferior, que solo existe en móvil.
