@@ -175,10 +175,20 @@ export default async function EquiposPage({
         </Rejilla>
 
         {(equipos ?? []).length === 0 ? (
-          <EstadoVacio
-            titulo="Todavía no hay equipos"
-            detalle="El club aún no ha dado de alta ningún equipo para esta temporada"
-          />
+          // Con la temporada ya abierta y sin equipos es que la FACV aún no ha
+          // publicado los grupos: se abre antes a propósito (diciembre) para que se vea
+          // que llega, y "el club no ha dado de alta ningún equipo" sonaba a olvido.
+          season.activa ? (
+            <EstadoVacio
+              titulo="Los equipos llegan con los grupos de la FACV"
+              detalle="La FACV publica los grupos a finales de diciembre y el calendario a primeros de enero. En cuanto salgan, aquí verás los equipos, sus jornadas y las convocatorias."
+            />
+          ) : (
+            <EstadoVacio
+              titulo="Todavía no hay equipos"
+              detalle="El club aún no ha dado de alta ningún equipo para esta temporada"
+            />
+          )
         ) : (
           // Tres columnas en pantalla ancha: son tres equipos y así caben en una
           // fila en vez de dejar el tercero solo debajo con un hueco al lado.
