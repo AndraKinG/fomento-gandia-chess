@@ -171,7 +171,7 @@ cambio es importante te avisaremos en la app.
 4. **Correo del club** para estos temas (no uno personal).
 5. **Gemini es gratis (confirmado el 2026-12-01)**: ya está dicho en el punto 6. Recomendable
    activar la facturación (el uso del club es muy pequeño) y quitar esa frase.
-6. ~~Menores de 14~~: casilla obligatoria al registrarse, hecho el 2026-12-01. La junta mira a mano si alguna de las cuentas de antes es de un menor de 14 y, si la hay, pide el visto bueno a la familia.
+6. ~~Menores de 14~~: casilla obligatoria al registrarse, hecho el 2026-12-01. Para las cuentas de antes, `scripts/revisar-menores.mjs` saca con la ficha FIDE quién es menor de 14 (o dudoso) y la junta mira a mano solo a los que no tienen ficha FIDE y, si la hay, pide el visto bueno a la familia.
 7. ~~Nombres en las crónicas~~: **nombre completo**, decidido el 2026-12-01 (como la FACV).
 8. ~~Plazos~~: IP 30 días, días de uso 12 meses, solicitudes no aceptadas 1 año. Se borran
    solos cada día desde el 2026-12-01 (cron director, `src/lib/privacidad/`).
