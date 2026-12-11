@@ -70,7 +70,15 @@ export default async function VinculacionesPage() {
 
   return (
     <main className="min-h-dvh bg-fondo pb-10">
-      <Cabecera titulo="Vinculaciones pendientes" volverA="/club" medida="panel" />
+      {/* VOLVER, A DONDE SE VINO (2026-12-11, aviso del propietario: "al volver atrás
+          lleva a Inicio y no a las opciones de admin"). Se llega desde Administración
+          —solo los admins, el resto de la junta rebota en su layout— y desde Perfil,
+          que es donde la junta tiene el acceso. */}
+      <Cabecera
+        titulo="Vinculaciones pendientes"
+        volverA={sesion.esAdmin ? "/club/admin" : "/club/perfil"}
+        medida="panel"
+      />
       <Contenedor medida="panel" className="space-y-3">
         {(pendientes ?? []).map((r) => {
           const email = (r.profiles as unknown as { email: string }).email;
