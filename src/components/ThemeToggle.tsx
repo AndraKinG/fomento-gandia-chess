@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { guardarLocal, leerLocal } from "@/lib/ui/almacen-local";
 
 /**
  * Elegir tema: claro u oscuro, y nada más.
@@ -29,7 +30,9 @@ function aplicar(tema: Tema) {
 // si difiere. Con un `useState` + inicializador perezoso el botón se quedaba
 // congelado tras recargar con un tema guardado.
 function leerTema(): Tema {
-  const guardado = localStorage.getItem("tema");
+  // Por `leerLocal`: hay navegadores que prohíben el almacenamiento y entonces leerlo
+  // a pelo revienta la pantalla (Admin → Errores, 2026-12-11). Sin él, manda el sistema.
+  const guardado = leerLocal("tema");
   if (guardado === "claro" || guardado === "oscuro") return guardado;
   // Sin elección previa manda el sistema, que es la mejor primera impresión. En
   // cuanto se toca un botón, se guarda y ya no cambia solo nunca más.
@@ -59,7 +62,7 @@ export function ThemeToggle() {
   const tema = useSyncExternalStore(suscribir, leerTema, leerTemaServidor);
 
   function elegir(nuevo: Tema) {
-    localStorage.setItem("tema", nuevo);
+    guardarLocal("tema", nuevo);
     aplicar(nuevo);
     window.dispatchEvent(new Event(EVENTO_TEMA));
   }

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { CopiarEnlace } from "@/components/instalar/CopiarEnlace";
 import { PasosAndroid, PasosIphone, PasosOrdenador } from "@/components/instalar/Pasos";
 import { useInstalacion } from "@/components/instalar/useInstalacion";
+import { guardarLocal, leerLocal } from "@/lib/ui/almacen-local";
 
 /**
  * "Instalar la app": la guía para tenerla en la pantalla de inicio.
@@ -57,12 +58,8 @@ const UN_MES_MS = 30 * 24 * 60 * 60 * 1000;
 const AVISO_POSPUESTO = "fomento:pospuesto";
 
 function leerPospuesto(): boolean {
-  try {
-    const cuando = Number(window.localStorage.getItem(POSPUESTO));
-    return Number.isFinite(cuando) && cuando > 0 && Date.now() - cuando < UN_MES_MS;
-  } catch {
-    return false;
-  }
+  const cuando = Number(leerLocal(POSPUESTO));
+  return Number.isFinite(cuando) && cuando > 0 && Date.now() - cuando < UN_MES_MS;
 }
 
 /** Se escucha el evento propio (misma pestaña) y `storage` (otra pestaña). */
@@ -80,11 +77,8 @@ function noPospuestoEnElServidor(): boolean {
 }
 
 function posponer(): void {
-  try {
-    window.localStorage.setItem(POSPUESTO, String(Date.now()));
-  } catch {
-    // Sin almacenamiento no se puede recordar; se esconde solo hasta recargar.
-  }
+  // Sin almacenamiento no se puede recordar; se esconde solo hasta recargar.
+  guardarLocal(POSPUESTO, String(Date.now()));
   window.dispatchEvent(new Event(AVISO_POSPUESTO));
 }
 

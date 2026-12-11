@@ -15,6 +15,7 @@ import { Mirando } from "@/components/presencia/Mirando";
 import { useEnPartida } from "@/components/avisos/EnPartida";
 import { aPgn } from "@/lib/vivo/partida";
 import { enReloj, paraPintar, trasJugada, type Reloj } from "@/lib/vivo/reloj";
+import { guardarLocal, leerLocal } from "@/lib/ui/almacen-local";
 import {
   abandonar,
   aceptarTablas,
@@ -143,22 +144,13 @@ export function Mesa({
   // por vista (no la pinta) y el navegador decide nada más montar, sin parpadeo.
   const yaVisto = useSyncExternalStore(
     sinSuscripcion,
-    () => {
-      try {
-        return window.localStorage.getItem(`resumen-visto-${inicial.id}`) === "1";
-      } catch {
-        // Sin almacenamiento (modo privado, permisos): se comporta como antes.
-        return false;
-      }
-    },
+    // Sin almacenamiento (modo privado, permisos), `leerLocal` da null: como antes.
+    () => leerLocal(`resumen-visto-${inicial.id}`) === "1",
     () => true
   );
   const marcarVisto = useCallback(() => {
-    try {
-      localStorage.setItem(`resumen-visto-${inicial.id}`, "1");
-    } catch {
-      // Da igual: lo peor que pasa es que vuelva a salir.
-    }
+    // Si no se puede guardar, da igual: lo peor que pasa es que vuelva a salir.
+    guardarLocal(`resumen-visto-${inicial.id}`, "1");
   }, [inicial.id]);
   /**
    * Cuántas jugadas damos ya por hechas.
