@@ -116,12 +116,25 @@ export default async function VincularPage({
       .eq("season_id", idTemporada)
       .order("numero")
       .order("bis_index");
-  let censo: Awaited<ReturnType<typeof leerCenso>>["data"] = [];
-  for (const candidata of candidatas) {
-    const { data } = await leerCenso(candidata.id as string);
-    censo = data ?? [];
-    if (censo.length > 0) break;
-  }
+  //
+  // LAS DOS JUNTAS, NO "LA PRIMERA QUE TENGA ALGO" (arreglado el 2026-12-11, en la
+  // primera tarde de altas en el club): con "si la activa tiene filas, solo la activa",
+  // bastó que la junta creara UNA ficha a mano marcando "meter en el orden" para que el
+  // orden de 2027 dejara de estar vacío y la lista pasara a enseñar solo esa ficha. Los
+  // 46 socios del orden anterior desaparecieron de golpe y quien se registró después no
+  // se encontraba. Juntas, la activa primero; una misma ficha sale una sola vez. Quien
+  // estaba en el orden anterior sigue siendo del club aunque este año no juegue el
+  // Interclubs, así que tiene sentido que pueda vincularse igual.
+  const lecturas = await Promise.all(candidatas.map((c) => leerCenso(c.id as string)));
+  const vistos = new Set<string>();
+  const censo = lecturas
+    .flatMap((l) => l.data ?? [])
+    .filter((fila) => {
+      const id = (fila.players as unknown as { id?: string } | null)?.id;
+      if (!id || vistos.has(id)) return false;
+      vistos.add(id);
+      return true;
+    });
 
   const [{ data: vinculados }, { data: pendientes }] = await Promise.all([
     admin.from("profiles").select("player_id").not("player_id", "is", null),
