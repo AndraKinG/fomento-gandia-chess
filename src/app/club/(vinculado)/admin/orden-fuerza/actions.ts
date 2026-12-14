@@ -14,7 +14,7 @@ import {
   claveNombre,
   indicePorNombre,
 } from "@/lib/import/cruzar-nombres";
-import { colocarFichaManual, eloOficialDe } from "@/lib/elo/colocar-ficha";
+import { colocarFichaManual, eloOficialDe, ordenPublicado } from "@/lib/elo/colocar-ficha";
 import { fichaEsDePrueba } from "@/lib/club/equipos-de-prueba";
 import { moteOcupado, textoOcupado, validarMote } from "@/lib/club/mote";
 import { avisar } from "@/lib/avisos/enviar";
@@ -503,6 +503,31 @@ export async function crearFichaManual(formData: FormData): Promise<{
       };
     }
     season = { id: data.id as string, nombre: data.nombre as string };
+
+    // NI EN UN ORDEN QUE LA FACV AÚN NO HA PUBLICADO (2026-12-11): con el de 2027 vacío,
+    // un alta con esta casilla se quedó sola como "1bis" de relleno y rompió la lista de
+    // /vincular para todos. Sin orden publicado no hay sitio que darle; la
+    // sincronización lo colocará cuando salga. Se mira antes de crear nada.
+    const { data: filasOrden, error: ordenErr } = await admin
+      .from("force_order")
+      .select("numero, bis_index, elo_oficial, players(de_prueba)")
+      .eq("season_id", season.id);
+    if (ordenErr) return { error: `No se pudo leer el orden de fuerza: ${ordenErr.message}` };
+    const publicado = ordenPublicado(
+      (filasOrden ?? []).map((f) => ({
+        numero: f.numero as number,
+        bisIndex: f.bis_index as number,
+        eloOficial: (f.elo_oficial as number | null) ?? null,
+        dePrueba: (f.players as unknown as { de_prueba?: boolean } | null)?.de_prueba === true,
+      }))
+    );
+    if (!publicado) {
+      return {
+        error:
+          `El orden de fuerza de ${season.nombre} aún no está publicado por la FACV, así que no hay sitio donde meterlo. ` +
+          'Desmarca "Meterlo también en el orden de fuerza" y crea solo la ficha: la sincronización lo colocará cuando la FACV lo publique.',
+      };
+    }
   }
 
   // Si ya existe una ficha para esa persona no se crea otra: es justo el duplicado que

@@ -557,3 +557,10 @@ Spec `docs/superpowers/specs/2026-12-03-interclubs-2027-design.md`, plan del mis
   - **Una regla de ESLint lo impone** (`eslint.config.mjs`): `localStorage`, `sessionStorage`, `window.localStorage` y `window.sessionStorage` dan error en cualquier otro fichero de `src/`. El script del tema de `layout.tsx` es un texto, no código, y ya va dentro de su `try`.
   - Lo guardado ahí es siempre comodidad de quien mira (tema, avisos ya vistos): si no se puede, la app funciona igual y solo lo olvida.
   - **Pista para la junta**: ese mismo navegador probablemente bloquea también las cookies, y sin cookies la sesión no se guarda. Es lo que se veía con el socio al que la app le pedía entrar una y otra vez: no es la app, es el bloqueo del navegador (Ajustes del sitio → Cookies → permitir).
+
+## Altas con el orden de fuerza aún sin publicar
+
+- **La primera tarde de altas en el club (2026-12-11)** se dio de alta a mano a un socio nuevo marcando "Meterlo también en el orden de fuerza". El orden de Interclubs 2027 estaba vacío (la FACV lo publica el 5 de enero), así que se quedó él solo como "1bis" de relleno: en su ficha salía "n.º 1 bis", el orden de 2027 le enseñaba solo a él y, lo peor, **la lista de `/vincular` dejó de ver a los 46 socios del orden anterior**, porque usaba "el de la temporada activa si tiene algo".
+  - **`/vincular` junta los dos órdenes** (el activo y el anterior; una ficha sale una vez). Quien estaba en el anterior sigue siendo del club aunque este año no juegue.
+  - **`crearFichaManual` no mete a nadie en un orden sin publicar**: si la temporada activa no tiene ninguna fila de la FACV (`ordenPublicado`, en `src/lib/elo/colocar-ficha.ts`; no cuentan las manuales, bis 90+, ni las de prueba), devuelve un error explicándolo antes de crear nada. La ficha se crea sin la casilla y la sincronización la coloca cuando la FACV publique.
+  - El socio afectado se sacó a mano del orden de 2027 (su ficha y su cuenta, intactas).

@@ -77,7 +77,8 @@ export function FormularioFichaManual({ volverA }: { volverA: string }) {
         <span>
           Meterlo también en el orden de fuerza del Interclubs
           <span className="block text-xs text-tinta-suave">
-            Solo si el plazo sigue abierto y va a poder jugar esta temporada. Si ya se
+            Solo si la FACV ya ha publicado el orden de esta temporada, el plazo sigue
+            abierto y va a poder jugar. Si el orden aún no está publicado o el plazo se
             cerró, déjalo sin marcar: la sincronización lo colocará cuando la FACV lo
             publique.
           </span>

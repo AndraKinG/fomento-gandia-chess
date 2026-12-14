@@ -42,6 +42,21 @@ export type FilaOrden = {
 export type Colocacion = { numero: number; bisIndex: number };
 
 /**
+ * ¿Ya ha publicado la FACV el orden de esta temporada? Lo está en cuanto hay alguna fila
+ * suya: ni las manuales (franja bis 90+) ni las de prueba del ensayo cuentan.
+ *
+ * PARA QUÉ (2026-12-11): con el orden de 2027 aún sin publicar, se dio de alta a un
+ * socio marcando "meterlo en el orden" y se quedó él solo como "1bis" de relleno. En su
+ * ficha salía "n.º 1 bis", el orden de 2027 le enseñaba solo a él, y la lista de
+ * `/vincular` —que mira si la temporada tiene orden— dejó de ver a los demás socios.
+ * Sin orden publicado no hay dónde colocar a nadie: lo hará la sincronización cuando la
+ * FACV lo publique. `crearFichaManual` usa esto para no dejarlo hacer.
+ */
+export function ordenPublicado(orden: readonly FilaOrden[]): boolean {
+  return orden.some((f) => !f.dePrueba && f.bisIndex < BIS_MANUAL_DESDE);
+}
+
+/**
  * Posición para una ficha nueva, dado el orden actual de la temporada.
  *
  * `orden` no necesita venir ordenado.

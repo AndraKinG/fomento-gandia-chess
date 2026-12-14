@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BIS_MANUAL_DESDE,
   colocarFichaManual,
+  ordenPublicado,
   primerBisLibre,
   type FilaOrden,
 } from "./colocar-ficha";
@@ -163,5 +164,31 @@ describe("primerBisLibre", () => {
       { numero: 2, bisIndex: 1, eloOficial: 1930 },
     ];
     expect(primerBisLibre(conBisFacv, 2)).toBe(BIS_MANUAL_DESDE);
+  });
+});
+
+describe("ordenPublicado", () => {
+  // EL CASO DEL 2026-12-11: con el orden de 2027 sin publicar, una ficha creada a mano
+  // con "meterlo en el orden" se quedó sola como "1bis" y rompió la lista de /vincular.
+  it("vacío: no está publicado", () => {
+    expect(ordenPublicado([])).toBe(false);
+  });
+
+  it("solo con fichas manuales (franja bis 90+): no está publicado", () => {
+    expect(ordenPublicado([{ numero: 1, bisIndex: 90, eloOficial: null }])).toBe(false);
+  });
+
+  it("solo con fichas de prueba del ensayo: no está publicado", () => {
+    expect(ordenPublicado([{ numero: 901, bisIndex: 0, eloOficial: 1500, dePrueba: true }])).toBe(false);
+  });
+
+  it("con alguna fila de la FACV (bis 0 o 1): sí está publicado", () => {
+    expect(
+      ordenPublicado([
+        { numero: 1, bisIndex: 90, eloOficial: null },
+        { numero: 1, bisIndex: 0, eloOficial: 2087 },
+      ])
+    ).toBe(true);
+    expect(ordenPublicado([{ numero: 12, bisIndex: 1, eloOficial: 1700 }])).toBe(true);
   });
 });
