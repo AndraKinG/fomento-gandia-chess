@@ -109,15 +109,24 @@ export async function proxy(request: NextRequest) {
  * Los iconos van por extensión (`.png`, `.svg`, `.ico`) y no uno a uno: son seis
  * ficheros que además se regeneran con `scripts/generar-iconos.mjs`, y una lista
  * nominal se queda desactualizada en cuanto se añade uno. Cada petición que llega
- * aquí gasta una llamada a `getUser()` contra Supabase, así que dejar pasar los
- * iconos es gastar por nada.
+ * aquí lee la sesión (`getClaims()`, y a veces renueva el token contra Supabase), así
+ * que dejar pasar los iconos es gastar por nada.
  *
  * `api/errores` tampoco pasa: recibe los fallos del navegador sin sesión a propósito (puede
  * fallar el login), así que comprobarla ahí sería una llamada a Supabase por cada error.
  * `api/csp`, por lo mismo: recibe los avisos de la CSP de scripts.
+ *
+ * LAS EXTENSIONES DE IMAGEN, SOLO FUERA DE `/club` (`(?!club/)`, repaso del 2026-12-16).
+ * Antes la excepción valía para cualquier ruta, y una de la zona de socios que acabara en
+ * `.png` o `.svg` (`/club/socios/x.png`, `/club/jugar/torneos/x.svg`: el final es un
+ * parámetro y se puede escribir cualquier cosa) se saltaba el proxy: sin su comprobación
+ * de sesión y SIN CABECERA CSP. La sesión la paraba igual el layout de `/club`, pero la
+ * página salía sin CSP. Ningún fichero de `public/` vive bajo `/club`, así que no se
+ * pierde nada. Comprobado con `next start`: `/%63lub` y `/CLUB` dan 404, no hay forma de
+ * escribir `/club` que el proxy no reconozca y Next sí.
  */
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|manifest.json|sw.js|robots.txt|api/cron|api/push|api/errores|api/csp|.*\\.(?:png|jpg|jpeg|svg|ico|webmanifest)$).*)",
+    "/((?!_next/static|_next/image|manifest.json|sw.js|robots.txt|api/cron|api/push|api/errores|api/csp|(?!club/).*\\.(?:png|jpg|jpeg|svg|ico|webmanifest)$).*)",
   ],
 };
