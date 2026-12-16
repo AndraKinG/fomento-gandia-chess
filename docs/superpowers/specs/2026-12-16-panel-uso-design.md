@@ -18,7 +18,8 @@ El panel es **solo del admin** (lo garantiza el layout de `/club/admin`).
 - **Embudo** en barras horizontales que se estrechan, con cifra y % de cada paso:
   socios activos → con cuenta → han entrado alguna vez → con avisos activados.
   "Socios activos" = `players` con `activo`, sin `de_prueba` ni `invitado` (lo de siempre).
-  Avisos = dispositivos en `push_subscriptions` de cuentas de socios activos.
+  Avisos = cuentas de socios activos con al menos un dispositivo en `push_subscriptions`
+  (cambiado al construir: antes eran dispositivos, y con dos móviles una cuenta contaba dos veces).
 - **"Les falta cuenta (N)"**: nombres de los socios activos sin cuenta vinculada,
   ordenados por nombre, plegable si son muchos. Nombre con `nombreVisible` (mote si lo
   tiene, como en el resto de la app).
@@ -42,10 +43,13 @@ El panel es **solo del admin** (lo garantiza el layout de `/club/admin`).
 ### 3. ¿Qué se usa? (mismo periodo)
 Barras horizontales con el recuento del periodo en curso y su tendencia, agrupado por
 zona del club (todas las fechas ya existen en la base):
-- **Interclubs**: respuestas de disponibilidad (`availability.updated_at`), convocatorias
+- **Interclubs**: socios distintos que han contestado la disponibilidad (`availability.player_id`
+  con `updated_at` en el tramo; cambiado al construir: contar filas daba ~10 por socio, una
+  por jornada), convocatorias
   publicadas (`lineups.publicada_at`).
 - **Torneos del club**: inscripciones (`club_tournament_players.created_at`), resultados
-  apuntados por los jugadores (`club_pairings.propuesto_en`).
+  apuntados por los jugadores (`club_pairings.firmado_en` con firma `rival`/`solo`;
+  cambiado al construir: la 0057 borra `propuesto_en` al confirmar).
 - **Partidas**: en vivo (`live_games`), retos (`challenges`), subidas (`games`).
 - **Chat** (`live_chat`), **IA** (`uso_diario.mensajes_ia`), **Noticias** (propuestas
   `noticias.created_at` con origen propuesta; publicadas `publicada_en`).

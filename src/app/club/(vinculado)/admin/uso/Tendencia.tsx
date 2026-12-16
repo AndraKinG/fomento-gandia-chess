@@ -36,7 +36,7 @@ export function Tendencia({
   return (
     <span
       className={`whitespace-nowrap text-xs font-semibold tabular-nums ${color}`}
-      title={`Periodo anterior: ${anterior}`}
+      title={`Periodo anterior: ${formato ? formato(anterior) : anterior}`}
     >
       {simbolo && <span aria-hidden>{simbolo} </span>}
       {texto}

@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Cabecera } from "@/components/ui/Cabecera";
@@ -35,8 +37,8 @@ import {
  * (reordenado el 2026-08-12 a petición del propietario, que pidió "datos más
  * útiles y todo mejor estructurado"):
  *
- * 1. **¿Cuánto club hay dentro?** Adopción: cuentas, notificaciones, quién ha
- *    entrado alguna vez. No depende del periodo — es una foto de hoy.
+ * 1. **¿Cuánto club hay dentro?** Adopción: cuentas, notificaciones, quién tiene
+ *    cuenta, quién ha entrado (en los últimos 12 meses) y quién tiene avisos. No depende del periodo — es una foto de hoy.
  * 2. **¿Se está usando?** Las cifras del periodo en curso, en grande.
  * 3. **¿Va a mejor o a peor?** La tabla, para comparar periodos.
  *
@@ -131,13 +133,45 @@ async function leerTodas(
     const { data, error } = await pagina(i, i + 999);
     if (error) throw new Error(`Panel de uso: ${error.message}`);
     filas.push(...(data ?? []));
-    if ((data ?? []).length < 1000) return filas;
+    // Se para en una página VACÍA, no suponiendo que el tamaño de página es 1000: si el
+    // servidor devolviera menos por página, cortar por "menos de 1000" perdería filas.
+    if ((data ?? []).length === 0) return filas;
+  }
+}
+
+/**
+ * Cuántos valores DISTINTOS de `columnaId` hay en las filas del tramo (se leen paginadas,
+ * es un conjunto pequeño). `null` si la lectura falla: un fallo no es un 0.
+ */
+async function sociosDistintos(
+  admin: ReturnType<typeof createAdminClient>,
+  tabla: string,
+  columnaId: string,
+  columnaFecha: string,
+  tramo: Tramo
+): Promise<number | null> {
+  try {
+    const filas = await leerTodas((i, f) =>
+      admin
+        .from(tabla)
+        .select(columnaId)
+        .gte(columnaFecha, `${tramo.desde}T00:00:00Z`)
+        .lt(columnaFecha, inicioDelDiaSiguiente(tramo.hasta))
+        .order(columnaId)
+        .range(i, f) as unknown as PromiseLike<{
+        data: Record<string, unknown>[] | null;
+        error: { message: string } | null;
+      }>
+    );
+    return new Set(filas.map((r) => r[columnaId])).size;
+  } catch (e) {
+    console.error(`[uso] no se pudo contar ${tabla}.${columnaId}: ${e instanceof Error ? e.message : e}`);
+    return null;
   }
 }
 
 /** Cada área de "qué se usa": tabla y columna con la fecha en que ocurre. */
 const AREAS = [
-  { grupo: "Interclubs", etiqueta: "Disponibilidad contestada", tabla: "availability", columna: "updated_at" },
   { grupo: "Interclubs", etiqueta: "Convocatorias publicadas", tabla: "lineups", columna: "publicada_at" },
   { grupo: "Torneos del club", etiqueta: "Inscripciones", tabla: "club_tournament_players", columna: "created_at" },
   // `propuesto_en` NO sirve: el trigger de la 0057 lo borra al confirmar o rechazar.
@@ -166,6 +200,12 @@ export default async function UsoPage({
 }: {
   searchParams: Promise<{ periodo?: string }>;
 }) {
+  // La puerta del layout NO basta: en Next 16 un layout no impide que la página se
+  // renderice en una petición RSC suelta, y esta página lee nombres de socios con la
+  // clave de servicio. Por eso la comprobación de admin se repite aquí.
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   const { periodo: pedido } = await searchParams;
   const periodo: Periodo = esPeriodo(pedido) ? pedido : "dia";
   const ventana = VENTANAS[periodo];
@@ -195,7 +235,8 @@ export default async function UsoPage({
     { data: deHoy },
     { data: sociosActivos, error: errorSocios },
     { data: avisosCuentas },
-    { data: ultimasBajas },
+    { data: ultimasBajas, error: errorBajas },
+    [dispActual, dispAnterior],
     conteos,
   ] = await Promise.all([
     admin.rpc("recuento_uso", { desde: desdeIso }),
@@ -273,6 +314,12 @@ export default async function UsoPage({
       .order("baja_en", { ascending: false, nullsFirst: false })
       .order("nombre")
       .limit(5),
+    // Socios DISTINTOS que contestaron la disponibilidad en cada tramo: la acción guarda
+    // una fila de `availability` por jornada, así que contar filas contaría ~10 por socio.
+    Promise.all([
+      sociosDistintos(admin, "availability", "player_id", "updated_at", tramoActual),
+      sociosDistintos(admin, "availability", "player_id", "updated_at", tramoAnterior),
+    ]),
     // "Qué se usa": un recuento por área en el tramo actual y otro en el anterior.
     Promise.all(
       AREAS.map(async (a) => {
@@ -399,12 +446,19 @@ export default async function UsoPage({
   const idsBaja = [
     ...new Set((ultimasBajas ?? []).map((b) => b.baja_por as string | null).filter((x): x is string => !!x)),
   ];
-  const { data: quienBaja } =
+  const { data: quienBaja, error: errorQuienBaja } =
     idsBaja.length > 0
       ? await admin.from("profiles").select("id, players(nombre, apodo)").in("id", idsBaja)
-      : { data: [] as { id: string; players: unknown }[] };
+      : { data: [] as { id: string; players: unknown }[], error: null };
+  // Si falla, solo se omiten los nombres ("por X"): lo demás de la lista sigue valiendo.
+  if (errorQuienBaja) console.error(`[uso] no se pudo leer quién dio de baja: ${errorQuienBaja.message}`);
+  if (errorBajas) console.error(`[uso] no se pudieron leer las bajas: ${errorBajas.message}`);
+  // Solo si la cuenta tiene ficha: sin ella `nombreVisible` daría "Socio", y "por Socio"
+  // no dice nada; mejor omitir el "por".
   const nombreDeCuenta = new Map(
-    (quienBaja ?? []).map((p) => [p.id as string, nombreVisible(p.players as { nombre: string; apodo?: string | null } | null)])
+    (quienBaja ?? [])
+      .filter((p) => p.players)
+      .map((p) => [p.id as string, nombreVisible(p.players as { nombre: string; apodo?: string | null })])
   );
 
   const gruposZonas: GrupoZonas[] = [];
@@ -413,6 +467,15 @@ export default async function UsoPage({
     if (!g) {
       g = { titulo: a.grupo, filas: [] };
       gruposZonas.push(g);
+    }
+    // Al abrir el grupo Interclubs va primero la disponibilidad (socios distintos).
+    if (a.grupo === "Interclubs" && g.filas.length === 0) {
+      g.filas.push({
+        etiqueta: "Socios que han contestado la disponibilidad",
+        actual: dispActual ?? 0,
+        anterior: dispAnterior ?? 0,
+        error: dispActual === null || dispAnterior === null,
+      });
     }
     g.filas.push({ etiqueta: a.etiqueta, ...conteos[i] });
     // La IA va justo tras el chat, en su mismo grupo.
@@ -426,10 +489,12 @@ export default async function UsoPage({
   // `profiles` (la 0032 la dejó suelta a propósito, es un contador), así que PostgREST
   // no puede incrustarla.
   const idsDeHoy = (deHoy ?? []).map((f) => f.profile_id as string);
-  const { data: quienes } =
+  const { data: quienes, error: errorQuienes } =
     idsDeHoy.length > 0
       ? await admin.from("profiles").select("id, email, players(nombre, apodo)").in("id", idsDeHoy)
-      : { data: [] as { id: string; email: string; players: unknown }[] };
+      : { data: [] as { id: string; email: string; players: unknown }[], error: null };
+  // Si falla, no salen los nombres de hoy (se apunta en el log): no se inventa nada.
+  if (errorQuienes) console.error(`[uso] no se pudo leer quién ha entrado hoy: ${errorQuienes.message}`);
 
   const visitasPorCuenta = new Map(
     (deHoy ?? []).map((f) => [f.profile_id as string, Number(f.visitas)])
@@ -525,7 +590,9 @@ export default async function UsoPage({
               <p className="text-xs font-semibold uppercase tracking-wide text-tinta-suave">
                 Últimas bajas
               </p>
-              {(ultimasBajas ?? []).length === 0 ? (
+              {errorBajas ? (
+                <p className="mt-1 text-sm text-tinta-suave">No se pudieron leer las bajas.</p>
+              ) : (ultimasBajas ?? []).length === 0 ? (
                 <p className="mt-1 text-sm text-tinta-suave">Ninguna.</p>
               ) : (
                 <ul className="mt-1.5 space-y-1 text-sm text-tinta">
@@ -671,8 +738,9 @@ export default async function UsoPage({
                 }))}
               />
               <p className="mt-2 text-xs text-tinta-suave">
-                Las flechas comparan con el periodo anterior del mismo largo (la semana o
-                el mes en curso, con los mismos días del anterior).
+                Las flechas comparan con el mismo tramo del periodo anterior, hasta donde
+                da (el mes anterior puede ser más corto; «Hoy» compara una parte de hoy
+                con todo ayer, así que por la mañana tiende a salir ▼).
               </p>
             </Tarjeta>
           )}
@@ -798,7 +866,8 @@ export default async function UsoPage({
           se guarda «entró tal día»: sin horas ni pantallas. En «Socios» y en las
           cifras de gente las cuentas de prueba no cuentan; en «Qué se usa» el recuento
           sale de las propias tablas de la app (lo que se hizo en ese tramo), así que
-          sí incluye lo que hagan las cuentas de prueba.
+          sí incluye lo que hagan las cuentas de prueba. «Han entrado» y «nunca» solo
+          miran 12 meses atrás: las visitas de más de un año se borran por privacidad.
         </p>
       </Contenedor>
     </main>

@@ -799,7 +799,10 @@ export async function cambiarActivoSocio(
 
   // Baja: se anota cuándo y quién. Reactivar lo borra: la ficha vuelve a estar como
   // si nunca se hubiera ido.
-  const { error } = await createAdminClient()
+  // Al dar de baja se exige `activo = true`: repetir la baja sobre alguien que ya lo está
+  // no debe pisar el autor y la fecha originales. Si no cambia ninguna fila es que ya
+  // estaba de baja (o no existe), y no es un error.
+  let consulta = createAdminClient()
     .from("players")
     .update(
       activo
@@ -807,7 +810,10 @@ export async function cambiarActivoSocio(
         : { activo: false, baja_en: new Date().toISOString(), baja_por: sesion.userId }
     )
     .eq("id", playerId);
+  if (!activo) consulta = consulta.eq("activo", true);
+  const { data: cambiadas, error } = await consulta.select("id");
   if (error) return { error: "No se pudo cambiar el estado del socio." };
+  if (!activo && (cambiadas ?? []).length === 0) return {};
 
   // La baja se nota en media app, así que se rehacen las pantallas que ofrecen fichas.
   revalidatePath(`/club/socios/${playerId}`);
