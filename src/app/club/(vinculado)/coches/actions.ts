@@ -265,9 +265,17 @@ export async function editarCoche(
 ): Promise<Resultado> {
   const p = await puerta(eventoPedido, "salir");
   if ("error" in p) return p;
-  const { evento, jornada } = p;
+  const { evento, yo, jornada } = p;
 
   const estado = await estadoDe(evento, jornada);
+  // LA ACCIÓN RE-VERIFICA, como en `borrarCoche` (repaso del 2026-12-16): la RLS ya no
+  // deja tocar un coche ajeno, pero sin esto el update no cambiaba nada y la acción
+  // respondía "hecho" igual.
+  const coche = estado.coches.find((c) => c.id === cocheId);
+  if (!coche) return { error: "Ese coche ya no existe." };
+  if (coche.conductorId !== yo.playerId && !yo.esAdmin) {
+    return { error: "Solo quien lleva el coche puede cambiarlo." };
+  }
   const permiso = puedeCambiarPlazas(cocheId, datos.plazas, estado);
   if (!permiso.puede) {
     return {
@@ -279,7 +287,7 @@ export async function editarCoche(
   }
 
   const supabase = await createServerSupabase();
-  const { error } = await supabase
+  const { data: cambiados, error } = await supabase
     .from("cars")
     .update({
       plazas: datos.plazas,
@@ -288,8 +296,11 @@ export async function editarCoche(
       notas: datos.notas?.trim() || null,
     })
     .eq("id", cocheId)
-    .eq(columnaDeEvento(evento), evento.id);
+    .eq(columnaDeEvento(evento), evento.id)
+    .select("id");
   if (error) return { error: error.message };
+  // Otro lo borró entre medias, o la RLS no dejó: no se ha cambiado nada.
+  if (!cambiados || cambiados.length === 0) return { error: "Ese coche ya no existe." };
 
   refrescarEvento(evento);
   return {};

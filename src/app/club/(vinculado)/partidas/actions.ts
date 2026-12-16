@@ -7,6 +7,13 @@ import { validarPartida, type DatosPartida } from "@/lib/partidas/validar";
 
 type Resultado = { error?: string; id?: string };
 
+/**
+ * EDITAR Y BORRAR RE-VERIFICAN QUE LA PARTIDA SEA TUYA (repaso del 2026-12-16): la RLS de
+ * la 0014/0039 ya no deja tocar una ajena (salvo al admin), pero sin el filtro y sin mirar
+ * cuántas filas cambian, la acción respondía "hecho" sin haber hecho nada.
+ */
+const NO_ES_TUYA = "Esa partida no es tuya o ya no existe.";
+
 function refrescar(id?: string): void {
   revalidatePath("/club/partidas");
   if (id) revalidatePath(`/club/partidas/${id}`);
@@ -100,7 +107,7 @@ export async function editarPartida(
   }
 
   const supabase = await createServerSupabase();
-  const { error } = await supabase
+  let consulta = supabase
     .from("games")
     .update({
       tournament_id: datos.tournamentId || null,
@@ -119,7 +126,10 @@ export async function editarPartida(
       privada: Boolean(datos.privada),
     })
     .eq("id", id);
+  if (!sesion.esAdmin) consulta = consulta.eq("player_id", sesion.playerId);
+  const { data: cambiadas, error } = await consulta.select("id");
   if (error) return { error: error.message };
+  if (!cambiadas || cambiadas.length === 0) return { error: NO_ES_TUYA };
 
   refrescar(id);
   return { id };
@@ -168,8 +178,11 @@ export async function borrarPartida(id: string): Promise<Resultado> {
   if (!sesion?.playerId) return { error: "No tienes una ficha vinculada" };
 
   const supabase = await createServerSupabase();
-  const { error } = await supabase.from("games").delete().eq("id", id);
+  let consulta = supabase.from("games").delete().eq("id", id);
+  if (!sesion.esAdmin) consulta = consulta.eq("player_id", sesion.playerId);
+  const { data: borradas, error } = await consulta.select("id");
   if (error) return { error: error.message };
+  if (!borradas || borradas.length === 0) return { error: NO_ES_TUYA };
 
   refrescar();
   return {};
