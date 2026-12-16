@@ -264,6 +264,15 @@ vieja o se marca la vieja como sustituida; no se reescribe.
 
 - **Permisos en 3 capas** (RLS dura + actions re-verifican + UI oculta): matriz vinculante en el anexo del plan 1B (+ adenda 1C). Jugador solo su disponibilidad; capitán solo SU equipo; admin todo.
 
+## Las páginas de admin comprueban admin ellas mismas
+
+- **Cada `page.tsx` de `/club/admin/*` empieza con `const sesion = await sesionActual(); if (!sesion?.esAdmin) redirect("/club");`** (2026-12-16, sin migración). El layout de `/club/(vinculado)/admin` sigue comprobando lo mismo, pero ya no es la única barrera.
+- **Por qué**: la guía de autenticación de Next 16 (`node_modules/next/dist/docs/01-app/02-guides/authentication.md`, apartado "Layouts and auth checks") avisa de que un layout **no controla si el resto de la ruta se renderiza**: los segmentos los renderiza el router, así que la página puede ejecutarse y salir en el payload RSC aunque el layout redirija, y además el layout no se vuelve a ejecutar en cada navegación. Una cuenta con sesión pero sin admin podía pedir el payload de una página que lee con la clave de servicio (el panel de uso, con nombres de socios, fue el que lo destapó en su revisión final). La recomendación de Next es comprobar cerca del dato, y eso hacemos.
+- **Coste**: ninguno apreciable. `sesionActual()` está memoizada con `cache()` y no viaja a Supabase (lee la firma del token), así que layout y página comparten la misma lectura.
+- **`/club/admin/vinculaciones`** no la lleva: solo redirige a `/club/vinculaciones` y no lee nada. `/club/admin/diseno` y `/club/admin/push` no leen datos, pero la llevan igual para que la regla sea "todas" y nadie tenga que decidir caso a caso.
+- **Las server actions** de esas carpetas ya re-verificaban todas con `esAdmin()`/`esJunta()`/`sesionVerificada()` (repaso del 2026-12-16): las de socios de `orden-fuerza/actions.ts` (`crearFichaManual`, `ponerEloEstimado`, `cambiarActivoSocio`, `ponerApodo`, `resolverMote`, `ponerFideId`) y `editarFichaTorneo` de `torneos/actions.ts` son de la **junta**; el resto, de admin.
+- **Regla para lo nuevo**: una página nueva bajo `/club/admin` lleva la comprobación arriba, aunque el layout ya esté. El mismo razonamiento vale para la puerta "sin ficha aprobada" del layout de `/club/(vinculado)`: hoy la sostiene la RLS (`esta_vinculado()`) en las lecturas con el cliente de usuario, pero una página de ese grupo que lea con la clave de servicio debe comprobar ella misma.
+
 ## Rangos
 
 - **Rangos** (migración 0011 aplicada): cuatro roles **acumulables** con permisos que **se suman** (si algún rol te lo permite, puedes). **admin** = solo el propietario, todo. **capitan** = elegido por equipo y por temporada, vive en `team_captains` y no en la tabla de roles porque tiene alcance. **jugador** = todo socio con cuenta y ficha. **junta** = gestiona altas de socios nuevos. Helpers: `is_admin()` (acepta la columna vieja y el rol), `tiene_rol()`, `es_junta()`, `esta_vinculado()`. **`tiene_rol()` TIENE que ser `security definer`**: si no, `is_admin()` → roles → policy → `is_admin()` es recursión infinita.

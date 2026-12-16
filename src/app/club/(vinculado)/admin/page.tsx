@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import Link from "next/link";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
@@ -68,6 +70,11 @@ const ENLACES = [
 ] as const;
 
 export default async function AdminPage() {
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   // Las solicitudes pendientes se cuentan aquí para poder avisar en la propia
   // rejilla. Sin el aviso, una solicitud puede pasar semanas esperando: nada en
   // Administración distingue "Vinculaciones" con trabajo pendiente de sin él, y

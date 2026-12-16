@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { formatearCodigo } from "@/lib/acceso/codigo";
 import { BotonCopiar } from "@/components/ui/BotonCopiar";
@@ -10,11 +12,15 @@ import { Contenedor } from "@/components/ui/Contenedor";
 import { BotonAccion } from "@/components/ui/BotonAccion";
 
 export default async function AccesoPage() {
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   // Con el cliente de USUARIO, no el de servicio: la policy "access_codes solo
   // admin" (migración 0009) es la que decide. Así hay dos barreras y no una —
-  // el layout de /admin y la RLS —, igual que en /admin/vinculaciones. Si esta
-  // pantalla se sirviera con el cliente de servicio, un fallo en el layout la
-  // dejaría abierta.
+  // la comprobación de arriba y la RLS —. Si esta pantalla se sirviera con el
+  // cliente de servicio, un fallo en esa comprobación la dejaría abierta.
   const supabase = await createServerSupabase();
   const { data: codigos } = await supabase
     .from("access_codes")

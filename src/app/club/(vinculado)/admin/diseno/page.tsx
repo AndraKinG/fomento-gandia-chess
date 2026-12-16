@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Banner } from "@/components/ui/Banner";
@@ -18,7 +20,12 @@ function Seccion({ titulo, children }: { titulo: string; children: React.ReactNo
   );
 }
 
-export default function DisenoPage() {
+export default async function DisenoPage() {
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   return (
     <main className="min-h-dvh bg-fondo pb-10">
       <Cabecera titulo="Biblioteca de componentes" subtitulo="Showcase gandiblue" volverA="/club/admin" />

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
 import { Cabecera } from "@/components/ui/Cabecera";
@@ -5,10 +6,12 @@ import { ListaRoles, type SocioConRoles } from "./ListaRoles";
 import { Contenedor } from "@/components/ui/Contenedor";
 
 export default async function AdminRolesPage() {
-  // El layout de /club/admin ya ha comprobado que quien llega es admin, y la
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md). Y la
   // policy de `member_roles` solo deja escribir a admin.
-  const supabase = await createServerSupabase();
   const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+  const supabase = await createServerSupabase();
 
   const [{ data: perfiles }, { data: roles }, { data: capitanes }] = await Promise.all([
     supabase

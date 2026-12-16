@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import { Cabecera } from "@/components/ui/Cabecera";
@@ -40,6 +42,11 @@ const FECHA: Intl.DateTimeFormatOptions = {
  * para trabajar con ellos. Si uno vuelve, sube solo a la lista de abiertos.
  */
 export default async function ErroresPage() {
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   const supabase = await createServerSupabase();
   const columnas =
     "id, origen, mensaje, ruta, detalle, ultimo_digest, navegador, veces, primera_vez, ultima_vez, resuelto, resuelto_en";

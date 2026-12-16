@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { formatearRangoFechas, hoyISO } from "@/lib/torneos/fechas";
@@ -8,8 +10,12 @@ import { Contenedor } from "@/components/ui/Contenedor";
 type Asistencia = "voy" | "no_voy" | "duda";
 
 export default async function AdminTorneosPage() {
-  // El layout de /club/(vinculado)/admin ya ha comprobado que quien llega es
-  // admin, y las policies de `tournaments` solo dejan escribir a admin.
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
+  // Y las policies de `tournaments` solo dejan escribir a admin.
   const supabase = await createServerSupabase();
   const hoy = hoyISO();
 

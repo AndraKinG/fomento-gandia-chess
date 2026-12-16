@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { temporadaDeAdmin } from "@/lib/temporadas";
 import { formatearFechaMadrid } from "@/lib/fecha-madrid";
@@ -57,6 +58,11 @@ export default async function EquiposPage({
 }: {
   searchParams: Promise<{ msg?: string; tipo?: string; equipo?: string }>;
 }) {
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   const { msg, tipo, equipo } = await searchParams;
   const supabase = await createServerSupabase();
 

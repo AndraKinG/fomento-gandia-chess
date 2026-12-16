@@ -30,8 +30,8 @@ import {
 } from "@/lib/uso/agrupar";
 
 /**
- * El panel de datos de uso, solo para el admin (la puerta la pone el layout de
- * /club/admin).
+ * El panel de datos de uso, solo para el admin (la página lo comprueba ella misma,
+ * además del layout de /club/admin).
  *
  * TRES BLOQUES, y el orden es el de las preguntas que se hacen de verdad
  * (reordenado el 2026-08-12 a petición del propietario, que pidió "datos más
@@ -215,7 +215,7 @@ export default async function UsoPage({
   const desdeIso = desde.toISOString().slice(0, 10);
 
   // El recuento va con la clave de servicio: las funciones de la 0032 tienen el
-  // EXECUTE revocado a los clientes. La puerta de admin ya la pasó el layout.
+  // EXECUTE revocado a los clientes. La puerta de admin está arriba.
   const admin = createAdminClient();
   const supabase = await createServerSupabase();
 

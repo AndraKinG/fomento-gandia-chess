@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { sesionActual } from "@/lib/auth/sesion";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { temporadaDeAdmin } from "@/lib/temporadas";
 import { actualizarEloActual, importarOrdenFuerza, sincronizarOrdenFuerzaFACV } from "./actions";
@@ -29,6 +30,11 @@ export default async function OrdenFuerzaPage({
 }: {
   searchParams: Promise<{ msg?: string; tipo?: string; avisos?: string }>;
 }) {
+  // Comprobación propia y no solo la del layout: en Next 16 un layout no impide que
+  // la página se ejecute ni que salga en el payload RSC (docs/decisiones.md).
+  const sesion = await sesionActual();
+  if (!sesion?.esAdmin) redirect("/club");
+
   const { msg, tipo, avisos } = await searchParams;
   const listaAvisos = avisos ? avisos.split(SEPARADOR_AVISOS) : [];
   const supabase = await createServerSupabase();
