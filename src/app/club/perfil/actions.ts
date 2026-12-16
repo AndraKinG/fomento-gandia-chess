@@ -14,6 +14,7 @@ import { avisar } from "@/lib/avisos/enviar";
 import { avisoCuentaBorrada, confirmacionValida, esUltimoAdmin } from "@/lib/cuenta/borrar";
 import { destinatariosJunta } from "@/lib/avisos/junta";
 import { avisoRepetido, VENTANA_MOTE_MS } from "@/lib/avisos/repetidos";
+import { esImagenReal } from "@/lib/noticias/imagen";
 
 /** Los únicos cuatro valores válidos. Cualquier otra cosa que llegue del
  *  cliente se descarta antes de tocar la base (ver comentario más abajo). */
@@ -57,6 +58,9 @@ export async function guardarPreferenciasAvisos(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: "No autenticado" };
+  // A la acción se la puede llamar a mano con cualquier cosa: sin esto, algo que no sea
+  // una lista rompía en el `.filter` con un error 500 en vez de un mensaje.
+  if (!Array.isArray(silenciados)) return { error: "Preferencia no válida." };
 
   // Filtra cualquier valor que no sea uno de los cuatro grupos: lo que llega
   // del cliente no es de fiar (podría venir de una llamada manual a la
@@ -116,6 +120,7 @@ export async function elegirTablero(clave: string): Promise<{ error?: string }> 
 export async function guardarAperturas(texto: string): Promise<{ error?: string }> {
   const sesion = await sesionVerificada();
   if (!sesion?.playerId) return { error: "Necesitas tener ficha del club." };
+  if (typeof texto !== "string") return { error: "Escribe las aperturas como texto." };
 
   // Tope corto y sin saltos de línea: es una línea de la ficha ("Italiana,
   // Siciliana Najdorf"), no una biografía. El recorte va aquí y no solo en el
@@ -162,6 +167,11 @@ export async function subirFoto(datos: FormData): Promise<{ error?: string }> {
   if (foto.size > FOTO_MAX_BYTES) {
     return { error: "La foto pesa demasiado incluso recortada. Prueba con otra." };
   }
+  // EL CONTENIDO, NO SOLO EL `type` (repaso del 2026-12-16): el `type` lo escribe quien
+  // llama, así que llamando a la acción a mano se subía cualquier cosa etiquetada como
+  // imagen. Misma comprobación que la foto de Noticias (`esImagenReal`, 12 primeros bytes).
+  const cabecera = new Uint8Array(await foto.slice(0, 12).arrayBuffer());
+  if (!esImagenReal(cabecera)) return { error: "Tiene que ser una imagen (JPG, PNG o WebP)." };
 
   const admin = createAdminClient();
   const ruta = `${sesion.playerId}.jpg`;
@@ -292,6 +302,7 @@ export async function moverAsistente(x: number, y: number): Promise<{ error?: st
 export async function solicitarMote(mote: string): Promise<{ error?: string; ok?: string }> {
   const sesion = await sesionVerificada();
   if (!sesion?.playerId) return { error: "Necesitas tener ficha del club." };
+  if (typeof mote !== "string") return { error: "Escribe el mote como texto." };
 
   const revisado = validarMote(mote);
   if (!revisado.ok) return { error: revisado.error };
