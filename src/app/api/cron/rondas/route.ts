@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { avisarRondasProximas } from "@/lib/torneos/avisar-rondas";
+import { cronAutorizado } from "@/lib/seguridad/secreto-cron";
 
 export const maxDuration = 60;
 
@@ -16,10 +17,7 @@ export const maxDuration = 60;
  * además para poder probarlo a mano con curl.
  */
 async function ejecutar(request: NextRequest) {
-  if (
-    !process.env.CRON_SECRET ||
-    request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`
-  ) {
+  if (!cronAutorizado(request.headers.get("authorization"), process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 

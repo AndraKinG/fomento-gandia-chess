@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sesionVerificada } from "@/lib/auth/sesion";
+import { entraEnElClub } from "@/lib/auth/vinculado";
 import { veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 import { nombreDePila } from "@/lib/auth/nombre";
 import { instrucciones } from "@/lib/asistente/instrucciones";
@@ -57,6 +58,12 @@ export async function POST(request: Request) {
   const sesion = await sesionVerificada();
   if (!sesion) {
     return NextResponse.json({ error: "Hace falta iniciar sesión." }, { status: 401 });
+  }
+  // CON FICHA (o admin), como el botón, que el layout solo pinta a quien tiene ficha
+  // (repaso del 2026-12-16). Los datos ya los protegía la RLS, pero una cuenta recién
+  // registrada y sin ficha podía gastar la cuota de la IA del club llamando a mano.
+  if (!entraEnElClub(sesion)) {
+    return NextResponse.json({ error: "El asistente es para los socios con ficha." }, { status: 403 });
   }
 
   // El freno va ANTES de leer el cuerpo: si alguien se ha desbocado, no hace falta

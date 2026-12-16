@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cronAutorizado } from "@/lib/seguridad/secreto-cron";
 import { pedirDisponibilidadSemana, recordarPendientes } from "@/lib/push/disponibilidad";
 import {
   sincronizarResultadosYActas,
@@ -75,10 +76,7 @@ const DIAS_VENTANA_PRUEBA = 60;
  * concretas.
  */
 export async function GET(request: NextRequest) {
-  if (
-    !process.env.CRON_SECRET ||
-    request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`
-  ) {
+  if (!cronAutorizado(request.headers.get("authorization"), process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
