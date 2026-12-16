@@ -8,7 +8,8 @@ import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { PuntoConectado } from "@/components/presencia/Presencia";
 import { textoResultado, type Resultado } from "@/lib/partidas/validar";
-import { nombreVisible } from "@/lib/club/nombre-socio";
+import { nombreVisible, nombreDeFila } from "@/lib/club/nombre-socio";
+import { formatearFechaMadrid } from "@/lib/fecha-madrid";
 import { EditorMote } from "@/components/club/EditorMote";
 import { EditorEloEstimado } from "@/components/club/EditorEloEstimado";
 import { EditorFideId } from "@/components/club/EditorFideId";
@@ -46,7 +47,7 @@ export default async function SocioPage({
   const { data: socio } = await supabase
     .from("players")
     .select(
-      "id, nombre, apodo, apodo_solicitado, foto_url, aperturas, elo_fide, elo_feda, elo_otro, fide_id, elo_fide_rapidas, elo_fide_blitz, variacion_fide, variacion_fide_rapidas, variacion_fide_blitz, elo_fide_leido_en, activo"
+      "id, nombre, apodo, apodo_solicitado, foto_url, aperturas, elo_fide, elo_feda, elo_otro, fide_id, elo_fide_rapidas, elo_fide_blitz, variacion_fide, variacion_fide_rapidas, variacion_fide_blitz, elo_fide_leido_en, activo, baja_en, baja_por"
     )
     .eq("id", id)
     .maybeSingle();
@@ -84,6 +85,29 @@ export default async function SocioPage({
       .storage.from("fotos")
       .createSignedUrl(socio.foto_url, 3600);
     fotoFirmada = data?.signedUrl ?? null;
+  }
+
+  // QUIÉN Y CUÁNDO DIO DE BAJA: solo para la junta. `baja_por` es un perfil; su nombre
+  // sale de la ficha vinculada a ese perfil, que la RLS puede no dejar leer con la
+  // sesión del que mira, así que va con clave de servicio y solo si es junta.
+  let textoBaja: string | null = null;
+  if (socio.activo === false && sesion?.esJunta) {
+    let quien: string | null = null;
+    if (socio.baja_por) {
+      const { data: perfil } = await createAdminClient()
+        .from("profiles")
+        .select("players(nombre, apodo)")
+        .eq("id", socio.baja_por)
+        .maybeSingle();
+      if (perfil?.players) quien = nombreDeFila(perfil.players);
+    }
+    textoBaja = socio.baja_en
+      ? `De baja desde el ${formatearFechaMadrid(socio.baja_en, {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })}${quien ? ` (lo hizo ${quien})` : ""}`
+      : "Sin fecha registrada";
   }
 
   const esMiFicha = sesion?.playerId === socio.id;
@@ -158,6 +182,7 @@ export default async function SocioPage({
                   Ya no está en el club
                 </span>
               )}
+              {textoBaja && <span className="text-xs">{textoBaja}</span>}
               {orden && (
                 <span className="rounded-full bg-tarjeta-suave px-2.5 py-0.5 text-xs font-medium text-acento-texto ring-1 ring-borde-acento">
                   Nº {orden.numero}

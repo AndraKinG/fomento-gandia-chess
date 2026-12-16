@@ -4,6 +4,7 @@ import { normalizarFideId } from "@/lib/club/fide-id";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdmin, esJunta } from "@/lib/auth/es-admin";
+import { sesionVerificada } from "@/lib/auth/sesion";
 import { actualizarEloActualCore } from "@/lib/import/facv-elo-actual-apply";
 import { parseOrdenFuerza } from "@/lib/import/orden-fuerza-parser";
 import { sincronizarOrdenFuerzaFACVCore } from "@/lib/import/facv-of-apply";
@@ -791,11 +792,20 @@ export async function cambiarActivoSocio(
   playerId: string,
   activo: boolean
 ): Promise<{ error?: string }> {
-  if (!(await esJunta())) return { error: "No autorizado" };
+  // `sesionVerificada` y no `esJunta()` porque hace falta el `userId`: se guarda QUIÉN
+  // da de baja (0065). La comprobación de junta es la misma que la de `esJunta()`.
+  const sesion = await sesionVerificada();
+  if (!sesion?.esJunta) return { error: "No autorizado" };
 
+  // Baja: se anota cuándo y quién. Reactivar lo borra: la ficha vuelve a estar como
+  // si nunca se hubiera ido.
   const { error } = await createAdminClient()
     .from("players")
-    .update({ activo })
+    .update(
+      activo
+        ? { activo: true, baja_en: null, baja_por: null }
+        : { activo: false, baja_en: new Date().toISOString(), baja_por: sesion.userId }
+    )
     .eq("id", playerId);
   if (error) return { error: "No se pudo cambiar el estado del socio." };
 
