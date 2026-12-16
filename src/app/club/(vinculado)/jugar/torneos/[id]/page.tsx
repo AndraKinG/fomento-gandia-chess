@@ -3,6 +3,7 @@ import Link from "next/link";
 import { veEquiposDePrueba } from "@/lib/club/equipos-de-prueba";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { sesionActual } from "@/lib/auth/sesion";
+import { entraEnElClub } from "@/lib/auth/vinculado";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Banner } from "@/components/ui/Banner";
@@ -62,8 +63,12 @@ export default async function TorneoInternoPage({
   // en uno de la app, la ronda y la clasificación TRAS ella. Cualquier cosa que no sea un
   // número entero positivo se ignora y sale la en curso.
   const ronda = /^\d{1,3}$/.test(rondaPedida ?? "") ? Number(rondaPedida) : undefined;
-  const supabase = await createServerSupabase();
+  // Comprobación propia y no solo la del layout de (vinculado): esta página lee con la
+  // clave de servicio, y en Next 16 un layout no impide que la página se ejecute ni
+  // que salga en el payload RSC (docs/decisiones.md).
   const sesion = await sesionActual();
+  if (!entraEnElClub(sesion)) redirect("/club/vincular");
+  const supabase = await createServerSupabase();
 
   // A LA VEZ (auditoría del 2026-12-07): los jugadores no dependen del torneo, así que
   // no esperan a que se lea. `leerTorneo` sigue siendo la que manda: si falla, redirige.

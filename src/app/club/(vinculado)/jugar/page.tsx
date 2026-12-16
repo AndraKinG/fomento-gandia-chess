@@ -1,7 +1,9 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sesionActual } from "@/lib/auth/sesion";
+import { entraEnElClub } from "@/lib/auth/vinculado";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { Tarjeta } from "@/components/ui/Tarjeta";
@@ -18,7 +20,11 @@ import { nombreVisible } from "@/lib/club/nombre-socio";
  * en cuál está lo que quieres.
  */
 export default async function JugarPage() {
+  // Comprobación propia y no solo la del layout de (vinculado): esta página lee con la
+  // clave de servicio, y en Next 16 un layout no impide que la página se ejecute ni
+  // que salga en el payload RSC (docs/decisiones.md).
   const sesion = await sesionActual();
+  if (!entraEnElClub(sesion)) redirect("/club/vincular");
   const supabase = await createServerSupabase();
   const yo = sesion?.playerId ?? null;
 

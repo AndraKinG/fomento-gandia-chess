@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sesionActual } from "@/lib/auth/sesion";
+import { entraEnElClub } from "@/lib/auth/vinculado";
 import { Cabecera } from "@/components/ui/Cabecera";
 import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Contenedor } from "@/components/ui/Contenedor";
@@ -41,8 +42,12 @@ export default async function SocioPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const supabase = await createServerSupabase();
+  // Comprobación propia y no solo la del layout de (vinculado): esta página lee con la
+  // clave de servicio, y en Next 16 un layout no impide que la página se ejecute ni
+  // que salga en el payload RSC (docs/decisiones.md).
   const sesion = await sesionActual();
+  if (!entraEnElClub(sesion)) redirect("/club/vincular");
+  const supabase = await createServerSupabase();
 
   const { data: socio } = await supabase
     .from("players")

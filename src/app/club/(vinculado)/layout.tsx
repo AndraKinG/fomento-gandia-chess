@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { sesionActual } from "@/lib/auth/sesion";
+import { entraEnElClub } from "@/lib/auth/vinculado";
 
 /**
  * Todo lo que exige tener una ficha del club aprobada: inicio, equipos,
@@ -12,7 +13,9 @@ import { sesionActual } from "@/lib/auth/sesion";
  *
  * Es UX, no seguridad: la barrera de verdad son las policies de la migración
  * 0009, que no dejan a un no vinculado leer ni un nombre. Si esto fallara, las
- * pantallas se verían vacías, no llenas.
+ * pantallas se verían vacías, no llenas. EXCEPTO lo que se lee con la clave de
+ * servicio, que se salta la RLS: esas páginas repiten la regla (`entraEnElClub`),
+ * porque en Next 16 un layout no impide que la página se ejecute.
  *
  * Un admin sin ficha propia pasa igual: administra el club sin ser jugador.
  */
@@ -23,6 +26,6 @@ export default async function VinculadoLayout({
 }) {
   const sesion = await sesionActual();
   if (!sesion) redirect("/login");
-  if (sesion.playerId == null && !sesion.esAdmin) redirect("/club/vincular");
+  if (!entraEnElClub(sesion)) redirect("/club/vincular");
   return <>{children}</>;
 }
