@@ -451,6 +451,11 @@ export function Mesa({
           setEnVivo("si");
           antesJugadas.current = ((f.jugadas as string[]) ?? []).length;
           aplicarFila(f);
+          // Y DETRÁS, LA DE VERDAD (repaso del 2026-12-16), como en `movio`: este evento
+          // lo manda el servidor, pero en el canal también pueden difundir los dos
+          // jugadores (0067), y uno podía enseñarle al otro un resultado que no ha
+          // pasado. La relectura lo corrige en menos de un segundo.
+          releerConInsistencia();
         })
         /**
          * EL RIVAL HA MOVIDO, y manda la jugada.
@@ -479,13 +484,14 @@ export function Mesa({
         /**
          * UN EVENTO DE LA PARTIDA NO SE PINTA NUNCA DESDE LA DIFUSIÓN.
          *
-         * El canal es público y lo escribe el navegador (así el rival ve el mensaje al
+         * El canal también lo escribe el navegador de los jugadores (así el rival ve el mensaje al
          * instante), así que quien difunde elige el contenido: un socio podía mandar un
          * mensaje sin autor y enseñarle al rival un "el rival abandona" que nunca pasó.
          * Falso, pero convincente durante los segundos que tarda la relectura.
          *
-         * Los mensajes CON autor se pintan al instante, como siempre: quien escribe es
-         * quien difunde, y la policy del chat (0024) ya impide firmar por otro.
+         * Los mensajes CON autor se pintan al instante, como siempre, pero ya no se creen
+         * a ciegas: se contrastan con la base justo después (ver abajo). Desde la 0067
+         * solo difunden en este canal los dos jugadores.
          *
          * Un mensaje SIN autor dice "aquí ha pasado algo del sistema", y en vez de
          * creérselo se va a buscar la verdad a la base, que es donde solo escribe el
@@ -513,6 +519,12 @@ export function Mesa({
           setMensajes((antes) =>
             antes.some((x) => x.id === nuevo.id) ? antes : [...antes, nuevo]
           );
+          // EL AUTOR TAMBIÉN LO ELIGE QUIEN DIFUNDE (repaso del 2026-12-16): la policy del
+          // chat impide firmar por otro EN LA TABLA, no en la difusión. Se pinta al
+          // momento y se contrasta con la base: quien escribe guarda ANTES de difundir
+          // (`mandarMensaje`), así que un mensaje de verdad ya está y no cambia nada, y
+          // uno inventado no está y `releerChat` lo quita al no cuadrar la cuenta.
+          void releerChat();
         })
         .subscribe((estado) => {
           if (cancelado) return;
