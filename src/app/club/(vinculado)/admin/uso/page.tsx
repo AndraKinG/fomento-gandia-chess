@@ -7,6 +7,14 @@ import { Tarjeta } from "@/components/ui/Tarjeta";
 import { Contenedor } from "@/components/ui/Contenedor";
 import { Pestana, Pestanas } from "@/components/ui/Pestanas";
 import { EstadoVacio } from "@/components/ui/EstadoVacio";
+import { nombreDeFila, nombreVisible } from "@/lib/club/nombre-socio";
+import { formatearFechaMadrid } from "@/lib/fecha-madrid";
+import { embudo, sinEntrarDesde, tramos } from "@/lib/uso/panel";
+import { Embudo } from "./Embudo";
+import { ListaNombres } from "./ListaNombres";
+import { Tendencia } from "./Tendencia";
+import { BarrasActivos } from "./BarrasActivos";
+import { BarrasZonas, type GrupoZonas } from "./BarrasZonas";
 import {
   agruparUso,
   conUnDecimal,
@@ -60,6 +68,60 @@ function esPeriodo(v: string | undefined): v is Periodo {
   return v === "dia" || v === "semana" || v === "mes";
 }
 
+/** Etiqueta corta para debajo de las barras del gráfico. */
+function etiquetaCorta(clave: string, periodo: Periodo): string {
+  const f = new Date(`${clave}T00:00:00`);
+  if (periodo === "mes") return f.toLocaleDateString("es-ES", { month: "short" });
+  if (periodo === "dia") return String(f.getDate());
+  return f.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+}
+
+const MS_DIA = 86_400_000;
+
+/** El día siguiente (UTC) como instante ISO: límite EXCLUSIVO del tramo. */
+function inicioDelDiaSiguiente(dia: string): string {
+  return new Date(Date.parse(`${dia}T00:00:00Z`) + MS_DIA).toISOString();
+}
+
+type Tramo = { desde: string; hasta: string };
+
+/**
+ * Cuántas filas de `tabla` caen en el tramo (`>= desde` y `< hasta + 1 día`, en UTC).
+ * Solo cuenta, no trae filas: `head: true`. Con la clave de servicio porque varias de
+ * estas tablas tienen RLS que no deja a un admin contar las filas de los demás.
+ */
+async function contar(
+  admin: ReturnType<typeof createAdminClient>,
+  tabla: string,
+  columna: string,
+  tramo: Tramo,
+  filtro?: { columna: string; valor: string }
+): Promise<number> {
+  let q = admin
+    .from(tabla)
+    .select("*", { count: "exact", head: true })
+    .gte(columna, `${tramo.desde}T00:00:00Z`)
+    .lt(columna, inicioDelDiaSiguiente(tramo.hasta));
+  if (filtro) q = q.eq(filtro.columna, filtro.valor);
+  const { count } = await q;
+  return count ?? 0;
+}
+
+/** Cada área de "qué se usa": tabla y columna con la fecha en que ocurre. */
+const AREAS = [
+  { grupo: "Interclubs", etiqueta: "Disponibilidad contestada", tabla: "availability", columna: "updated_at" },
+  { grupo: "Interclubs", etiqueta: "Convocatorias publicadas", tabla: "lineups", columna: "publicada_at" },
+  { grupo: "Torneos del club", etiqueta: "Inscripciones", tabla: "club_tournament_players", columna: "created_at" },
+  { grupo: "Torneos del club", etiqueta: "Resultados apuntados por jugadores", tabla: "club_pairings", columna: "propuesto_en" },
+  { grupo: "Partidas", etiqueta: "En vivo", tabla: "live_games", columna: "creada_en" },
+  { grupo: "Partidas", etiqueta: "Retos", tabla: "challenges", columna: "creado_en" },
+  { grupo: "Partidas", etiqueta: "Subidas", tabla: "games", columna: "created_at" },
+  { grupo: "Chat e IA", etiqueta: "Mensajes de chat", tabla: "live_chat", columna: "creado_en" },
+  // La IA no se cuenta aquí: sale de sumar `uso_diario.mensajes_ia`.
+  { grupo: "Noticias", etiqueta: "Propuestas", tabla: "noticias", columna: "created_at", filtro: { columna: "origen", valor: "propuesta" } },
+  { grupo: "Noticias", etiqueta: "Publicadas", tabla: "noticias", columna: "publicada_en" },
+] as const;
+
 function etiqueta(clave: string, periodo: Periodo): string {
   const f = new Date(`${clave}T00:00:00`);
   if (periodo === "mes") {
@@ -87,6 +149,10 @@ export default async function UsoPage({
   const admin = createAdminClient();
   const supabase = await createServerSupabase();
 
+  // Hoy EN UTC, como `uso_socios_dia.dia` (lo escribe `current_date` de Supabase).
+  const hoy = new Date().toISOString().slice(0, 10);
+  const { actual: tramoActual, anterior: tramoAnterior } = tramos(hoy, periodo);
+
   const [
     { data: recuento },
     { data: diario },
@@ -98,6 +164,10 @@ export default async function UsoPage({
     { count: dispositivos },
     { data: todosLosDias },
     { data: deHoy },
+    { data: sociosActivos },
+    { data: avisosCuentas },
+    { data: ultimasBajas },
+    conteos,
   ] = await Promise.all([
     admin.rpc("recuento_uso", { desde: desdeIso }),
     admin.from("uso_diario").select("dia, visitas, latidos, mensajes_ia").gte("dia", desdeIso),
@@ -127,7 +197,9 @@ export default async function UsoPage({
     // TODA la historia de quién ha entrado, para "han entrado alguna vez". Son ≤46
     // socios por día: una consulta ligera que cabe de sobra en el tope de mil filas
     // mientras el club sea el que es.
-    admin.from("uso_socios_dia").select("profile_id"),
+    // Con `dia` para saber la ÚLTIMA visita de cada cuenta. Los más recientes primero:
+    // si algún día se pasa del tope de filas del servidor, lo que se pierde es lo viejo.
+    admin.from("uso_socios_dia").select("profile_id, dia").order("dia", { ascending: false }),
     // QUIÉN HA ENTRADO HOY, por nombre (lo pidió el propietario el 2026-08-13). El dato
     // ya existía —`uso_socios_dia` tiene una fila por socio y día desde la 0032— y solo
     // faltaba enseñarlo. Sigue sin haber horas ni pantallas: es "hoy ha entrado", no un
@@ -139,7 +211,39 @@ export default async function UsoPage({
     admin
       .from("uso_socios_dia")
       .select("profile_id, visitas, latidos")
-      .eq("dia", new Date().toISOString().slice(0, 10)),
+      .eq("dia", hoy),
+    // Los socios activos con su cuenta (si la tienen). `profiles.player_id` es único,
+    // así que PostgREST devuelve un objeto (o null); se tolera también un array. Las
+    // fichas de prueba e invitados quedan fuera, y con ellas sus cuentas.
+    admin
+      .from("players")
+      .select("id, nombre, apodo, profiles(id)")
+      .eq("activo", true)
+      .eq("de_prueba", false)
+      .eq("invitado", false),
+    // Cuentas con avisos (una o varias suscripciones por cuenta): se cruza luego con
+    // las cuentas de socios activos.
+    admin.from("push_subscriptions").select("user_id"),
+    // Las 5 últimas bajas. Las que no tienen fecha (anteriores a la 0065) van al final.
+    admin
+      .from("players")
+      .select("id, nombre, apodo, baja_en, baja_por")
+      .eq("activo", false)
+      .eq("de_prueba", false)
+      .eq("invitado", false)
+      .order("baja_en", { ascending: false, nullsFirst: false })
+      .limit(5),
+    // "Qué se usa": un recuento por área en el tramo actual y otro en el anterior.
+    Promise.all(
+      AREAS.map(async (a) => {
+        const filtro = "filtro" in a ? a.filtro : undefined;
+        const [actual, anterior] = await Promise.all([
+          contar(admin, a.tabla, a.columna, tramoActual, filtro),
+          contar(admin, a.tabla, a.columna, tramoAnterior, filtro),
+        ]);
+        return { actual, anterior };
+      })
+    ),
   ]);
 
   // "Cuentas creadas" tampoco cuenta las de prueba. Se resta en vez de filtrarse en
@@ -181,6 +285,77 @@ export default async function UsoPage({
   const actual = grupos[0];
   const hanEntradoAlguna = new Set((todosLosDias ?? []).map((f) => f.profile_id as string)).size;
 
+  // ---- Embudo, listas y tendencias ----
+  const enTramo = (dia: string, t: Tramo) => dia >= t.desde && dia <= t.hasta;
+  const activosEnTramo = (t: Tramo) =>
+    new Set(pares.filter((p) => enTramo(p.dia, t)).map((p) => p.profileId)).size;
+  const sumaDias = (t: Tramo, campo: "nuevos" | "mensajesIa") =>
+    dias.filter((d) => enTramo(d.dia, t)).reduce((acc, d) => acc + d[campo], 0);
+  // La IA del tramo sale de `uso_diario`, que es lo que ya trae `dias` (mensajesIa).
+  const iaActual = sumaDias(tramoActual, "mensajesIa");
+  const iaAnterior = sumaDias(tramoAnterior, "mensajesIa");
+
+  const socios = (sociosActivos ?? []).map((p) => {
+    const embed = p.profiles as unknown as { id: string } | { id: string }[] | null;
+    const cuenta = Array.isArray(embed) ? embed[0] : embed;
+    return { nombre: nombreDeFila(p), profileId: cuenta?.id ?? null };
+  });
+  const conCuenta = socios.filter((s) => s.profileId !== null) as {
+    nombre: string;
+    profileId: string;
+  }[];
+
+  const ultimaVisita = new Map<string, string>();
+  for (const f of todosLosDias ?? []) {
+    const id = f.profile_id as string;
+    const dia = f.dia as string;
+    const previa = ultimaVisita.get(id);
+    if (!previa || dia > previa) ultimaVisita.set(id, dia);
+  }
+  const conAvisos = new Set((avisosCuentas ?? []).map((f) => f.user_id as string));
+
+  const pasosEmbudo = embudo({
+    socios: socios.length,
+    conCuenta: conCuenta.length,
+    entraron: conCuenta.filter((c) => ultimaVisita.has(c.profileId)).length,
+    conAvisos: conCuenta.filter((c) => conAvisos.has(c.profileId)).length,
+  });
+  const sinCuenta = socios
+    .filter((s) => s.profileId === null)
+    .map((s) => ({ clave: s.nombre, nombre: s.nombre }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const noEntran = sinEntrarDesde(conCuenta, ultimaVisita, hoy).map((s) => ({
+    clave: s.profileId,
+    nombre: s.nombre,
+    detalle: s.diasSinEntrar === null ? "nunca" : `hace ${s.diasSinEntrar} días`,
+  }));
+
+  // Quién dio de baja: el nombre de la ficha de la cuenta que lo hizo.
+  const idsBaja = [
+    ...new Set((ultimasBajas ?? []).map((b) => b.baja_por as string | null).filter((x): x is string => !!x)),
+  ];
+  const { data: quienBaja } =
+    idsBaja.length > 0
+      ? await admin.from("profiles").select("id, players(nombre, apodo)").in("id", idsBaja)
+      : { data: [] as { id: string; players: unknown }[] };
+  const nombreDeCuenta = new Map(
+    (quienBaja ?? []).map((p) => [p.id as string, nombreVisible(p.players as { nombre: string; apodo?: string | null } | null)])
+  );
+
+  const gruposZonas: GrupoZonas[] = [];
+  AREAS.forEach((a, i) => {
+    let g = gruposZonas.find((x) => x.titulo === a.grupo);
+    if (!g) {
+      g = { titulo: a.grupo, filas: [] };
+      gruposZonas.push(g);
+    }
+    g.filas.push({ etiqueta: a.etiqueta, ...conteos[i] });
+    // La IA va justo tras el chat, en su mismo grupo.
+    if (a.grupo === "Chat e IA") {
+      g.filas.push({ etiqueta: "Preguntas a la IA", actual: iaActual, anterior: iaAnterior });
+    }
+  });
+
   // Los nombres de quien ha entrado hoy. Se resuelven en una segunda consulta y no con
   // un embed sobre `uso_socios_dia`: esa tabla no tiene relación declarada con
   // `profiles` (la 0032 la dejó suelta a propósito, es un contador), así que PostgREST
@@ -188,7 +363,7 @@ export default async function UsoPage({
   const idsDeHoy = (deHoy ?? []).map((f) => f.profile_id as string);
   const { data: quienes } =
     idsDeHoy.length > 0
-      ? await admin.from("profiles").select("id, email, players(nombre)").in("id", idsDeHoy)
+      ? await admin.from("profiles").select("id, email, players(nombre, apodo)").in("id", idsDeHoy)
       : { data: [] as { id: string; email: string; players: unknown }[] };
 
   const visitasPorCuenta = new Map(
@@ -198,10 +373,9 @@ export default async function UsoPage({
     .map((p) => ({
       // El correo como respaldo: una cuenta recién creada aún no tiene ficha, y
       // "Socio" repetido tres veces no distingue a nadie.
-      nombre:
-        (p.players as unknown as { nombre: string } | null)?.nombre ??
-        (p.email as string) ??
-        "Cuenta sin ficha",
+      nombre: p.players
+        ? nombreDeFila(p.players)
+        : ((p.email as string) ?? "Cuenta sin ficha"),
       visitas: visitasPorCuenta.get(p.id as string) ?? 0,
     }))
     .sort((a, b) => b.visitas - a.visitas || a.nombre.localeCompare(b.nombre));
@@ -271,6 +445,58 @@ export default async function UsoPage({
               máximo). No se guarda a qué hora ni qué pantallas ha visto.
             </p>
           </Tarjeta>
+
+          {/* DEL SOCIO A LA APP: cuántos tienen cuenta, cuántos han entrado, cuántos
+              tienen avisos. Los porcentajes son sobre los socios activos. */}
+          <Tarjeta>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-tinta-suave">
+              De los socios a la app
+            </p>
+            <Embudo pasos={pasosEmbudo} />
+          </Tarjeta>
+
+          <Tarjeta compacta className="space-y-3">
+            <ListaNombres
+              titulo="Les falta cuenta"
+              items={sinCuenta}
+              vacio="Todos los socios activos tienen cuenta."
+            />
+            <ListaNombres
+              titulo="No entran desde hace más de 3 semanas"
+              items={noEntran}
+              vacio="Todas las cuentas han entrado en las últimas 3 semanas."
+            />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-tinta-suave">
+                Últimas bajas
+              </p>
+              {(ultimasBajas ?? []).length === 0 ? (
+                <p className="mt-1 text-sm text-tinta-suave">Ninguna.</p>
+              ) : (
+                <ul className="mt-1.5 space-y-1 text-sm text-tinta">
+                  {(ultimasBajas ?? []).map((b) => {
+                    const quien = b.baja_por ? nombreDeCuenta.get(b.baja_por as string) : null;
+                    return (
+                      <li key={b.id as string} className="break-words">
+                        {nombreDeFila(b)}
+                        <span className="text-xs text-tinta-suave">
+                          {" · "}
+                          {b.baja_en
+                            ? formatearFechaMadrid(b.baja_en as string, {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })
+                            : "sin fecha registrada"}
+                          {quien ? ` · por ${quien}` : ""}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </Tarjeta>
         </section>
 
         {/* ---- 2. EL PERIODO EN CURSO, en grande ---- */}
@@ -308,9 +534,21 @@ export default async function UsoPage({
                 titulo="Socios activos"
                 valor={String(actual.activos)}
                 nota={porcentajeDelClub(actual.activos, vinculadas ?? 0) + " de las cuentas"}
+                tendencia={
+                  <Tendencia
+                    actual={activosEnTramo(tramoActual)}
+                    anterior={activosEnTramo(tramoAnterior)}
+                  />
+                }
               />
               <Dato
                 titulo="Nuevos"
+                tendencia={
+                  <Tendencia
+                    actual={sumaDias(tramoActual, "nuevos")}
+                    anterior={sumaDias(tramoAnterior, "nuevos")}
+                  />
+                }
                 valor={actual.nuevos > 0 ? `+${actual.nuevos}` : "0"}
                 nota="entran por primera vez"
               />
@@ -341,6 +579,7 @@ export default async function UsoPage({
                   va debajo: cuántos socios distintos lo han usado. */}
               <Dato
                 titulo="Preguntas a la IA"
+                tendencia={<Tendencia actual={iaActual} anterior={iaAnterior} />}
                 valor={String(actual.mensajesIa)}
                 nota={
                   actual.sociosIa === 1 ? "1 socio" : `${actual.sociosIa} socios`
@@ -348,6 +587,36 @@ export default async function UsoPage({
               />
             </div>
           )}
+
+          {/* El gráfico: socios activos por periodo, de más viejo a más nuevo. */}
+          {grupos.length > 0 && (
+            <Tarjeta>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-tinta-suave">
+                Socios activos · {ventana.titulo.toLowerCase()}
+              </p>
+              <BarrasActivos
+                barras={[...grupos].reverse().map((g) => ({
+                  etiqueta: etiqueta(g.clave, periodo),
+                  corta: etiquetaCorta(g.clave, periodo),
+                  activos: g.activos,
+                }))}
+              />
+              <p className="mt-2 text-xs text-tinta-suave">
+                Las flechas comparan con el periodo anterior del mismo largo (la semana o
+                el mes en curso, con los mismos días del anterior).
+              </p>
+            </Tarjeta>
+          )}
+        </section>
+
+        {/* ---- 2b. QUÉ SE USA ---- */}
+        <section className="space-y-2">
+          <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
+            Qué se usa
+          </h2>
+          <Tarjeta>
+            <BarrasZonas grupos={gruposZonas} />
+          </Tarjeta>
         </section>
 
         {/* ---- 3. LA TABLA, para comparar periodos ---- */}
@@ -360,11 +629,11 @@ export default async function UsoPage({
             />
           </Tarjeta>
         ) : (
-          <section className="space-y-2">
-            <h2 className="px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
-              {ventana.titulo}
-            </h2>
-            <div className="overflow-hidden rounded-2xl border border-borde bg-tarjeta">
+          <details className="space-y-2">
+            <summary className="cursor-pointer px-1 text-sm font-semibold uppercase tracking-wide text-tinta-suave">
+              Ver el detalle por periodo · {ventana.titulo.toLowerCase()}
+            </summary>
+            <div className="mt-2 overflow-hidden rounded-2xl border border-borde bg-tarjeta">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -444,7 +713,7 @@ export default async function UsoPage({
                 </table>
               </div>
             </div>
-          </section>
+          </details>
         )}
 
         <p className="px-1 text-xs text-tinta-suave">
@@ -457,7 +726,9 @@ export default async function UsoPage({
           está en la tabla: de ayer no se puede saber.{" "}
           <b className="font-semibold">Entran al día</b> es la media de socios distintos
           por día, contando también los días en que no entró nadie. De cada socio solo
-          se guarda «entró tal día»: sin horas ni pantallas.
+          se guarda «entró tal día»: sin horas ni pantallas. Las cuentas y fichas
+          de prueba no cuentan en ningún número, y en «Qué se usa» el recuento sale
+          de las propias tablas de la app (lo que se hizo en ese tramo, sea quien sea).
         </p>
       </Contenedor>
     </main>

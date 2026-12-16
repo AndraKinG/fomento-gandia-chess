@@ -9,6 +9,7 @@ export function Dato({
   valor,
   nota,
   vivo = false,
+  tendencia,
 }: {
   titulo: string;
   valor: string;
@@ -17,6 +18,8 @@ export function Dato({
   nota?: string;
   /** true en los que se mueven solos, para marcarlos con el punto verde. */
   vivo?: boolean;
+  /** Cuánto ha subido o bajado respecto al tramo anterior (un `<Tendencia>`). */
+  tendencia?: React.ReactNode;
 }) {
   return (
     // NADA SE SALE DE LA TARJETA EN UN MÓVIL, que es lo que pasaba: en pantalla
@@ -38,6 +41,7 @@ export function Dato({
           />
         )}
         <span className="min-w-0 break-words">{valor}</span>
+        {tendencia && <span className="ml-1 self-end pb-0.5">{tendencia}</span>}
       </p>
       <p className="break-words text-xs uppercase tracking-wide text-tinta-suave">
         {titulo}
