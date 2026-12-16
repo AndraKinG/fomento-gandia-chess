@@ -7,17 +7,32 @@ import { tendencia } from "@/lib/uso/panel";
  * tiene el móvil en modo ahorro) tiene que poder leerlo igual. El "nuevo" se pinta como
  * una subida porque lo es: antes no había nada.
  */
-export function Tendencia({ actual, anterior }: { actual: number; anterior: number }) {
+export function Tendencia({
+  actual,
+  anterior,
+  formato,
+}: {
+  actual: number;
+  anterior: number;
+  /** Cómo escribir la DIFERENCIA (positiva) cuando la unidad no es un entero llano,
+   *  p. ej. décimas o minutos. Se compara en enteros y solo se formatea al final. */
+  formato?: (n: number) => string;
+}) {
   const t = tendencia(actual, anterior);
   const simbolo =
     t.direccion === "baja" ? "▼" : t.direccion === "igual" ? "" : "▲";
   const color =
     t.direccion === "baja"
-      ? "text-red-600 dark:text-red-400"
+      ? "text-peligro-texto"
       : t.direccion === "igual"
         ? "text-tinta-suave"
-        : "text-green-700 dark:text-green-400";
-  const texto = t.direccion === "nuevo" ? `${t.texto} nuevo` : t.texto;
+        : // No hay token de "éxito" en globals.css: el verde se queda con su par oscuro.
+          "text-green-700 dark:text-green-400";
+  const base =
+    formato && t.direccion !== "igual"
+      ? `${t.diferencia > 0 ? "+" : "−"}${formato(Math.abs(t.diferencia))}`
+      : t.texto;
+  const texto = t.direccion === "nuevo" ? `${base} nuevo` : base;
   return (
     <span
       className={`whitespace-nowrap text-xs font-semibold tabular-nums ${color}`}

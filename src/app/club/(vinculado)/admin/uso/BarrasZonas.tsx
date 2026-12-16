@@ -1,6 +1,6 @@
 import { Tendencia } from "./Tendencia";
 
-export type FilaZona = { etiqueta: string; actual: number; anterior: number };
+export type FilaZona = { etiqueta: string; actual: number; anterior: number; error?: boolean };
 export type GrupoZonas = { titulo: string; filas: FilaZona[] };
 
 /**
@@ -20,14 +20,23 @@ export function BarrasZonas({ grupos }: { grupos: GrupoZonas[] }) {
             </p>
             <ul className="mt-1.5 space-y-2">
               {g.filas.map((f) => {
-                const vacia = f.actual === 0 && f.anterior === 0;
+                const vacia = f.error || (f.actual === 0 && f.anterior === 0);
                 return (
                   <li key={f.etiqueta}>
                     <div className="flex items-baseline justify-between gap-2 text-sm">
                       <span className="min-w-0 break-words text-tinta">{f.etiqueta}</span>
                       <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
                         <b className="font-semibold text-tinta">
-                          {vacia ? <span className="text-tinta-suave">—</span> : f.actual}
+                          {vacia ? (
+                            <span
+                              className="text-tinta-suave"
+                              title={f.error ? "no se pudo contar" : undefined}
+                            >
+                              —
+                            </span>
+                          ) : (
+                            f.actual
+                          )}
                         </b>
                         {!vacia && <Tendencia actual={f.actual} anterior={f.anterior} />}
                       </span>

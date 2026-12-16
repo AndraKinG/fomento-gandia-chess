@@ -50,7 +50,7 @@ export function BarrasActivos({ barras }: { barras: BarraActivos[] }) {
                 x={x + ancho / 2}
                 y={ALTO_BARRAS + 13}
                 textAnchor="middle"
-                fontSize="9"
+                fontSize="10"
                 className="fill-tinta-suave"
               >
                 {b.corta}
