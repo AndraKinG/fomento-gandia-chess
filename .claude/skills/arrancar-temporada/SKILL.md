@@ -14,7 +14,7 @@ los pasos clic a clic.
 
 | Qué publica la FACV          | Cuándo            |
 | ---------------------------- | ----------------- |
-| Bases                        | 15-dic-2026       |
+| Bases                        | 17-dic-2026 (Circular 36/2026; resumen en `docs/referencia/bases-interclubs-2027.md`) |
 | Grupos                       | 28-dic-2026       |
 | Calendario                   | 4-ene-2027        |
 | Órdenes de fuerza            | 5-ene-2027        |
@@ -129,6 +129,11 @@ En la misma página, desplegar **"Nuevo equipo"**, uno por equipo del club:
 - **Margen de ELO**: ≥100 en División de Honor, ≥200 en Autonómicas, sin margen
   (orden estricto) en el resto.
 - **Número de tableros**: 4 u 8, según la categoría.
+  En 2027 **Segunda Provincial tiene grupos de 8 y de 4 tableros**: mirar el del grupo
+  de nuestro equipo antes de crearlo (por defecto sale 8).
+- **Promoción** (si el club inscribe equipo): tiene **orden de fuerza y bases propios**, y
+  la app solo lleva un orden por temporada. Si hay equipo de Promoción, avisar ANTES de
+  crearlo: hay que prepararlo (ver `docs/referencia/bases-interclubs-2027.md`).
 
 **Y la web pública**: las categorías que enseña la portada están escritas a mano en
 `src/lib/club/publico.ts` (`EQUIPOS`). Con un ascenso o un descenso, cambiarlas ahí
